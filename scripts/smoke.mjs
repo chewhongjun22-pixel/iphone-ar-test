@@ -36,7 +36,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 932, devi
 for (const q of queries) {
   let [query, wait = '9000', evalJs] = q.split('|');
   if (evalJs && evalJs.startsWith('@')) evalJs = (await import('node:fs')).readFileSync(evalJs.slice(1), 'utf8');
-  await send('Page.navigate', { url: `http://localhost:8123/${query}` });
+  await send('Page.navigate', { url: `${process.env.BASE || 'http://localhost:8123/'}${query}` });
   await sleep(Number(wait));
   if (evalJs) {
     const r = await send('Runtime.evaluate', { expression: evalJs, awaitPromise: true, returnByValue: true });
