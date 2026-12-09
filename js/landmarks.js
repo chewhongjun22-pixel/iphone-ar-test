@@ -245,6 +245,11 @@ export const buildLandmarks = (data, field) => {
     const jp = new Float32Array(N * 3);
     jetGeo.setAttribute('position', new THREE.BufferAttribute(jp, 3));
     const jet = new THREE.Points(jetGeo, new THREE.PointsMaterial({ color: 0xcfefff, size: 1.6, transparent: true, opacity: 0.8, depthWrite: false }));
+    // point size is in world units and ignores the parent's scale, so track it by hand
+    // (otherwise the spray becomes giant squares when the city is shrunk to a tabletop)
+    const jetScale = new THREE.Vector3();
+    jet.onBeforeRender = () => { jet.material.size = 1.6 * jet.getWorldScale(jetScale).x; };
+    jet.frustumCulled = false;
     merlion.add(jet);
     const p = toWorld(L.merlion[0], L.merlion[1]);
     merlion.position.copy(p);

@@ -2,68 +2,126 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildDroneModel } from '../vendor/dl01-model.js';
 
 // Drones are drawn larger than life (real ~0.6 m) so they read on a 3 km model.
-export const DRONE_SPAN = 9;
+export const DRONE_SPAN = 12;
 
-let shared = null;
-const sharedParts = () => {
-  if (shared) return shared;
+// ---------------------------------------------------------------------------
+// DL-01 quadcopter from the BrainHack 27 Drone Lab (vendor/dl01-model.js).
+// The original is ~150 separate toon meshes with inked outlines, which is too
+// many draw calls for a fleet on a phone, so it is built once and baked into:
+// one body mesh (vertex colours), one ink hull, and one shared rotor mesh.
+// ---------------------------------------------------------------------------
+const DL01_SIZE = 3.0; // model units across the rotor tips
+let baked = null;
+
+const toonRamp = () => {
+  const t = new THREE.DataTexture(new Uint8Array([120, 120, 120, 255, 200, 200, 200, 255, 255, 255, 255, 255]), 3, 1);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+};
+
+const withInkNormals = (geo) => {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const key = (i) => `${pos.getX(i).toFixed(2)},${pos.getY(i).toFixed(2)},${pos.getZ(i).toFixed(2)}`;
+  const sum = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const k = key(i), v = sum.get(k) || [0, 0, 0];
+    v[0] += nor.getX(i); v[1] += nor.getY(i); v[2] += nor.getZ(i);
+    sum.set(k, v);
+  }
+  const out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const v = sum.get(key(i)), l = Math.hypot(v[0], v[1], v[2]) || 1;
+    out.set([v[0] / l, v[1] / l, v[2] / l], i * 3);
+  }
+  geo.setAttribute('inkNormal', new THREE.BufferAttribute(out, 3));
+  return geo;
+};
+
+const bakeDL01 = () => {
+  if (baked) return baked;
+  const tmp = new THREE.Scene();
+  const model = buildDroneModel(tmp);
+  model.forceArrows.forEach((a) => a.removeFromParent());
+  model.payloadGroup.removeFromParent();
+  model.drone.rotation.set(0, 0, 0);
+  model.drone.updateMatrixWorld(true);
+
+  const S = DRONE_SPAN / DL01_SIZE;
+  // the DL-01 camera nose points +z; our drones fly toward -z
+  const fix = new THREE.Matrix4().makeRotationY(Math.PI).premultiply(new THREE.Matrix4().makeScale(S, S, S));
+  const rotorSet = new Set(model.rotors);
+  const bodyParts = [], rotorParts = [];
+  const m = new THREE.Matrix4();
+  model.drone.traverse((o) => {
+    if (!o.isMesh || !o.material || !o.material.isMeshToonMaterial) return; // skips ink hulls, decal, edge lines
+    let rotor = null;
+    for (let p = o; p; p = p.parent) if (rotorSet.has(p)) { rotor = p; break; }
+    if (rotor && rotor !== model.rotors[0]) return; // one rotor is shared by all four
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    if (rotor) m.copy(rotor.matrixWorld).invert().multiply(o.matrixWorld);
+    else m.copy(o.matrixWorld);
+    g.applyMatrix4(m);
+    const c = o.material.color;
+    const col = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < col.length; i += 3) { col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    (rotor ? rotorParts : bodyParts).push(g);
+  });
+  const body = withInkNormals(mergeGeometries(bodyParts).applyMatrix4(fix));
+  const rotor = mergeGeometries(rotorParts).applyMatrix4(new THREE.Matrix4().makeScale(S, S, S));
+  const rotorBases = model.rotorBases.map((v) => v.clone().applyMatrix4(fix));
+  for (const g of [...bodyParts, ...rotorParts]) g.dispose();
+
   const s = DRONE_SPAN;
-  const body = new THREE.BoxGeometry(s * 0.32, s * 0.12, s * 0.42);
-  const arms = [];
-  for (const a of [Math.PI / 4, -Math.PI / 4]) {
-    const g = new THREE.BoxGeometry(s * 1.0, s * 0.04, s * 0.06);
-    g.rotateY(a);
-    arms.push(g);
-  }
-  const legs = [];
-  for (const sx of [-1, 1]) {
-    const g = new THREE.BoxGeometry(s * 0.03, s * 0.03, s * 0.36);
-    g.translate(sx * s * 0.14, -s * 0.12, 0);
-    legs.push(g);
-  }
-  const frame = mergeGeometries([body, ...arms, ...legs]);
-  const rotor = new THREE.CylinderGeometry(s * 0.2, s * 0.2, s * 0.01, 16);
-  const cam = new THREE.SphereGeometry(s * 0.06, 8, 6);
-  shared = {
-    frame,
+  baked = {
+    body,
     rotor,
-    cam,
-    rotorMat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
-    camMat: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.2 }),
+    rotorBases,
+    toon: new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: toonRamp(), emissive: 0x30343c, emissiveIntensity: 0.5 }),
+    ink: new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: { width: { value: 0.02 * S }, color: { value: new THREE.Color('#1c2638') } },
+      vertexShader: 'attribute vec3 inkNormal;uniform float width;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+inkNormal*width,1.);}',
+      fragmentShader: 'uniform vec3 color;void main(){gl_FragColor=vec4(color,1.);\n#include <colorspace_fragment>\n}',
+    }),
+    disc: new THREE.CircleGeometry(s * 0.25, 20).rotateX(-Math.PI / 2),
+    discMat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }),
+    led: new THREE.SphereGeometry(s * 0.045, 8, 6),
   };
-  return shared;
+  return baked;
 };
 
 export const makeDroneMesh = (color = 0xff7a45) => {
-  const P = sharedParts();
+  const P = bakeDL01();
   const g = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5, metalness: 0.3 });
-  const frame = new THREE.Mesh(P.frame, mat);
-  frame.castShadow = true;
-  g.add(frame);
-  const s = DRONE_SPAN;
+  const body = new THREE.Mesh(P.body, P.toon);
+  body.castShadow = true;
+  g.add(body, new THREE.Mesh(P.body, P.ink));
   const rotors = [];
-  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-    const r = new THREE.Mesh(P.rotor, P.rotorMat);
-    r.position.set(x * s * 0.354, s * 0.04, z * s * 0.354);
-    g.add(r);
+  P.rotorBases.forEach((base, i) => {
+    const r = new THREE.Mesh(P.rotor, P.toon);
+    r.position.copy(base);
+    r.userData.dir = i === 0 || i === 3 ? 1 : -1;
+    const blur = new THREE.Mesh(P.disc, P.discMat);
+    blur.position.copy(base).y += DRONE_SPAN * 0.012;
+    g.add(r, blur);
     rotors.push(r);
-  }
-  const cam = new THREE.Mesh(P.cam, P.camMat);
-  cam.position.set(0, -s * 0.08, -s * 0.2);
-  g.add(cam);
+  });
   const ledMat = new THREE.MeshBasicMaterial({ color });
-  const led = new THREE.Mesh(new THREE.SphereGeometry(s * 0.07, 8, 6), ledMat);
-  led.position.set(0, s * 0.08, s * 0.16);
+  const led = new THREE.Mesh(P.led, ledMat);
+  led.position.set(0, DRONE_SPAN * 0.2, DRONE_SPAN * 0.12);
   g.add(led);
-  // halo sprite keeps the drone findable when tiny on screen
   // constant on-screen size so it never balloons up close or vanishes far away
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85, sizeAttenuation: false }));
   halo.scale.setScalar(0.035);
+  halo.position.copy(led.position);
   g.add(halo);
-  g.userData = { rotors, ledMat, halo, bodyMat: mat };
+  g.userData = { rotors, ledMat, halo };
   return g;
 };
 
@@ -193,7 +251,7 @@ export class Drone {
     this.mesh.rotateX(-Math.min(0.35, fwd * 0.012));
     this.mesh.rotateZ(-Math.min(0.35, Math.max(-0.35, right * 0.012)));
     const spin = 40 + this.vel.length();
-    for (const r of this.mesh.userData.rotors) r.rotation.y += spin * dt;
+    for (const r of this.mesh.userData.rotors) r.rotation.y += spin * dt * r.userData.dir;
     const led = this.mesh.userData.ledMat;
     led.opacity = 1;
     this.mesh.userData.halo.material.opacity = 0.55 + 0.35 * Math.max(0, Math.sin(t * 6 + this.pos.x));
@@ -207,10 +265,7 @@ export class Drone {
   dispose() {
     this.mesh.parent?.remove(this.mesh);
     this.trail?.dispose();
-    this.mesh.traverse((o) => {
-      if (o.isMesh || o.isSprite) {
-        if (o.material !== sharedParts().rotorMat && o.material !== sharedParts().camMat) o.material.dispose();
-      }
-    });
+    this.mesh.userData.ledMat.dispose();
+    this.mesh.userData.halo.material.dispose();
   }
 }

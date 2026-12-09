@@ -5,6 +5,8 @@ import { buildLandmarks } from './landmarks.js';
 import { CameraAR } from './ar.js';
 import { SCENARIOS } from './scenarios.js';
 import { importModel, exportUSDZ, openQuickLook, saveUSDZ, saveGLB, saveSTL } from './files.js';
+import { glowTexture } from './drone.js';
+import { sfx } from './sfx.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#scene');
@@ -17,6 +19,11 @@ const loader = {
     if (frac != null) $('#loader-bar').style.width = `${Math.round(frac * 100)}%`;
   },
   done() { $('#loader').classList.add('done'); },
+  ready() {
+    $('#loader-status').textContent = 'Put the bay on your table, or stand inside it.';
+    document.querySelector('#loader .bar').hidden = true;
+    $('#start-actions').hidden = false;
+  },
 };
 
 let toastTimer = 0;
@@ -61,7 +68,8 @@ const hud = {
   flash(kind) {
     const c = { ok: '74, 222, 128', warn: '251, 191, 36', bad: '248, 113, 113' }[kind] || '255,255,255';
     this.el.animate([{ boxShadow: `0 0 0 3px rgba(${c},0.9)` }, { boxShadow: `0 0 0 0 rgba(${c},0)` }], { duration: 900 });
-    navigator.vibrate?.(kind === 'bad' ? [60, 40, 60] : 30);
+    sfx[kind]?.();
+    sfx.haptic(kind === 'bad' ? 2 : 1);
   },
   close() { this.el.hidden = true; },
 };
@@ -103,6 +111,19 @@ controls.minDistance = 60;
 controls.maxDistance = 7000;
 controls.screenSpacePanning = false;
 
+// AR dressing: a soft glow under the tabletop model and a ring that sweeps out while it builds
+const glowDisc = new THREE.Mesh(
+  new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0x39d0ff, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }),
+);
+const pulse = new THREE.Mesh(
+  new THREE.RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+);
+glowDisc.visible = pulse.visible = false;
+glowDisc.renderOrder = -1;
+scene.add(glowDisc, pulse);
+
 // ---------------------------------------------------------------- state
 const state = {
   view: 'map',
@@ -113,7 +134,8 @@ const state = {
   follow: null,
   followOpts: {},
   chase: true,
-  ar: { scale: 1, dist: 1.4, yaw: 0, spin: 0, height: -0.55 },
+  // mode 'table': miniature in front of you. mode 'stand': life-size, you stand at a viewpoint.
+  ar: { mode: 'table', scale: 1, dist: 1.4, yaw: 0, spin: 0, height: -0.55, reveal: 1, viewpoint: null, sky: false, fov: 62 },
   imported: [],
   pendingPlace: null,
   usdz: null,
@@ -167,6 +189,22 @@ const pointInFlat = (x, y, f) => {
 const isWater = (x, z) => waterPolys.some((f) => pointInFlat(x, -z, f));
 
 // ---------------------------------------------------------------- layout per view
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+// Sun and shadow frustum follow the stage, whatever its scale and rotation.
+const layoutSun = () => {
+  const b = city.bounds;
+  const k = stage.scale.x;
+  stage.updateMatrixWorld(true);
+  sun.position.copy(stage.localToWorld(new THREE.Vector3(b.cx + 1400, 2600, b.cz + 900)));
+  sun.target.position.copy(stage.localToWorld(new THREE.Vector3(b.cx, 0, b.cz)));
+  const s = sun.shadow.camera;
+  const r = 2300 * k;
+  s.left = -r; s.right = r; s.top = r; s.bottom = -r; s.near = 100 * k; s.far = 7000 * k;
+  s.updateProjectionMatrix();
+  sun.shadow.normalBias = Math.max(0.0002, 1.2 * k);
+};
+
 const layoutMap = () => {
   stage.position.set(0, 0, 0);
   stage.scale.setScalar(1);
@@ -175,37 +213,58 @@ const layoutMap = () => {
   camera.far = 30000;
   camera.fov = 50;
   camera.updateProjectionMatrix();
-  const b = city.bounds;
-  sun.position.set(b.cx + 1400, 2600, b.cz + 900);
-  sun.target.position.set(b.cx, 0, b.cz);
-  const s = sun.shadow.camera;
-  s.left = -2300; s.right = 2300; s.top = 2300; s.bottom = -2300; s.near = 100; s.far = 7000;
-  s.updateProjectionMatrix();
+  layoutSun();
   scene.fog.near = 4000; scene.fog.far = 14000;
+  glowDisc.visible = pulse.visible = false;
 };
+
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 
 const layoutAR = () => {
   const b = city.bounds;
-  const k = (1.1 / b.width) * state.ar.scale;
-  stage.scale.setScalar(k);
-  const rot = state.ar.yaw + state.ar.spin;
+  const A = state.ar;
+  if (A.mode === 'stand' && A.viewpoint) {
+    // life-size: move the world so the viewpoint's eye sits at the phone
+    const vp = A.viewpoint;
+    const rot = A.yaw - vp.yaw0 + A.spin;
+    stage.scale.setScalar(1);
+    stage.rotation.set(0, rot, 0);
+    stage.position.copy(vp.eye()).applyAxisAngle(Y_AXIS, rot).negate();
+    camera.near = 0.5;
+    camera.far = 16000;
+    camera.fov = A.fov;
+    camera.updateProjectionMatrix();
+    scene.fog.near = A.sky ? 3000 : 1e6;
+    scene.fog.far = A.sky ? 12000 : 1e7;
+    glowDisc.visible = pulse.visible = false;
+    layoutSun();
+    return;
+  }
+  const k = (1.1 / b.width) * A.scale;
+  const e = easeOut(A.reveal);
+  stage.scale.set(k, k * Math.max(e, 0.002), k);
+  const rot = A.yaw + A.spin;
   stage.rotation.set(0, rot, 0);
   // place the model centre `dist` metres ahead along the saved heading, below the eye
-  const fwd = new THREE.Vector3(-Math.sin(state.ar.yaw), 0, -Math.cos(state.ar.yaw));
-  const anchor = fwd.multiplyScalar(state.ar.dist).add(new THREE.Vector3(0, state.ar.height, 0));
-  const c = new THREE.Vector3(b.cx, 0, b.cz).multiplyScalar(k).applyAxisAngle(new THREE.Vector3(0, 1, 0), rot);
+  const fwd = new THREE.Vector3(-Math.sin(A.yaw), 0, -Math.cos(A.yaw));
+  const anchor = fwd.multiplyScalar(A.dist).add(new THREE.Vector3(0, A.height, 0));
+  const c = new THREE.Vector3(b.cx, 0, b.cz).multiplyScalar(k).applyAxisAngle(Y_AXIS, rot);
   stage.position.copy(anchor).sub(c);
   camera.near = 0.01;
   camera.far = 60;
   camera.fov = 62;
   camera.updateProjectionMatrix();
-  sun.position.copy(anchor).add(new THREE.Vector3(1.2, 2.4, 0.8).multiplyScalar(state.ar.scale));
-  sun.target.position.copy(anchor);
-  const r = 1.4 * state.ar.scale;
-  const s = sun.shadow.camera;
-  s.left = -r; s.right = r; s.top = r; s.bottom = -r; s.near = 0.01; s.far = 10 * state.ar.scale;
-  s.updateProjectionMatrix();
   scene.fog.near = 1e6; scene.fog.far = 1e7;
+  // glow under the model and the expanding ring while it builds
+  glowDisc.visible = true;
+  glowDisc.position.copy(anchor).y -= 0.008;
+  glowDisc.scale.setScalar(1.05 * A.scale);
+  pulse.visible = A.reveal < 1;
+  pulse.position.copy(anchor).y += 0.002;
+  pulse.scale.setScalar(Math.max(0.02, e * 0.95 * A.scale));
+  pulse.material.opacity = 1 - e;
+  stage.scale.x = k; // keep layoutSun reading the true scale
+  layoutSun();
 };
 
 const setNight = (n) => {
@@ -225,7 +284,9 @@ const setNight = (n) => {
 };
 
 const applyBackground = () => {
-  if (state.view === 'ar') {
+  const skyOn = state.view === 'ar' && state.ar.mode === 'stand' && state.ar.sky;
+  document.body.classList.toggle('ar-sky', skyOn);
+  if (state.view === 'ar' && !skyOn) {
     scene.background = null;
     renderer.setClearColor(0x000000, 0);
   } else {
@@ -235,39 +296,46 @@ const applyBackground = () => {
 };
 
 // ---------------------------------------------------------------- views
+let wakeLock = null;
 const setView = async (view) => {
   if (view === 'quicklook') return launchQuickLook();
   if (view === state.view) return;
-  document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === view)));
+  const mark = (v) => document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === v)));
+  mark(view);
 
   if (view === 'ar') {
-    if (!CameraAR.supported()) { toast('This browser has no camera access.'); return setView('map'); }
+    if (!CameraAR.supported()) { toast('This browser has no camera access.'); mark('map'); return; }
     try {
       const { gyroAllowed } = await camAR.start();
       state.view = 'ar';
       document.body.classList.add('ar-camera');
-      $('#ar-tools').hidden = false;
+      $('#viewpoints').hidden = false;
+      $('#btn-capture').hidden = false;
       $('#mode-pill').textContent = 'Camera AR';
       controls.enabled = false;
+      state.follow = null;
       camera.position.set(0, 0, 0);
       camera.quaternion.identity();
-      // wait a moment for the first gyro reading, then place the model ahead
-      setTimeout(recenter, 350);
-      recenter();
-      applyBackground();
-      toast(gyroAllowed ? 'Point at a table or the floor. Drag to spin, pinch to resize.' : 'Motion access denied: drag to look around.', 4000);
+      navigator.wakeLock?.request('screen').then((l) => { wakeLock = l; }).catch(() => {});
+      selectViewpoint('table', true);
+      // the first gyro reading lands a moment later: aim again once it has
+      setTimeout(() => { if (state.view === 'ar') recenter(); }, 400);
+      toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Try “Merlion Park” below to stand inside it.' : 'Motion access denied: drag to look around.', 5000);
     } catch (err) {
       console.error(err);
       toast(err.name === 'NotAllowedError' ? 'Camera permission was denied. Allow it in Settings › Safari › Camera.' : err.message || 'Camera unavailable', 5000);
-      document.querySelectorAll('.seg button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.view === 'map')));
+      mark('map');
     }
     return;
   }
   // back to map
   camAR.stop();
+  wakeLock?.release?.().catch(() => {});
+  wakeLock = null;
   state.view = 'map';
   document.body.classList.remove('ar-camera');
-  $('#ar-tools').hidden = true;
+  $('#viewpoints').hidden = true;
+  $('#btn-capture').hidden = true;
   $('#mode-pill').textContent = '3D map';
   controls.enabled = true;
   layoutMap();
@@ -279,7 +347,125 @@ const recenter = () => {
   if (state.view !== 'ar') return;
   camAR.apply(camera, 1);
   state.ar.yaw = camAR.yaw(camera);
+  state.ar.spin = 0;
   layoutAR();
+};
+
+// ---------------------------------------------------------------- viewpoints (AR)
+let viewpoints = [];
+const buildViewpoints = () => {
+  const A = landmarks.anchors;
+  const f = city.field;
+  const ground = (p, min = 0) => Math.max(f.maxAround(p.x, p.z, 6), min) + 1.7;
+  const spot = (id, name, at, lookAt, minY = 0) => {
+    if (!at || !lookAt) return;
+    const eye = at.clone();
+    eye.y = ground(at, minY);
+    const d = lookAt.clone().sub(eye);
+    viewpoints.push({ id, name, eye: () => eye, yaw: () => Math.atan2(-d.x, -d.z) });
+  };
+  viewpoints = [{ id: 'table', name: 'Tabletop' }];
+  spot('merlion', 'Merlion Park', A.merlion && A.merlion.clone().add(new THREE.Vector3(28, 0, 26)), A.mbs);
+  spot('skypark', 'SkyPark deck', A.skypark, A.raffles, A.skypark ? A.skypark.y - 2 : 0);
+  spot('helix', 'Helix Bridge', A.helix, A.bay, 7);
+  spot('flyer', 'Top of the Flyer', A.flyer && A.flyer.clone().add(new THREE.Vector3(0, 76, 0)), A.bay, A.flyer ? A.flyer.y + 76 : 0);
+  // north-west corner of the basin: the light show hangs between you and Marina Bay Sands
+  spot('water', 'On the water', new THREE.Vector3(-450, 0, -390), A.bay, 3);
+  viewpoints.push({
+    id: 'fpv', name: 'Ride a drone', fpv: true,
+    drone: () => state.scenario?.fpvTarget?.() || null,
+    eye() { const d = this.drone(); return d ? d.pos.clone().add(new THREE.Vector3(0, 5, 0)) : new THREE.Vector3(); },
+    yaw() { const d = this.drone(); return d ? d.heading : 0; },
+  });
+};
+
+const renderViewpoints = () => {
+  const box = $('#viewpoints');
+  box.innerHTML = '';
+  const cur = state.ar.mode === 'table' ? 'table' : state.ar.viewpoint?.id;
+  for (const vp of viewpoints) {
+    if (vp.fpv && !vp.drone()) continue;
+    const b = document.createElement('button');
+    b.className = `chip${vp.id === cur ? ' active' : ''}`;
+    b.textContent = vp.name;
+    b.addEventListener('click', () => { sfx.tap(); selectViewpoint(vp.id); });
+    box.appendChild(b);
+  }
+  const tool = (label, fn) => {
+    const b = document.createElement('button');
+    b.className = 'chip tool';
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    box.appendChild(b);
+  };
+  if (state.ar.mode === 'stand') tool(state.ar.sky ? 'Sky: on' : 'Sky: off', () => { state.ar.sky = !state.ar.sky; applyBackground(); layoutAR(); renderViewpoints(); });
+  tool('Recenter', () => { recenter(); sfx.haptic(); });
+};
+
+const selectViewpoint = (id, first = false) => {
+  const vp = viewpoints.find((v) => v.id === id) || viewpoints[0];
+  const A = state.ar;
+  camAR.apply(camera, 1);
+  A.yaw = camAR.yaw(camera);
+  A.spin = 0;
+  if (vp.id === 'table') {
+    A.mode = 'table';
+    A.viewpoint = null;
+    A.reveal = 0; // rebuild animation
+    sfx.reveal();
+    $('#mode-pill').textContent = 'Camera AR';
+  } else {
+    A.mode = 'stand';
+    A.viewpoint = vp;
+    vp.yaw0 = vp.yaw();
+    A.fov = 62;
+    sfx.whoosh();
+    $('#mode-pill').textContent = vp.name;
+    if (!first) toast(vp.fpv ? 'You are riding the drone. Look around with your phone.' : `Standing at ${vp.name}, life-size. Turn around to look. Pinch to zoom.`, 3500);
+  }
+  sfx.haptic();
+  applyBackground();
+  layoutAR();
+  renderViewpoints();
+  state.scenario?.onViewChange?.();
+};
+
+// ---------------------------------------------------------------- photo
+const capture = async () => {
+  renderer.render(scene, camera); // same task as the copy, so the drawing buffer is still valid
+  const w = canvas.width, h = canvas.height;
+  const out = document.createElement('canvas');
+  out.width = w; out.height = h;
+  const x = out.getContext('2d');
+  const showVideo = state.view === 'ar' && !document.body.classList.contains('ar-sky') && video.videoWidth;
+  if (showVideo) {
+    const s = Math.max(w / video.videoWidth, h / video.videoHeight);
+    const dw = video.videoWidth * s, dh = video.videoHeight * s;
+    x.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  } else {
+    x.fillStyle = `#${(state.night ? SKY_NIGHT : SKY_DAY).getHexString()}`;
+    x.fillRect(0, 0, w, h);
+  }
+  x.drawImage(canvas, 0, 0, w, h);
+  x.font = `600 ${Math.round(w * 0.028)}px -apple-system, sans-serif`;
+  x.fillStyle = 'rgba(255,255,255,0.85)';
+  x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 6;
+  x.fillText('Marina Bay AR', w * 0.04, h - w * 0.04);
+  $('#flash').animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 350 });
+  sfx.tap(); sfx.haptic();
+  const blob = await new Promise((r) => out.toBlob(r, 'image/jpeg', 0.92));
+  if (!blob) return toast('Could not take the photo.');
+  const file = new File([blob], 'marina-bay-ar.jpg', { type: 'image/jpeg' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('Photo saved.');
 };
 
 const resetMapCamera = (animate = true) => {
@@ -347,9 +533,12 @@ const ctx = {
   get anchors() { return landmarks.anchors; },
   get data() { return data; },
   get bounds() { return city.bounds; },
-  hud, toast, labels, isWater,
+  hud, toast, labels, isWater, sfx,
+  // in drone FPV the pilot steers by looking: yaw of the phone in city space
+  lookYaw: () => (state.view === 'ar' && state.ar.mode === 'stand' && state.ar.viewpoint?.fpv ? camAR.yaw(camera) - stage.rotation.y : null),
   setNight: (n) => setNight(n),
   follow: (obj, opts = {}) => {
+    if (state.view !== 'map') return;
     state.follow = obj;
     state.followOpts = opts;
     if (obj && opts.chase) state.chase = true;
@@ -381,15 +570,20 @@ const setScenario = (key) => {
   }
   const same = state.scenarioKey === key;
   state.scenarioKey = null;
+  state.follow = null;
   document.querySelectorAll('.scenarios button').forEach((b) => b.classList.remove('active'));
-  if (same || !key) {
+  if (same || !key || !SCENARIOS[key]) {
     hud.close();
-    return;
+    state.scenario = new SCENARIOS.ambient(ctx); // a few drones always keep the city alive
+  } else {
+    state.scenario = new SCENARIOS[key](ctx);
+    state.scenarioKey = key;
+    document.querySelector(`.scenarios button[data-scenario="${key}"]`)?.classList.add('active');
   }
-  const Cls = SCENARIOS[key];
-  state.scenario = new Cls(ctx);
-  state.scenarioKey = key;
-  document.querySelector(`.scenarios button[data-scenario="${key}"]`)?.classList.add('active');
+  if (state.view === 'ar') {
+    if (state.ar.viewpoint?.fpv && !state.scenario.fpvTarget?.()) selectViewpoint('table');
+    else renderViewpoints();
+  }
 };
 
 // ---------------------------------------------------------------- input
@@ -424,10 +618,11 @@ const setupSticks = () => {
   window.addEventListener('blur', () => ctx.keys.clear());
 };
 
-// AR-mode gestures: one finger spins the model (or looks around without a gyro), two fingers pinch to scale
+// AR gestures. Tabletop: drag sideways spins, drag up/down pushes away or pulls closer, pinch resizes.
+// Standing: drag turns the world (so you can look around from the sofa), pinch zooms like binoculars.
 const setupARGestures = () => {
   const pts = new Map();
-  let startDist = 0, startScale = 1, lastX = 0, lastY = 0;
+  let startDist = 0, startScale = 1, startFov = 62, lastX = 0, lastY = 0, lastTap = 0, moved = 0;
   canvas.addEventListener('pointerdown', (e) => {
     if (state.view !== 'ar') return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -435,31 +630,45 @@ const setupARGestures = () => {
       const [a, b] = [...pts.values()];
       startDist = Math.hypot(a.x - b.x, a.y - b.y);
       startScale = state.ar.scale;
+      startFov = state.ar.fov;
     }
-    lastX = e.clientX; lastY = e.clientY;
+    lastX = e.clientX; lastY = e.clientY; moved = 0;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (state.view !== 'ar' || !pts.has(e.pointerId)) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const A = state.ar;
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      state.ar.scale = THREE.MathUtils.clamp(startScale * (d / startDist), 0.2, 3);
-      $('#ar-scale').value = state.ar.scale;
+      const ratio = Math.hypot(a.x - b.x, a.y - b.y) / Math.max(1, startDist);
+      if (A.mode === 'table') A.scale = THREE.MathUtils.clamp(startScale * ratio, 0.2, 4);
+      else A.fov = THREE.MathUtils.clamp(startFov / ratio, 14, 85);
       layoutAR();
     } else if (pts.size === 1) {
       const dx = e.clientX - lastX, dy = e.clientY - lastY;
-      if (camAR.hasGyro) {
-        state.ar.spin += dx * 0.008;
-        layoutAR();
-      } else {
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (!camAR.hasGyro) {
         camAR.dragYaw += dx * 0.005;
         camAR.dragPitch = THREE.MathUtils.clamp(camAR.dragPitch + dy * 0.005, -1.4, 1.4);
+      } else if (A.mode === 'table') {
+        A.spin += dx * 0.008;
+        A.dist = THREE.MathUtils.clamp(A.dist - dy * 0.004, 0.35, 5);
+        layoutAR();
+      } else {
+        A.spin += dx * 0.004 * (A.fov / 62);
+        layoutAR();
       }
     }
     lastX = e.clientX; lastY = e.clientY;
   });
-  const up = (e) => pts.delete(e.pointerId);
+  const up = (e) => {
+    if (!pts.delete(e.pointerId) || state.view !== 'ar') return;
+    // double tap recentres
+    const now = performance.now();
+    if (moved < 10) {
+      if (now - lastTap < 320) { recenter(); sfx.haptic(); lastTap = 0; } else lastTap = now;
+    }
+  };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
 };
@@ -573,7 +782,7 @@ const renderImported = () => {
 
 // ---------------------------------------------------------------- frame loop
 const clock = new THREE.Clock();
-let fpsAcc = 0, fpsN = 0;
+let fpsAcc = 0, fpsN = 0, slowTicks = 0;
 const followTmp = new THREE.Vector3();
 const lastFollow = new THREE.Vector3();
 
@@ -583,6 +792,15 @@ const frame = () => {
 
   if (state.view === 'ar') {
     camAR.apply(camera, dt);
+    const A = state.ar;
+    if (A.mode === 'table' && A.reveal < 1) {
+      A.reveal = Math.min(1, A.reveal + dt / 1.6);
+      layoutAR();
+    } else if (A.mode === 'stand' && A.viewpoint?.fpv) {
+      if (A.viewpoint.drone()) layoutAR();
+      else selectViewpoint('table');
+    }
+    glowDisc.material.opacity = 0.42 + Math.sin(t * 1.7) * 0.1;
   } else {
     if (state.follow) {
       const p = state.follow.getWorldPosition(followTmp);
@@ -617,6 +835,10 @@ const frame = () => {
 
   landmarks.update(t, dt);
   if (state.scenario) state.scenario.tick(dt, t);
+  // rotor hum while you fly or ride a drone
+  const ride = state.view === 'ar' && state.ar.viewpoint?.fpv && state.ar.mode === 'stand';
+  const humDrone = state.scenarioKey === 'pilot' || ride ? state.scenario?.fpvTarget?.() : null;
+  sfx.hum(humDrone ? (ride ? 1 : 0.7) : 0, humDrone ? Math.min(1, humDrone.vel.length() / 34) : 0);
   // keep the water a touch alive
   city.mats.water.emissiveIntensity = (state.night ? 0.6 : 0.2) + Math.sin(t * 0.8) * 0.04;
 
@@ -626,6 +848,14 @@ const frame = () => {
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) {
     if (!$('#stats').hidden) $('#stats').textContent = `${Math.round(fpsN / fpsAcc)} fps · ${renderer.info.render.calls} draws · ${Math.round(renderer.info.render.triangles / 1000)}k tris`;
+    // drop resolution a notch if the phone can't hold a smooth frame rate
+    const fps = fpsN / fpsAcc;
+    slowTicks = fps < 38 ? slowTicks + 1 : 0;
+    if (slowTicks >= 4 && renderer.getPixelRatio() > 1.2 && !document.hidden) {
+      renderer.setPixelRatio(Math.max(1, renderer.getPixelRatio() - 0.25));
+      resize();
+      slowTicks = 0;
+    }
     fpsAcc = 0; fpsN = 0;
   }
 };
@@ -669,11 +899,15 @@ const boot = async () => {
     resetMapCamera(false);
     setNight(false);
     applyBackground();
+    buildViewpoints();
     renderer.setAnimationLoop(frame);
     loader.set('Ready', 1);
-    setTimeout(() => loader.done(), 250);
-    if (new URLSearchParams(location.search).get('scenario')) setScenario(new URLSearchParams(location.search).get('scenario'));
-    if (new URLSearchParams(location.search).get('night')) setNight(true);
+    const q = new URLSearchParams(location.search);
+    setScenario(q.get('scenario'));
+    if (q.get('night')) setNight(true);
+    // deep links (and the smoke test) skip the start screen; AR itself always needs a tap
+    if (q.has('scenario') || q.has('skip')) loader.done();
+    else loader.ready();
   } catch (err) {
     console.error(err);
     loader.set(`Failed to load: ${err.message}`);
@@ -682,16 +916,23 @@ const boot = async () => {
 
 window.addEventListener('resize', resize);
 document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
-document.querySelectorAll('.scenarios button').forEach((b) => b.addEventListener('click', () => setScenario(b.dataset.scenario)));
+document.querySelectorAll('.scenarios button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
 $('#btn-time').addEventListener('click', () => setNight(!state.night));
 $('#btn-labels').addEventListener('click', (e) => {
   state.labels = !state.labels;
   labelsEl.classList.toggle('off', !state.labels);
   e.currentTarget.setAttribute('aria-pressed', String(state.labels));
 });
-$('#btn-recenter').addEventListener('click', recenter);
-$('#ar-scale').addEventListener('input', (e) => { state.ar.scale = Number(e.target.value); layoutAR(); });
-$('#ar-dist').addEventListener('input', (e) => { state.ar.dist = Number(e.target.value); layoutAR(); });
+$('#btn-capture').addEventListener('click', capture);
+$('#btn-start-ar').addEventListener('click', async () => {
+  sfx.unlock();
+  await setView('ar'); // must run inside this tap: iOS only grants camera and motion from a gesture
+  loader.done();
+});
+$('#btn-start-map').addEventListener('click', () => { sfx.unlock(); sfx.tap(); loader.done(); });
+document.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
+$('#opt-sound').checked = !sfx.muted;
+$('#opt-sound').addEventListener('change', (e) => sfx.setMuted(!e.target.checked));
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state.view === 'ar') setView('map');
 });
@@ -707,4 +948,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // exposed for debugging from the console
-window.bay = { state, scene, camera, stage, setScenario, setNight, setView, get city() { return city; }, get landmarks() { return landmarks; } };
+window.bay = { state, scene, camera, stage, setScenario, setNight, setView, selectViewpoint, capture, get city() { return city; }, get landmarks() { return landmarks; } };
