@@ -27,15 +27,19 @@
   <canvas id="scene"></canvas>
   <div id="labels" aria-hidden="true"></div>
 
-  <!-- Loading -->
+  <!-- Start screen -->
   <div id="loader">
     <div class="loader-card">
-      <div class="loader-mark" aria-hidden="true">
-        <svg viewBox="0 0 64 64"><path d="M10 50h44M16 50V22l6-4v32M28 50V14l8 0v36M42 50V24l6 4v22M14 18h36" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </div>
+      <img class="hero-drone" src="assets/dl01.svg" alt="" />
+      <p class="kicker">Singapore · 1:1 to tabletop</p>
       <h1>Marina Bay AR</h1>
       <p id="loader-status">Loading city…</p>
       <div class="bar"><span id="loader-bar"></span></div>
+      <div id="start-actions" hidden>
+        <button class="primary" id="btn-start-ar">Start AR</button>
+        <button class="ghost wide" id="btn-start-map">Explore the 3D map</button>
+        <p class="muted small">AR uses your camera and motion sensors. Nothing is recorded or uploaded.</p>
+      </div>
     </div>
   </div>
 
@@ -46,6 +50,9 @@
       <span id="mode-pill" class="pill">3D map</span>
     </div>
     <div class="top-actions">
+      <button class="icon-btn" id="btn-capture" aria-label="Take a photo" title="Photo" hidden>
+        <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      </button>
       <button class="icon-btn" id="btn-time" aria-label="Toggle day or night" title="Day / night">
         <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
       </button>
@@ -70,13 +77,7 @@
 
   <!-- Toast -->
   <div id="toast" role="status" aria-live="polite"></div>
-
-  <!-- AR controls -->
-  <div id="ar-tools" hidden>
-    <button class="chip" id="btn-recenter">Recenter</button>
-    <label class="chip slider">Size<input id="ar-scale" type="range" min="0.2" max="3" step="0.01" value="1" /></label>
-    <label class="chip slider">Distance<input id="ar-dist" type="range" min="0.4" max="4" step="0.01" value="1.4" /></label>
-  </div>
+  <div id="flash"></div>
 
   <!-- Pilot joysticks -->
   <div id="sticks" hidden>
@@ -86,6 +87,7 @@
 
   <!-- Bottom dock -->
   <nav id="dock">
+    <div id="viewpoints" class="chips" role="group" aria-label="Where to stand" hidden></div>
     <div class="seg" role="tablist" aria-label="View">
       <button role="tab" data-view="map" aria-selected="true">Map</button>
       <button role="tab" data-view="ar">Camera AR</button>
@@ -138,6 +140,7 @@
       <h3>Display</h3>
       <label class="toggle"><input type="checkbox" id="opt-shadows" checked /> Shadows</label>
       <label class="toggle"><input type="checkbox" id="opt-roads" checked /> Roads</label>
+      <label class="toggle"><input type="checkbox" id="opt-sound" checked /> Sound</label>
       <label class="toggle"><input type="checkbox" id="opt-stats" /> Frame rate</label>
 
       <p class="muted small">Map data © OpenStreetMap contributors, ODbL. Heights come from OSM tags where present and are estimated elsewhere.</p>

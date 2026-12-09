@@ -54,6 +54,8 @@ class Scenario {
     this.ctx.hud.clock(fmtT(this.time));
   }
   update() {}
+  // the drone a viewer can ride in AR ("Ride a drone")
+  fpvTarget() { return this.drones[0] || null; }
   stop() {
     for (const d of this.drones) d.dispose();
     this.drones = [];
@@ -76,6 +78,7 @@ export class LightShow extends Scenario {
     super(ctx);
     this.N = 600;
     this.center = ctx.anchors.bay.clone().setY(260);
+    this.S = 1;
     this.ctx.setNight(true);
     // frame the show from the current viewing side
     // classic view from the Esplanade side, Marina Bay Sands behind the show
@@ -126,7 +129,7 @@ export class LightShow extends Scenario {
     barge.position.copy(this.center).setY(1.5);
     this.group.add(barge);
 
-    this.facing = this.computeFacing();
+    this.aim();
     this.buildProgram();
     this.step = -1;
     this.stepTime = 0;
@@ -141,6 +144,27 @@ export class LightShow extends Scenario {
       { label: 'Restart', onClick: () => { this.step = -1; this.next(); } },
     ]);
   }
+  // Face the viewer, and shrink the formations when they stand close (life-size AR),
+  // so the whole shape still fits a portrait phone screen.
+  aim() {
+    this.facing = this.computeFacing();
+    const cam = this.ctx.cameraPosInRoot();
+    const dist = Math.hypot(cam.x - this.center.x, cam.z - this.center.z);
+    this.S = THREE.MathUtils.clamp((dist * 0.5) / 420, 0.3, 1);
+    this.center.y = 90 + 170 * this.S;
+  }
+  // called when the viewer moves to another viewpoint mid-show
+  onViewChange() {
+    this.aim();
+    this.buildProgram();
+    const f = this.formations[this.step];
+    this.from.set(this.cur);
+    this.colFrom.set(this.col);
+    this.to.set(f.pos);
+    this.colTo.set(f.col);
+    this.stepTime = 0;
+    this.transition = 2.5;
+  }
   computeFacing() {
     // face the viewer: direction from show centre to the camera, flattened
     const cam = this.ctx.cameraPosInRoot();
@@ -152,6 +176,7 @@ export class LightShow extends Scenario {
   place(out, i, u, v, w = 0) {
     const f = this.facing;
     const rx = f.z, rz = -f.x; // right vector
+    u *= this.S; v *= this.S; w *= this.S;
     out[i * 3] = this.center.x + rx * u + f.x * w;
     out[i * 3 + 1] = this.center.y + v;
     out[i * 3 + 2] = this.center.z + rz * u + f.z * w;
@@ -303,6 +328,7 @@ export class LightShow extends Scenario {
   }
   next() {
     this.step = (this.step + 1) % this.formations.length;
+    this.ctx.sfx?.chord(this.step);
     const f = this.formations[this.step];
     this.from.set(this.cur);
     this.colFrom.set(this.col);
@@ -809,7 +835,10 @@ export class Pilot extends Scenario {
     const fwd = right.y + (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const strafe = right.x + (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
 
-    this.yaw -= turn * 1.8 * dt;
+    // riding the drone in AR: it flies where the phone points
+    const look = this.ctx.lookYaw?.();
+    if (look != null) this.yaw = look;
+    else this.yaw -= turn * 1.8 * dt;
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     const want = new THREE.Vector3(
       (-sy * fwd + cy * strafe) * 34,
@@ -849,6 +878,8 @@ export class Pilot extends Scenario {
       m.material.color.set(0x4ade80);
       m.material.opacity = 0.25;
       this.gate++;
+      this.ctx.sfx?.whoosh();
+      this.ctx.sfx?.haptic();
       if (this.gate >= this.gates.length) {
         this.finished = true;
         const t = this.time;
@@ -877,6 +908,7 @@ export class Pilot extends Scenario {
       { meter: d.battery, k: 'Battery' },
     ]);
   }
+  fpvTarget() { return this.drone; }
   stop() {
     this.ctx.showSticks(false);
     super.stop();
@@ -935,6 +967,7 @@ export class Intercept extends Scenario {
     ]);
     ctx.toast('Restricted airspace over Marina Bay Sands. Rogue drones incoming from the sea.');
   }
+  fpvTarget() { return this.interceptors[0]; }
   spawnWave() {
     this.wave++;
     const count = Math.min(3, 1 + Math.floor(this.wave / 2));
@@ -1040,7 +1073,38 @@ export class Intercept extends Scenario {
   }
 }
 
+// ===================================================================
+// 0. Ambient traffic: runs whenever no scenario is selected, with no HUD
+// ===================================================================
+export class Ambient extends Scenario {
+  constructor(ctx) {
+    super(ctx);
+    const A = ctx.anchors;
+    const stops = [A.merlion, A.helix, A.artScience, A.flyer, A.supertrees, A.skypark, A.barrage, A.bay].filter(Boolean);
+    const colors = [0xff7a45, 0x39d0ff, 0xa3e635, 0xf472b6];
+    colors.forEach((c, i) => {
+      const d = this.addDrone({ color: c, name: `P-${i + 1}`, maxSpeed: 20, accel: 7, trail: true });
+      d.stop = (i * 2) % stops.length;
+      d.pos.copy(stops[d.stop]).setY(120 + i * 25);
+      d.dirn = i % 2 ? 1 : -1;
+    });
+    this.stops = stops;
+  }
+  tick(dt, t) {
+    const sdt = Math.min(dt, 0.05);
+    this.time += sdt;
+    for (const d of this.drones) {
+      const a = this.stops[d.stop];
+      // cruise above whatever is under the next leg
+      const want = Math.max(this.ctx.field.maxAround(a.x, a.z, 40), a.y) + 45;
+      d.setTarget(new THREE.Vector3(a.x, want, a.z));
+      if (Math.hypot(d.pos.x - a.x, d.pos.z - a.z) < 30) d.stop = (d.stop + d.dirn + this.stops.length) % this.stops.length;
+      d.update(sdt, t);
+    }
+  }
+}
+
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } }
 
-export const SCENARIOS = { show: LightShow, delivery: Delivery, rescue: Rescue, pilot: Pilot, intercept: Intercept };
+export const SCENARIOS = { ambient: Ambient, show: LightShow, delivery: Delivery, rescue: Rescue, pilot: Pilot, intercept: Intercept };
