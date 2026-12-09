@@ -454,7 +454,6 @@ export class Delivery extends Scenario {
       d.home = d.pos.clone();
       d.state = 'loading';
       d.wait = 1 + i * 1.6;
-      this.label(`dlv${i}`, d.name, () => d.pos, 'drone');
     });
     this.packages = [];
     this.markers = [];
@@ -659,7 +658,6 @@ export class Rescue extends Scenario {
       d.cone = cone;
       // coverage trail drawn at sea level
       d.cover = new Trail(this.group, colors[i], 400);
-      this.label(`sar${i}`, d.name, () => d.pos, 'drone');
     }
     this.covered = 0;
     this.boat = null;
@@ -951,7 +949,6 @@ export class Intercept extends Scenario {
       d.pos.copy(this.base).add(new THREE.Vector3(i * 12, 0, 0));
       d.home = d.pos.clone();
       d.state = 'ready';
-      this.label(`int${i}`, d.name, () => d.pos, 'drone');
       return d;
     });
     this.rogues = [];
@@ -980,7 +977,6 @@ export class Intercept extends Scenario {
       d.goal.y += 30;
       d.state = 'inbound';
       this.rogues.push(d);
-      this.label(`r${d.name}`, d.name, () => d.pos, 'alert');
     }
     this.ctx.toast(`Wave ${this.wave}: ${count} unidentified drone${count > 1 ? 's' : ''} detected.`);
     this.ctx.hud.flash('warn');

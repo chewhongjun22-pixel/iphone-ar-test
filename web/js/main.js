@@ -887,12 +887,6 @@ const boot = async () => {
     stage.add(scenarioRoot);
     waterPolys = [...data.water, ...data.sea];
 
-    for (const l of data.labels) {
-      const p = new THREE.Vector3(l.p[0], 0, -l.p[1]);
-      p.y = Math.max(city.field.maxAround(p.x, p.z, 30), 20) + 25;
-      labels.add(`lm-${l.n}`, l.n, () => p);
-    }
-
     city.group.traverse((o) => { if (o.isMesh) o.matrixAutoUpdate = true; });
     resize();
     layoutMap();
@@ -918,11 +912,6 @@ window.addEventListener('resize', resize);
 document.querySelectorAll('.seg button').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
 document.querySelectorAll('.scenarios button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
 $('#btn-time').addEventListener('click', () => setNight(!state.night));
-$('#btn-labels').addEventListener('click', (e) => {
-  state.labels = !state.labels;
-  labelsEl.classList.toggle('off', !state.labels);
-  e.currentTarget.setAttribute('aria-pressed', String(state.labels));
-});
 $('#btn-capture').addEventListener('click', capture);
 $('#btn-start-ar').addEventListener('click', async () => {
   if (!viewpoints.length) return; // city still loading
