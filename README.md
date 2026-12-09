@@ -26,12 +26,18 @@ Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a tabl
 
 ## Running it on your iPhone
 
-Live: **https://chewhongjun22-pixel.github.io/iphone-ar-test/**. Open it in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
+Live: **https://chewhongjun.com/ar** (also https://chewhongjun22-pixel.github.io/iphone-ar-test/). Open it in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
 
 The camera and gyroscope only work over HTTPS. GitHub Pages serves the site from the `gh-pages` branch, which holds the `web/` folder. To publish changes:
 
 ```sh
 git subtree split --prefix web -b gh-pages && git push -f origin gh-pages
+```
+
+chewhongjun.com/ar is served by the portfolio Worker in the `landing` repo. To update it, run this from `landing`:
+
+```sh
+node scripts/sync-ar.mjs && NODE_OPTIONS=--use-system-ca npm run deploy
 ```
 
 The first time you open Camera AR, Safari asks for **camera** and **motion & orientation** access. Allow both.
