@@ -925,6 +925,7 @@ $('#btn-labels').addEventListener('click', (e) => {
 });
 $('#btn-capture').addEventListener('click', capture);
 $('#btn-start-ar').addEventListener('click', async () => {
+  if (!viewpoints.length) return; // city still loading
   sfx.unlock();
   await setView('ar'); // must run inside this tap: iOS only grants camera and motion from a gesture
   loader.done();
