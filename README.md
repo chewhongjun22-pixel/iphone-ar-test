@@ -23,12 +23,13 @@ Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a tabl
 
 ## Running it on your iPhone
 
-The camera and gyroscope only work over **HTTPS**, so the app needs to be hosted somewhere. GitHub Pages works and is free:
+Live: **https://chewhongjun22-pixel.github.io/iphone-ar-test/**. Open it in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
 
-1. Push this repo to GitHub.
-2. Go to the repo's **Settings → Pages** and set **Source** to **GitHub Actions**.
-3. The workflow in `.github/workflows/pages.yml` publishes the `web/` folder. Open the URL it prints in Safari on your iPhone.
-4. Optional: tap **Share → Add to Home Screen** to get a full-screen app icon.
+The camera and gyroscope only work over HTTPS. GitHub Pages serves the site from the `gh-pages` branch, which holds the `web/` folder. To publish changes:
+
+```sh
+git subtree split --prefix web -b gh-pages && git push -f origin gh-pages
+```
 
 The first time you open Camera AR, Safari asks for **camera** and **motion & orientation** access. Allow both.
 
