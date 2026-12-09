@@ -1,19 +1,19 @@
 // Drone scenarios. Each scenario owns its objects and cleans them up in stop().
 //
 // ctx = {
-//   root: THREE.Group (city space, metres), field: HeightField, anchors, data,
-//   hud, toast, labels, setNight(bool), follow(obj|null), isWater(x, z),
-//   sticks: { left: {x,y}, right: {x,y} }, keys: Set, mode: () => 'map'|'ar'|...
+//   root: THREE.Group (city space, metres), field: HeightField, anchors, data, bounds,
+//   hud, toast, labels, sfx, isWater(x, z), setNight(bool),
+//   ride(): put the viewer on this scenario's fpvTarget(), leaveRide(), fpv(): riding now?
+//   lookDir(): where the phone points in city space while riding, thrust(): finger held down
 // }
 
 import * as THREE from 'three';
-import { Drone, Trail, glowTexture, DRONE_SPAN } from './drone.js';
+import { Drone, Trail, DRONE_SPAN } from './drone.js';
 import { toWorld } from './city.js';
 
 const fmtM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`);
 const fmtT = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (v) => `${Math.round(v * 100)}%`;
-const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 class Scenario {
@@ -54,6 +54,7 @@ class Scenario {
     this.ctx.hud.clock(fmtT(this.time));
   }
   update() {}
+  onStart() {}
   // the drone a viewer can ride in AR ("Ride a drone")
   fpvTarget() { return this.drones[0] || null; }
   stop() {
@@ -65,360 +66,7 @@ class Scenario {
       if (o.material && !o.material.map?.isCanvasTexture) o.material.dispose?.();
     });
     this.ctx.root.remove(this.group);
-    this.ctx.follow(null);
   }
-}
-
-// ===================================================================
-// 1. Drone light show over the bay
-// ===================================================================
-export class LightShow extends Scenario {
-  static title = 'Drone light show';
-  constructor(ctx) {
-    super(ctx);
-    this.N = 600;
-    this.center = ctx.anchors.bay.clone().setY(260);
-    this.S = 1;
-    this.ctx.setNight(true);
-    // frame the show from the current viewing side
-    // classic view from the Esplanade side, Marina Bay Sands behind the show
-    this.ctx.flyTo?.(this.center, 1300, 0.12, new THREE.Vector3(0.1, 0, -1));
-
-    const N = this.N;
-    this.from = new Float32Array(N * 3);
-    this.to = new Float32Array(N * 3);
-    this.cur = new Float32Array(N * 3);
-    this.colFrom = new Float32Array(N * 3);
-    this.colTo = new Float32Array(N * 3);
-    this.col = new Float32Array(N * 3);
-    this.delay = new Float32Array(N);
-    for (let i = 0; i < N; i++) this.delay[i] = Math.random() * 0.35;
-
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.cur, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
-    this.points = new THREE.Points(g, new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: { map: { value: glowTexture() }, scale: { value: 1 }, minPx: { value: 3.5 } },
-      vertexShader: /* glsl */ `
-        attribute vec3 color;
-        varying vec3 vColor;
-        uniform float scale;
-        uniform float minPx;
-        void main() {
-          vColor = color;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_Position = projectionMatrix * mv;
-          gl_PointSize = max(minPx, scale * 9.0 / -mv.z);
-        }`,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D map;
-        varying vec3 vColor;
-        void main() {
-          vec4 t = texture2D(map, gl_PointCoord);
-          gl_FragColor = vec4(vColor * 2.2 + t.a * 0.25, t.a);
-        }`,
-    }));
-    this.points.frustumCulled = false;
-    this.group.add(this.points);
-
-    // Launch barge on the water
-    const barge = new THREE.Mesh(new THREE.BoxGeometry(170, 3, 130), new THREE.MeshStandardMaterial({ color: 0x1d2633, roughness: 0.8 }));
-    barge.position.copy(this.center).setY(1.5);
-    this.group.add(barge);
-
-    this.aim();
-    this.buildProgram();
-    this.step = -1;
-    this.stepTime = 0;
-    const grid = this.formations[0].pos;
-    this.cur.set(grid);
-    this.col.set(this.formations[0].col);
-    this.next();
-
-    ctx.hud.open(LightShow.title, [
-      this.speedAction(),
-      { label: 'Next shape', onClick: () => this.next() },
-      { label: 'Restart', onClick: () => { this.step = -1; this.next(); } },
-    ]);
-  }
-  // Face the viewer, and shrink the formations when they stand close (life-size AR),
-  // so the whole shape still fits a portrait phone screen.
-  aim() {
-    this.facing = this.computeFacing();
-    const cam = this.ctx.cameraPosInRoot();
-    const dist = Math.hypot(cam.x - this.center.x, cam.z - this.center.z);
-    this.S = THREE.MathUtils.clamp((dist * 0.5) / 420, 0.3, 1);
-    this.center.y = 90 + 170 * this.S;
-  }
-  // called when the viewer moves to another viewpoint mid-show
-  onViewChange() {
-    this.aim();
-    this.buildProgram();
-    const f = this.formations[this.step];
-    this.from.set(this.cur);
-    this.colFrom.set(this.col);
-    this.to.set(f.pos);
-    this.colTo.set(f.col);
-    this.stepTime = 0;
-    this.transition = 2.5;
-  }
-  computeFacing() {
-    // face the viewer: direction from show centre to the camera, flattened
-    const cam = this.ctx.cameraPosInRoot();
-    const d = new THREE.Vector3(cam.x - this.center.x, 0, cam.z - this.center.z);
-    if (d.lengthSq() < 1) d.set(0, 0, 1);
-    return d.normalize();
-  }
-  // map local (u right, v up, w toward viewer) to world
-  place(out, i, u, v, w = 0) {
-    const f = this.facing;
-    const rx = f.z, rz = -f.x; // right vector
-    u *= this.S; v *= this.S; w *= this.S;
-    out[i * 3] = this.center.x + rx * u + f.x * w;
-    out[i * 3 + 1] = this.center.y + v;
-    out[i * 3 + 2] = this.center.z + rz * u + f.z * w;
-  }
-  sampleCanvas(draw, width, height, colorAt) {
-    const W = 220, H = Math.round((220 * height) / width);
-    const c = document.createElement('canvas');
-    c.width = W; c.height = H;
-    const x = c.getContext('2d', { willReadFrequently: true });
-    draw(x, W, H);
-    const img = x.getImageData(0, 0, W, H).data;
-    const filled = (xx, y) => img[(y * W + xx) * 4 + 3] > 128;
-    let area = 0;
-    for (let y = 0; y < H; y++) for (let xx = 0; xx < W; xx++) if (filled(xx, y)) area++;
-    // grid spacing that yields roughly one sample per drone, so shapes read evenly
-    const step = Math.max(1, Math.sqrt(area / this.N));
-    const pts = [];
-    for (let y = step / 2; y < H; y += step) for (let xx = step / 2; xx < W; xx += step) {
-      const ix = Math.floor(xx), iy = Math.floor(y);
-      if (!filled(ix, iy)) continue;
-      const k = (iy * W + ix) * 4;
-      pts.push([ix, iy, img[k], img[k + 1], img[k + 2]]);
-    }
-    const N = this.N;
-    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-    for (let i = 0; i < N; i++) {
-      const p = pts[Math.floor((i / N) * pts.length)] || [W / 2, H / 2, 255, 255, 255];
-      const u = (p[0] / W - 0.5) * width;
-      const v = (0.5 - p[1] / H) * height;
-      this.place(pos, i, u, v, 0);
-      const cc = colorAt ? colorAt(p) : [p[2] / 255, p[3] / 255, p[4] / 255];
-      col.set(cc, i * 3);
-    }
-    return { pos, col };
-  }
-  buildProgram() {
-    const N = this.N;
-    const F = [];
-    const solid = (r, g, b) => { const c = new Float32Array(N * 3); for (let i = 0; i < N; i++) c.set([r, g, b], i * 3); return c; };
-
-    // 0: grid on the barge
-    {
-      const pos = new Float32Array(N * 3);
-      const cols = 30;
-      for (let i = 0; i < N; i++) {
-        const gx = (i % cols) - cols / 2, gz = Math.floor(i / cols) - N / cols / 2;
-        pos[i * 3] = this.center.x + gx * 5.5;
-        pos[i * 3 + 1] = 4;
-        pos[i * 3 + 2] = this.center.z + gz * 5.5;
-      }
-      F.push({ name: 'Standby on barge', pos, col: solid(0.25, 0.3, 0.4), hold: 2.5 });
-    }
-    // 1: sphere
-    {
-      const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-      for (let i = 0; i < N; i++) {
-        const y = 1 - (i / (N - 1)) * 2, r = Math.sqrt(1 - y * y), th = i * 2.399963;
-        this.place(pos, i, Math.cos(th) * r * 95, y * 95, Math.sin(th) * r * 95);
-        const c = new THREE.Color().setHSL(0.55 + y * 0.12, 1, 0.6);
-        col.set([c.r, c.g, c.b], i * 3);
-      }
-      F.push({ name: 'Globe', pos, col, hold: 4, spin: true });
-    }
-    // 2: Singapore flag style: crescent + five stars over red, white below
-    F.push({
-      name: 'Red & white',
-      hold: 5,
-      ...this.sampleCanvas((x, W, H) => {
-        x.fillStyle = '#ef3340'; x.fillRect(0, 0, W, H / 2);
-        x.fillStyle = '#ffffff'; x.fillRect(0, H / 2, W, H / 2);
-        x.fillStyle = '#ffffff';
-        x.beginPath(); x.arc(W * 0.2, H * 0.25, H * 0.17, 0, Math.PI * 2); x.fill();
-        x.fillStyle = '#ef3340';
-        x.beginPath(); x.arc(W * 0.245, H * 0.25, H * 0.16, 0, Math.PI * 2); x.fill();
-        x.fillStyle = '#ffffff';
-        for (let s = 0; s < 5; s++) {
-          const a = -Math.PI / 2 + (s / 5) * Math.PI * 2;
-          star(x, W * 0.31 + Math.cos(a) * H * 0.085, H * 0.25 + Math.sin(a) * H * 0.085, H * 0.035);
-        }
-      }, 420, 280),
-    });
-    // 3: text
-    F.push({
-      name: 'Marina Bay',
-      hold: 4,
-      ...this.sampleCanvas((x, W, H) => {
-        x.fillStyle = '#fff';
-        x.font = `900 ${H * 0.42}px -apple-system, Helvetica, Arial, sans-serif`;
-        x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.fillText('MARINA', W / 2, H * 0.28);
-        x.fillText('BAY', W / 2, H * 0.74);
-      }, 420, 240, (p) => { const c = new THREE.Color().setHSL(0.08 + (p[0] / 220) * 0.08, 1, 0.6); return [c.r, c.g, c.b]; }),
-    });
-    // 4: heart
-    {
-      const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-      for (let i = 0; i < N; i++) {
-        const t = (i / N) * Math.PI * 2;
-        const fill = (i % 3) / 3 + 0.33;
-        const hx = 16 * Math.pow(Math.sin(t), 3), hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
-        this.place(pos, i, hx * 7 * fill, hy * 7 * fill + 10, 0);
-        col.set([1, 0.2 + fill * 0.2, 0.4], i * 3);
-      }
-      F.push({ name: 'Heart', pos, col, hold: 3.5, beat: true });
-    }
-    // 5: Supertree-like shape: trunk and canopy
-    {
-      const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-      for (let i = 0; i < N; i++) {
-        const k = i / N;
-        if (k < 0.35) {
-          const y = k / 0.35, a = i * 2.4, r = 10 + (1 - y) * 8;
-          this.place(pos, i, Math.cos(a) * r, -110 + y * 140, Math.sin(a) * r);
-          col.set([0.6, 0.25, 0.9], i * 3);
-        } else {
-          const y = (k - 0.35) / 0.65, a = i * 2.4, r = 12 + y * 85;
-          this.place(pos, i, Math.cos(a) * r, 30 + y * 60, Math.sin(a) * r);
-          const c = new THREE.Color().setHSL(0.85 - y * 0.3, 1, 0.6);
-          col.set([c.r, c.g, c.b], i * 3);
-        }
-      }
-      F.push({ name: 'Supertree', pos, col, hold: 4, spin: true });
-    }
-    // 6: double helix (nod to the Helix Bridge)
-    {
-      const pos = new Float32Array(N * 3), col = new Float32Array(N * 3);
-      for (let i = 0; i < N; i++) {
-        const strand = i % 2, t = i / N;
-        const a = t * Math.PI * 8 + strand * Math.PI;
-        this.place(pos, i, (t - 0.5) * 300, Math.cos(a) * 40, Math.sin(a) * 40);
-        col.set(strand ? [1, 0.3, 0.4] : [0.3, 0.8, 1], i * 3);
-      }
-      F.push({ name: 'Helix', pos, col, hold: 4, roll: true });
-    }
-    // 7: hello
-    F.push({
-      name: 'Hello from the bay',
-      hold: 4,
-      ...this.sampleCanvas((x, W, H) => {
-        x.fillStyle = '#fff';
-        x.font = `800 ${H * 0.5}px -apple-system, Helvetica, Arial, sans-serif`;
-        x.textAlign = 'center'; x.textBaseline = 'middle';
-        x.fillText('HELLO', W / 2, H * 0.5);
-      }, 420, 150, (p) => { const c = new THREE.Color().setHSL((p[0] / 220) * 0.9, 1, 0.62); return [c.r, c.g, c.b]; }),
-    });
-    // 8: land
-    F.push({ name: 'Landing', pos: F[0].pos, col: F[0].col, hold: 3 });
-    this.formations = F;
-  }
-  next() {
-    this.step = (this.step + 1) % this.formations.length;
-    this.ctx.sfx?.chord(this.step);
-    const f = this.formations[this.step];
-    this.from.set(this.cur);
-    this.colFrom.set(this.col);
-    this.to.set(f.pos);
-    this.colTo.set(f.col);
-    this.stepTime = 0;
-    this.transition = this.step === 0 ? 4 : 5;
-  }
-  update(dt) {
-    this.stepTime += dt;
-    const f = this.formations[this.step];
-    const N = this.N;
-    const T = this.transition;
-    for (let i = 0; i < N; i++) {
-      const k = Math.min(1, Math.max(0, (this.stepTime - this.delay[i] * T * 0.5) / (T * 0.8)));
-      const e = ease(k);
-      for (let a = 0; a < 3; a++) {
-        const j = i * 3 + a;
-        this.cur[j] = this.from[j] + (this.to[j] - this.from[j]) * e;
-        this.col[j] = this.colFrom[j] + (this.colTo[j] - this.colFrom[j]) * e;
-      }
-      // arc up when travelling from the barge
-      if (this.step === 1 || this.step === 0) this.cur[i * 3 + 1] += Math.sin(e * Math.PI) * 25;
-    }
-    const after = this.stepTime - T;
-    if (after > 0) {
-      const c = this.center;
-      if (f.spin || f.roll) {
-        const ang = after * (f.roll ? 0.6 : 0.35);
-        const ca = Math.cos(ang), sa = Math.sin(ang);
-        for (let i = 0; i < N; i++) {
-          const x = this.to[i * 3] - c.x, y = this.to[i * 3 + 1] - c.y, z = this.to[i * 3 + 2] - c.z;
-          if (f.spin) {
-            this.cur[i * 3] = c.x + x * ca - z * sa;
-            this.cur[i * 3 + 2] = c.z + x * sa + z * ca;
-          } else {
-            // roll around the formation's long axis
-            const f2 = this.facing;
-            const w = x * f2.x + z * f2.z;
-            const u = x * f2.z - z * f2.x;
-            const y2 = y * ca - w * sa, w2 = y * sa + w * ca;
-            this.cur[i * 3] = c.x + f2.z * u + f2.x * w2;
-            this.cur[i * 3 + 1] = c.y + y2;
-            this.cur[i * 3 + 2] = c.z - f2.x * u + f2.z * w2;
-          }
-        }
-      }
-      if (f.beat) {
-        const s = 1 + 0.06 * Math.max(0, Math.sin(after * 7));
-        for (let i = 0; i < N; i++) for (let a = 0; a < 3; a++) {
-          const cc = a === 0 ? c.x : a === 1 ? c.y : c.z;
-          this.cur[i * 3 + a] = cc + (this.to[i * 3 + a] - cc) * s;
-        }
-      }
-      // twinkle
-      for (let i = 0; i < N; i += 7) {
-        const tw = 0.75 + 0.25 * Math.sin(this.time * 9 + i);
-        for (let a = 0; a < 3; a++) this.col[i * 3 + a] = this.colTo[i * 3 + a] * tw;
-      }
-      if (after > f.hold) {
-        if (this.step === this.formations.length - 1) this.step = 0;
-        this.next();
-      }
-    }
-    const g = this.points.geometry;
-    g.attributes.position.needsUpdate = true;
-    g.attributes.color.needsUpdate = true;
-    this.points.material.uniforms.scale.value = this.ctx.pointScale();
-
-    this.ctx.hud.rows([
-      { k: 'Formation', v: f.name },
-      { k: 'Drones', v: `${N} airborne` },
-      { k: 'Altitude', v: `${Math.round(this.center.y)} m` },
-      { k: 'Step', v: `${this.step + 1} / ${this.formations.length}` },
-    ]);
-  }
-  stop() {
-    super.stop();
-    this.ctx.setNight(false);
-  }
-}
-
-function star(x, cx, cy, r) {
-  x.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5, rr = i % 2 ? r * 0.45 : r;
-    x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
-  }
-  x.closePath();
-  x.fill();
 }
 
 // ===================================================================
@@ -457,13 +105,14 @@ export class Delivery extends Scenario {
     });
     this.packages = [];
     this.markers = [];
-    ctx.hud.open(Delivery.title, [this.speedAction(), { label: 'Follow drone', onClick: () => this.cycleFollow() }]);
-    this.followIdx = -1;
+    ctx.hud.open(Delivery.title, [this.speedAction(), { label: 'Ride next drone', onClick: () => this.rideNext() }]);
+    this.rideIdx = -1;
   }
-  cycleFollow() {
-    this.followIdx = (this.followIdx + 2) % (this.drones.length + 1) - 1;
-    this.ctx.follow(this.followIdx >= 0 ? this.drones[this.followIdx].mesh : null);
-    this.ctx.toast(this.followIdx >= 0 ? `Following ${this.drones[this.followIdx].name}` : 'Free camera');
+  fpvTarget() { return this.drones[Math.max(0, this.rideIdx)] || null; }
+  rideNext() {
+    this.rideIdx = (this.rideIdx + 1) % this.drones.length;
+    this.ctx.ride();
+    this.ctx.toast(`Riding ${this.drones[this.rideIdx].name}`);
   }
   plan(d) {
     const used = new Set(this.drones.map((o) => o.job?.name));
@@ -760,10 +409,10 @@ export class Rescue extends Scenario {
 }
 
 // ===================================================================
-// 4. Fly it yourself: checkpoint race through the landmarks
+// 4. Fly it yourself in first person: point the phone, hold the screen to go
 // ===================================================================
 export class Pilot extends Scenario {
-  static title = 'Fly: landmark race';
+  static title = 'Fly FPV';
   constructor(ctx) {
     super(ctx);
     const A = ctx.anchors;
@@ -788,7 +437,7 @@ export class Pilot extends Scenario {
       const dir = new THREE.Vector3().subVectors(next, prev).setY(0).normalize();
       m.lookAt(gt.p.clone().add(dir));
       this.group.add(m);
-      this.label(`gate${i}`, `${i + 1}. ${gt.name}`, () => m.position, '');
+      this.label(`gate${i}`, `${i + 1}. ${gt.name}`, () => (i === this.gate ? m.position : null), '');
       return m;
     });
     if (A.flyer) {
@@ -796,19 +445,33 @@ export class Pilot extends Scenario {
       const fm = this.gateMeshes[gates.findIndex((x) => x.name.startsWith('Singapore Flyer'))];
       if (fm) fm.rotation.set(0, 0.55, 0);
     }
-    this.drone = this.addDrone({ color: 0xfacc15, name: 'YOU', maxSpeed: 30 });
+    // beam pointing at the next ring so it is easy to find from the cockpit
+    this.beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(2, 2, 500, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    this.group.add(this.beacon);
+
+    this.drone = this.addDrone({ color: 0xfacc15, name: 'YOU', maxSpeed: 36 });
     this.drone.lockHeading = true;
-    this.spawn = (A.merlion || A.bay).clone().setY(20).add(new THREE.Vector3(30, 0, 0));
-    this.respawn();
+    this.drone.eyeOffset = new THREE.Vector3(0, 1.2, 0); // cockpit, not the roof
+    this.spawn = (A.merlion || A.bay).clone().setY(24).add(new THREE.Vector3(30, 0, 0));
     this.gate = 0;
-    this.best = Number(safeGet('bay-best') || 0);
+    this.respawn();
+    this.best = Number(safeGet('bay-best-fpv') || 0);
     this.crashes = 0;
     this.yaw = Math.atan2(-(gates[0].p.x - this.spawn.x), -(gates[0].p.z - this.spawn.z));
-    ctx.follow(this.drone.mesh, { chase: true, getYaw: () => this.yaw });
-    ctx.showSticks(true);
-    ctx.hud.open(Pilot.title, [{ label: 'Restart', onClick: () => this.restart() }, { label: 'Camera', onClick: () => ctx.toggleChase() }]);
-    ctx.toast('Left stick: climb and turn. Right stick: fly. Go through the rings in order.');
+    this.drone.heading = this.yaw;
+    ctx.hud.open(Pilot.title, [
+      { label: 'Restart', onClick: () => this.restart() },
+      { label: 'Cockpit', primary: true, onClick: () => ctx.ride() },
+    ]);
   }
+  onStart() {
+    this.ctx.ride();
+    this.ctx.toast('Point your phone where you want to go. Hold the screen to fly, let go to hover.', 5000);
+  }
+  fpvTarget() { return this.drone; }
   respawn() {
     const d = this.drone;
     const at = this.gate > 0 ? this.gates[this.gate - 1].p : this.spawn;
@@ -822,45 +485,37 @@ export class Pilot extends Scenario {
     this.crashes = 0;
     this.finished = false;
     this.respawn();
-    this.gateMeshes.forEach((m, i) => { m.visible = true; m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.35; });
+    this.gateMeshes.forEach((m, i) => { m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.35; });
+    this.ctx.ride();
   }
   update(dt) {
     const d = this.drone;
-    const { left, right } = this.ctx.sticks;
-    const k = this.ctx.keys;
-    const throttle = left.y + (k.has('KeyR') || k.has('Space') ? 1 : 0) - (k.has('KeyF') || k.has('ShiftLeft') ? 1 : 0);
-    const turn = left.x + (k.has('KeyE') ? 1 : 0) - (k.has('KeyQ') ? 1 : 0);
-    const fwd = right.y + (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    const strafe = right.x + (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0);
-
-    // riding the drone in AR: it flies where the phone points
-    const look = this.ctx.lookYaw?.();
-    if (look != null) this.yaw = look;
-    else this.yaw -= turn * 1.8 * dt;
-    const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
-    const want = new THREE.Vector3(
-      (-sy * fwd + cy * strafe) * 34,
-      throttle * 14,
-      (-cy * fwd - sy * strafe) * 34,
-    );
-    d.vel.lerp(want, Math.min(1, dt * 2.2));
+    const inCockpit = this.ctx.fpv();
+    const look = inCockpit ? this.ctx.lookDir() : null;
+    // fly where the phone points while a finger is down; otherwise brake to a hover
+    const want = new THREE.Vector3();
+    if (look) {
+      this.yaw = Math.atan2(-look.x, -look.z);
+      if (this.ctx.thrust()) want.copy(look).multiplyScalar(36);
+    }
+    d.vel.lerp(want, Math.min(1, dt * (want.lengthSq() ? 1.6 : 2.4)));
     d.pos.addScaledVector(d.vel, dt);
     d.heading = this.yaw;
     d.orient(dt, this.time);
-    d.heading = this.yaw;
     d.trail.push(d.pos, dt);
+    d.mesh.visible = !inCockpit; // don't draw our own airframe across the view
     if (!this.finished) d.battery = Math.max(0, d.battery - dt * 0.004);
 
     // terrain and buildings
     const ground = this.ctx.field.at(d.pos.x, d.pos.z);
-    if (d.pos.y < ground + 2) {
+    if (d.pos.y < ground + 3) {
       if (ground > 3 && d.vel.length() > 8) {
         this.crashes++;
-        this.ctx.toast('Crash! Respawning at the last ring.');
+        this.ctx.toast('Crash! Back at the last ring.');
         this.ctx.hud.flash('bad');
         this.respawn();
       } else {
-        d.pos.y = ground + 2;
+        d.pos.y = ground + 3;
         d.vel.y = Math.max(0, d.vel.y);
       }
     }
@@ -869,7 +524,7 @@ export class Pilot extends Scenario {
     d.pos.x = THREE.MathUtils.clamp(d.pos.x, b.x0, b.x1);
     d.pos.z = THREE.MathUtils.clamp(d.pos.z, b.z0, b.z1);
 
-    // gates
+    // rings
     const gt = this.gates[this.gate];
     if (gt && !this.finished && d.pos.distanceTo(gt.p) < gt.size) {
       const m = this.gateMeshes[this.gate];
@@ -882,20 +537,24 @@ export class Pilot extends Scenario {
         this.finished = true;
         const t = this.time;
         const newBest = !this.best || t < this.best;
-        if (newBest) { this.best = t; safeSet('bay-best', String(t)); }
+        if (newBest) { this.best = t; safeSet('bay-best-fpv', String(t)); }
         this.ctx.toast(newBest ? `Finished in ${fmtT(t)}. New best!` : `Finished in ${fmtT(t)}.`);
         this.ctx.hud.flash('ok');
       } else {
         const nm = this.gateMeshes[this.gate];
         nm.material.color.set(0xfacc15);
         nm.material.opacity = 1;
-        this.ctx.toast(`Ring ${this.gate}/${this.gates.length}: ${gt.name}`);
+        this.ctx.toast(`Ring ${this.gate}/${this.gates.length} cleared. Next: ${this.gates[this.gate].name}`);
       }
     }
     if (this.finished) this.time -= dt; // freeze clock
-    for (let i = 0; i < this.gateMeshes.length; i++) if (i === this.gate) this.gateMeshes[i].rotation.z += dt;
-
     const next = this.gates[this.gate];
+    this.beacon.visible = !!next && !this.finished;
+    if (next) {
+      this.beacon.position.copy(next.p).y += 250 + next.size;
+      this.gateMeshes[this.gate].rotation.z += dt;
+    }
+
     this.ctx.hud.rows([
       { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}`, cls: this.finished ? 'ok' : '' },
       { k: 'To ring', v: next ? fmtM(d.pos.distanceTo(next.p)) : '–' },
@@ -906,9 +565,8 @@ export class Pilot extends Scenario {
       { meter: d.battery, k: 'Battery' },
     ]);
   }
-  fpvTarget() { return this.drone; }
   stop() {
-    this.ctx.showSticks(false);
+    this.ctx.leaveRide();
     super.stop();
   }
 }
@@ -917,7 +575,7 @@ export class Pilot extends Scenario {
 // 5. Rogue drone intercept over the restricted zone
 // ===================================================================
 export class Intercept extends Scenario {
-  static title = 'Airspace defence';
+  static title = 'Counter-drone';
   constructor(ctx) {
     super(ctx);
     this.zoneCenter = (ctx.anchors.skypark || ctx.anchors.bay).clone().setY(0);
@@ -1103,4 +761,4 @@ export class Ambient extends Scenario {
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } }
 
-export const SCENARIOS = { ambient: Ambient, show: LightShow, delivery: Delivery, rescue: Rescue, pilot: Pilot, intercept: Intercept };
+export const SCENARIOS = { ambient: Ambient, delivery: Delivery, rescue: Rescue, pilot: Pilot, intercept: Intercept };

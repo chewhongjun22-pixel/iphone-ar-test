@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" mode="ios">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
@@ -12,7 +12,11 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <!-- Ionic: iOS-style UI components (web components, no build step) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/ionic.bundle.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/palettes/dark.always.css" />
   <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/dist/ionic/ionic.esm.js"></script>
   <script type="importmap">
     {
       "imports": {
@@ -26,127 +30,103 @@
   <video id="camera" playsinline muted autoplay></video>
   <canvas id="scene"></canvas>
   <div id="labels" aria-hidden="true"></div>
+  <div id="flash"></div>
+  <div id="reticle" aria-hidden="true"></div>
 
-  <!-- Start screen -->
+  <!-- Start screen: AR needs a tap before iOS grants camera and motion access -->
   <div id="loader">
     <div class="loader-card">
       <img class="hero-drone" src="assets/dl01.svg" alt="" />
-      <p class="kicker">Singapore · 1:1 to tabletop</p>
+      <p class="kicker">Singapore · Camera AR</p>
       <h1>Marina Bay AR</h1>
       <p id="loader-status">Loading city…</p>
-      <div class="bar"><span id="loader-bar"></span></div>
+      <ion-progress-bar id="loader-bar" value="0"></ion-progress-bar>
       <div id="start-actions" hidden>
-        <button class="primary" id="btn-start-ar">Start AR</button>
-        <button class="ghost wide" id="btn-start-map">Explore the 3D map</button>
-        <p class="muted small">AR uses your camera and motion sensors. Nothing is recorded or uploaded.</p>
+        <ion-button id="btn-start-ar" expand="block" size="large" shape="round">
+          <ion-icon slot="start" name="camera"></ion-icon>
+          Start AR
+        </ion-button>
+        <p class="hint">Uses your camera and motion sensors. Nothing is recorded or uploaded.</p>
       </div>
     </div>
   </div>
 
   <!-- Top bar -->
-  <header id="topbar">
-    <div class="brand">
-      <strong>Marina Bay</strong>
-      <span id="mode-pill" class="pill">3D map</span>
-    </div>
+  <header id="topbar" hidden>
+    <ion-chip id="place-chip" class="glass">
+      <ion-icon name="location"></ion-icon>
+      <ion-label id="place-label">Tabletop</ion-label>
+    </ion-chip>
     <div class="top-actions">
-      <button class="icon-btn" id="btn-capture" aria-label="Take a photo" title="Photo" hidden>
-        <svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
-      </button>
-      <button class="icon-btn" id="btn-time" aria-label="Toggle day or night" title="Day / night">
-        <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
-      </button>
-      <button class="icon-btn" id="btn-menu" aria-label="Files and settings" title="Files">
-        <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>
-      </button>
+      <ion-button id="btn-capture" class="round glass" fill="clear" aria-label="Take a photo">
+        <ion-icon slot="icon-only" name="camera-outline"></ion-icon>
+      </ion-button>
+      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Day or night">
+        <ion-icon slot="icon-only" name="moon-outline"></ion-icon>
+      </ion-button>
+      <ion-button id="btn-settings" class="round glass" fill="clear" aria-label="Settings">
+        <ion-icon slot="icon-only" name="options-outline"></ion-icon>
+      </ion-button>
     </div>
   </header>
 
   <!-- Scenario HUD -->
-  <section id="hud" hidden>
-    <div class="hud-head">
-      <span id="hud-title">Scenario</span>
-      <span id="hud-clock">00:00</span>
-    </div>
-    <div id="hud-body"></div>
-    <div id="hud-actions"></div>
-  </section>
+  <ion-card id="hud" class="glass" hidden>
+    <ion-card-header>
+      <div class="hud-head">
+        <ion-card-title id="hud-title">Scenario</ion-card-title>
+        <ion-note id="hud-clock">00:00</ion-note>
+      </div>
+    </ion-card-header>
+    <ion-card-content>
+      <div id="hud-body"></div>
+      <div id="hud-actions"></div>
+    </ion-card-content>
+  </ion-card>
 
-  <!-- Toast -->
-  <div id="toast" role="status" aria-live="polite"></div>
-  <div id="flash"></div>
-
-  <!-- Pilot joysticks -->
-  <div id="sticks" hidden>
-    <div class="stick" id="stick-left"><div class="knob"></div><span>climb · turn</span></div>
-    <div class="stick" id="stick-right"><div class="knob"></div><span>fly</span></div>
-  </div>
-
-  <!-- Bottom dock -->
-  <nav id="dock">
-    <div id="viewpoints" class="chips" role="group" aria-label="Where to stand" hidden></div>
-    <div class="seg" role="tablist" aria-label="View">
-      <button role="tab" data-view="map" aria-selected="true">Map</button>
-      <button role="tab" data-view="ar">Camera AR</button>
-      <button role="tab" data-view="quicklook">Place AR</button>
-    </div>
-    <div class="scenarios" role="group" aria-label="Scenario">
-      <button data-scenario="show">
-        <svg viewBox="0 0 24 24"><path d="M12 2l2.4 5 5.6.8-4 3.9.9 5.5L12 14.6 7.1 17.2l.9-5.5-4-3.9 5.6-.8z"/></svg>
-        Light show
-      </button>
-      <button data-scenario="delivery">
-        <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>
-        Delivery
-      </button>
-      <button data-scenario="rescue">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
-        Rescue
-      </button>
-      <button data-scenario="pilot">
-        <svg viewBox="0 0 24 24"><circle cx="5" cy="5" r="2.5"/><circle cx="19" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M7 7l3 3M17 7l-3 3M7 17l3-3M17 17l-3-3"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/></svg>
-        Fly
-      </button>
-      <button data-scenario="intercept">
-        <svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/><path d="M9 12l2 2 4-4"/></svg>
-        Intercept
-      </button>
+  <!-- Bottom dock: row 1 where you are, row 2 what the drones are doing -->
+  <nav id="dock" hidden>
+    <div id="viewpoints" class="chips" role="group" aria-label="Where to stand"></div>
+    <div id="scenarios" class="scenario-row glass" role="group" aria-label="Scenario">
+      <ion-button data-scenario="delivery" fill="clear">
+        <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Delivery</span></div>
+      </ion-button>
+      <ion-button data-scenario="rescue" fill="clear">
+        <div class="sc"><ion-icon name="locate-outline"></ion-icon><span>Rescue</span></div>
+      </ion-button>
+      <ion-button data-scenario="intercept" fill="clear">
+        <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
+      </ion-button>
+      <ion-button data-scenario="pilot" fill="clear">
+        <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly FPV</span></div>
+      </ion-button>
     </div>
   </nav>
 
-  <!-- Sheet: files & settings -->
-  <dialog id="sheet">
-    <form method="dialog" class="sheet-inner">
-      <div class="sheet-grip" aria-hidden="true"></div>
-      <h2>Models &amp; files</h2>
-      <p class="muted">Bring your own STL, OBJ, GLB/GLTF or PLY. It drops onto the map where you tap next.</p>
-      <label class="file-btn">
-        <!-- no accept filter: iOS greys out .stl/.obj files when one is set -->
-        <input id="file-input" type="file" />
-        Import a 3D model…
-      </label>
-      <div id="imported-list"></div>
+  <!-- Settings sheet -->
+  <ion-modal id="settings" trigger="btn-settings" initial-breakpoint="0.6" handle="true">
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Settings</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <ion-list inset="true">
+        <ion-item><ion-toggle id="opt-sound" checked>Sound</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-night">Night</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-shadows" checked>Shadows</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
+      </ion-list>
+      <ion-list inset="true">
+        <ion-item button id="opt-recenter" detail="false">
+          <ion-icon slot="start" name="scan-outline"></ion-icon>
+          <ion-label>Recenter the city in front of me</ion-label>
+        </ion-item>
+      </ion-list>
+      <ion-note class="credits">Map data © OpenStreetMap contributors (ODbL). Drone: DL-01 from the BrainHack 27 Drone Lab.</ion-note>
+    </ion-content>
+  </ion-modal>
 
-      <h3>Export the city</h3>
-      <div class="row">
-        <button type="button" class="ghost" data-export="usdz">USDZ (AR Quick Look)</button>
-        <button type="button" class="ghost" data-export="glb">GLB</button>
-        <button type="button" class="ghost" data-export="stl">STL (3D print)</button>
-      </div>
-
-      <h3>Display</h3>
-      <label class="toggle"><input type="checkbox" id="opt-shadows" checked /> Shadows</label>
-      <label class="toggle"><input type="checkbox" id="opt-roads" checked /> Roads</label>
-      <label class="toggle"><input type="checkbox" id="opt-sound" checked /> Sound</label>
-      <label class="toggle"><input type="checkbox" id="opt-stats" /> Frame rate</label>
-
-      <p class="muted small">Map data © OpenStreetMap contributors, ODbL. Heights come from OSM tags where present and are estimated elsewhere.</p>
-      <button class="primary" value="close">Done</button>
-    </form>
-  </dialog>
-
-  <!-- Hidden anchor for AR Quick Look -->
-  <a id="quicklook" rel="ar" href="#" hidden><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" /></a>
   <div id="stats" hidden></div>
 
   <script type="module" src="js/main.js"></script>
