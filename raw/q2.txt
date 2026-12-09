@@ -1,0 +1,10 @@
+[out:json][timeout:60];
+(
+  way["name"~"Helix"](1.2700,103.8440,1.3000,103.8760);
+  node["name"~"Merlion"](1.2700,103.8440,1.3000,103.8760);
+  node["name"~"Supertree|OCBC Skyway"](1.2700,103.8440,1.3000,103.8760);
+  way["name"~"OCBC Skyway|Jubilee Bridge|Marina Barrage"](1.2700,103.8440,1.3000,103.8760);
+  node["man_made"~"tower|lighthouse"](1.2700,103.8440,1.3000,103.8760);
+  way["man_made"="pier"](1.2700,103.8440,1.3000,103.8760);
+);
+out body; >; out skel qt;
