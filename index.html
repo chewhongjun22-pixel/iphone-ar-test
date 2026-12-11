@@ -87,6 +87,23 @@
     </ion-card-content>
   </ion-card>
 
+  <!-- Fly: twin thumb sticks. Touch anywhere in a zone and the stick appears under your thumb. -->
+  <div id="sticks" hidden>
+    <div class="stick-zone" id="zone-left">
+      <div class="stick"><div class="knob"></div></div>
+      <span class="stick-hint">height · turn</span>
+    </div>
+    <div class="stick-zone" id="zone-right">
+      <div class="stick"><div class="knob"></div></div>
+      <span class="stick-hint">move</span>
+    </div>
+  </div>
+  <ion-button id="btn-view" class="glass" fill="clear" shape="round" size="small" hidden>
+    <ion-icon slot="start" name="videocam-outline"></ion-icon>
+    <span id="view-label">Chase</span>
+  </ion-button>
+  <div id="bigtext" aria-live="polite"></div>
+
   <!-- Bottom dock: row 1 where you are, row 2 what the drones are doing -->
   <nav id="dock" hidden>
     <div id="viewpoints" class="chips" role="group" aria-label="Where to stand"></div>
@@ -101,7 +118,7 @@
         <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
       </ion-button>
       <ion-button data-scenario="pilot" fill="clear">
-        <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly FPV</span></div>
+        <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly</span></div>
       </ion-button>
     </div>
   </nav>

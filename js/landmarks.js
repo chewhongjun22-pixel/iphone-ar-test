@@ -66,7 +66,7 @@ export const buildLandmarks = (data, field) => {
     flyer.add(terminal);
     const p = toWorld(L.flyer[0], L.flyer[1]);
     flyer.position.copy(p);
-    flyer.rotation.y = 0.55;
+    flyer.rotation.y = L.flyerAngle ?? 0.55; // same plane as the real wheel
     flyer.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
     group.add(flyer);
     anchors.flyer = p.clone().setY(hub);

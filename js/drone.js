@@ -285,8 +285,14 @@ export class Drone {
     const right = Math.cos(this.heading) * this.vel.x - Math.sin(this.heading) * this.vel.z;
     this.mesh.rotation.set(0, 0, 0);
     this.mesh.rotateOnAxis(UP, this.heading);
-    this.mesh.rotateX(-Math.min(0.35, fwd * 0.012));
-    this.mesh.rotateZ(-Math.min(0.35, Math.max(-0.35, right * 0.012)));
+    if (this.tilt) {
+      // a piloted drone leans by its real thrust angle, not a guess from velocity
+      this.mesh.rotateX(-this.tilt.pitch);
+      this.mesh.rotateZ(-this.tilt.roll);
+    } else {
+      this.mesh.rotateX(-Math.min(0.35, fwd * 0.012));
+      this.mesh.rotateZ(-Math.min(0.35, Math.max(-0.35, right * 0.012)));
+    }
     const spin = 40 + this.vel.length();
     for (const r of this.mesh.userData.rotors) r.rotation.y += spin * dt * r.userData.dir;
     const u = this.mesh.userData;
@@ -296,7 +302,8 @@ export class Drone {
     u.halo.scale.set(0.055 / droneView.kx, 0.055 / droneView.ky, 1);
     u.ring.scale.set(0.042 / droneView.kx, 0.042 / droneView.ky, 1);
     u.ring.material.rotation = t * 0.8;
-    this.beam.visible = this.mesh.visible && this.pos.y > 3;
+    u.ring.visible = u.halo.visible = !this.quiet;
+    this.beam.visible = this.mesh.visible && this.pos.y > 3 && !this.quiet;
     this.beam.position.copy(this.pos);
     const w = 1.2 * droneView.scale;
     this.beam.scale.set(w, Math.max(0.01, this.pos.y), w);

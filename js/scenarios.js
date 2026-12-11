@@ -4,7 +4,8 @@
 //   root: THREE.Group (city space, metres), field: HeightField, anchors, data, bounds,
 //   hud, toast, labels, sfx, isWater(x, z), setNight(bool),
 //   ride(): put the viewer on this scenario's fpvTarget(), leaveRide(), fpv(): riding now?
-//   lookDir(): where the phone points in city space while riding, thrust(): finger held down
+//   sticks: { left: {x,y}, right: {x,y} }, keys: Set of pressed key codes, viewYaw(): phone heading
+//   place(text), viewLabel(text), bigText(text, small): bits of on-screen text
 // }
 
 import * as THREE from 'three';
@@ -411,27 +412,42 @@ export class Rescue extends Scenario {
 }
 
 // ===================================================================
-// 4. Fly it yourself in first person: point the phone, hold the screen to go
+// 4. Fly it yourself: twin sticks, a real flight model, a ring race against the clock
 // ===================================================================
+const FLY = {
+  accel: 26,        // m/s² of horizontal thrust at full stick
+  drag: 0.42,       // linear drag (1/s)
+  drag2: 0.003,     // quadratic drag (1/m): together they cap speed near 46 m/s
+  brake: 2.4,       // sticks centred: the drone actively brakes, like a GPS-hold drone
+  climb: 18,        // m/s at full up
+  sink: 14,         // m/s at full down
+  vertAccel: 16,
+  yawRate: 2.4,     // rad/s at full stick
+  maxTilt: 0.6,     // rad of lean at full thrust
+  radius: 4,        // collision clearance
+};
+const VIEWS = ['chase', 'cockpit', 'table'];
+const VIEW_NAMES = { chase: 'Chase', cockpit: 'Cockpit', table: 'Tabletop' };
+
 export class Pilot extends Scenario {
-  static title = 'Fly FPV';
+  static title = 'Fly';
   constructor(ctx) {
     super(ctx);
     const A = ctx.anchors;
     const gates = [];
-    const g = (p, name, size = 26) => p && gates.push({ p: p.clone(), name, size });
-    g(A.merlion && A.merlion.clone().add(new THREE.Vector3(120, 30, 0)), 'Merlion');
-    g(A.helix && A.helix.clone().setY(30), 'Helix Bridge');
-    g(A.artScience && A.artScience.clone().setY(85), 'ArtScience');
-    g(A.flyer, 'Singapore Flyer hub', 34);
-    g(A.supertrees && A.supertrees.clone().setY(70), 'Supertree Grove');
-    g(A.skypark && A.skypark.clone().add(new THREE.Vector3(0, 25, 0)), 'SkyPark', 30);
-    g(A.barrage && A.barrage.clone().setY(30), 'Marina Barrage');
+    const g = (p, name, size = 28) => p && gates.push({ p: p.clone(), name, size });
+    g(A.merlion && A.merlion.clone().add(new THREE.Vector3(140, 30, 0)), 'Merlion');
+    g(A.helix && A.helix.clone().setY(34), 'Helix Bridge');
+    g(A.artScience && A.artScience.clone().setY(90), 'ArtScience');
+    g(A.flyer, 'Flyer hub', 36);
+    g(A.supertrees && A.supertrees.clone().setY(75), 'Supertrees');
+    g(A.skypark && A.skypark.clone().add(new THREE.Vector3(0, 28, 0)), 'SkyPark', 32);
+    g(A.barrage && A.barrage.clone().setY(34), 'Barrage');
     this.gates = gates;
     this.gateMeshes = gates.map((gt, i) => {
       const m = new THREE.Mesh(
-        new THREE.TorusGeometry(gt.size, 1.6, 8, 40),
-        new THREE.MeshBasicMaterial({ color: i === 0 ? 0xfacc15 : 0x39d0ff, transparent: true, opacity: i === 0 ? 1 : 0.35 }),
+        new THREE.TorusGeometry(gt.size, 1.8, 8, 40),
+        new THREE.MeshBasicMaterial({ color: 0x39d0ff, transparent: true, opacity: 0.35 }),
       );
       m.position.copy(gt.p);
       const next = gates[i + 1]?.p || gt.p.clone().add(new THREE.Vector3(1, 0, 0));
@@ -439,136 +455,311 @@ export class Pilot extends Scenario {
       const dir = new THREE.Vector3().subVectors(next, prev).setY(0).normalize();
       m.lookAt(gt.p.clone().add(dir));
       this.group.add(m);
-      this.label(`gate${i}`, `${i + 1}. ${gt.name}`, () => (i === this.gate ? m.position : null), '');
+      this.label(`gate${i}`, `${i + 1}. ${gt.name}`, () => (i === this.gate && !this.finished ? m.position : null), '');
       return m;
     });
-    if (A.flyer) {
-      // Flyer gate sits in the wheel plane
-      const fm = this.gateMeshes[gates.findIndex((x) => x.name.startsWith('Singapore Flyer'))];
-      if (fm) fm.rotation.set(0, 0.55, 0);
-    }
-    // beam pointing at the next ring so it is easy to find from the cockpit
+    const fi = gates.findIndex((x) => x.name.startsWith('Flyer'));
+    if (fi >= 0) this.gateMeshes[fi].rotation.set(0, ctx.data.landmarks.flyerAngle ?? 0.55, 0); // sits in the wheel plane
+    // light beam over the next ring so it is easy to find
     this.beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(2, 2, 500, 8, 1, true),
+      new THREE.CylinderGeometry(2.5, 2.5, 500, 8, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     this.group.add(this.beacon);
 
-    this.drone = this.addDrone({ color: 0xfacc15, name: 'YOU', maxSpeed: 36 });
-    this.drone.lockHeading = true;
-    this.drone.eyeOffset = new THREE.Vector3(0, 1.2, 0); // cockpit, not the roof
-    this.spawn = (A.merlion || A.bay).clone().setY(24).add(new THREE.Vector3(30, 0, 0));
-    this.gate = 0;
-    this.respawn();
-    this.best = Number(safeGet('bay-best-fpv') || 0);
-    this.crashes = 0;
-    this.yaw = Math.atan2(-(gates[0].p.x - this.spawn.x), -(gates[0].p.z - this.spawn.z));
-    this.drone.heading = this.yaw;
+    const d = this.addDrone({ color: 0xfacc15, name: 'YOU' });
+    d.lockHeading = true;
+    d.liveYaw = true;
+    d.tilt = { pitch: 0, roll: 0 };
+    d.eyeFn = () => this.eyeOffset();
+    this.drone = d;
+    this.spawn = (A.merlion || A.bay).clone().setY(26).add(new THREE.Vector3(40, 0, 0));
+    this.flyer = A.flyer || null;
+
+    // medal times from the course length
+    let len = this.spawn.distanceTo(gates[0].p);
+    for (let i = 1; i < gates.length; i++) len += gates[i].p.distanceTo(gates[i - 1].p);
+    this.medals = { gold: len / 37, silver: len / 29, bronze: len / 21 };
+    this.best = Number(safeGet('bay-best-fly') || 0);
+    this.view = 'chase';
+    this.yaw = 0;
+    this.yawV = 0;
+    this.windT = Math.random() * 100;
+    this.wind = new THREE.Vector3();
+    this.prev = new THREE.Vector3();
+    this.reset();
     ctx.hud.open(Pilot.title, [
-      { label: 'Restart', onClick: () => this.restart() },
-      { label: 'Cockpit', primary: true, onClick: () => ctx.ride() },
+      { label: 'Restart', onClick: () => this.reset() },
+      { label: 'Change view', primary: true, onClick: () => this.cycleView() },
     ]);
   }
   onStart() {
-    this.ctx.ride();
-    this.ctx.toast('Point your phone where you want to go. Hold the screen to fly, let go to hover.', 5000);
+    this.applyView();
+    this.ctx.toast('Left stick: up, down and turn. Right stick: move. Fly through the rings in order.', 5200);
   }
+  // AR was started after this scenario was chosen: take the seat now
+  onLive() { this.applyView(); }
   fpvTarget() { return this.drone; }
+  pointerTargets() {
+    const gt = this.gates[this.gate];
+    return gt && !this.finished ? [{ pos: gt.p, color: '#facc15' }] : [];
+  }
+
+  // ---- views
+  eyeOffset() {
+    if (this.view === 'cockpit') return new THREE.Vector3(0, 1.2, 0);
+    // chase: behind and a little above, along the drone's own heading
+    return new THREE.Vector3(Math.sin(this.yaw) * 78, 17, Math.cos(this.yaw) * 78);
+  }
+  cycleView() {
+    this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length];
+    this.applyView();
+  }
+  applyView() {
+    const c = this.ctx;
+    this.rode = false;
+    if (this.view === 'table') c.leaveRide();
+    else c.ride();
+    if (this.view !== 'table') c.place(this.view === 'chase' ? 'Chase cam' : 'Cockpit');
+    c.viewLabel(VIEW_NAMES[this.view]);
+    c.reticle(this.view === 'cockpit');
+    // from the drone you don't need help finding it: drop its tracking ring and ground beam
+    this.drone.quiet = this.view !== 'table';
+  }
+
+  // Height of whatever is under (x, z). The height map treats the Flyer as a solid
+  // 165 m cylinder so other drones route around it; the pilot may thread the wheel,
+  // so here it is only its low terminal building.
+  groundAt(x, z) {
+    if (this.flyer && Math.hypot(x - this.flyer.x, z - this.flyer.z) < 46) return 12;
+    return this.ctx.field.at(x, z);
+  }
+
+  // ---- race state
+  reset() {
+    this.gate = 0;
+    this.race = 0;
+    this.crashes = 0;
+    this.penalty = 0;
+    this.finished = false;
+    this.boost = 0;
+    this.countdown = 3.4;
+    this.drone.battery = 1;
+    this.gateMeshes.forEach((m, i) => { m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.35; });
+    this.respawn();
+  }
   respawn() {
     const d = this.drone;
     const at = this.gate > 0 ? this.gates[this.gate - 1].p : this.spawn;
     d.pos.copy(at);
     d.vel.set(0, 0, 0);
     d.trail.clear();
-  }
-  restart() {
-    this.gate = 0;
-    this.time = 0;
-    this.crashes = 0;
-    this.finished = false;
-    this.respawn();
-    this.gateMeshes.forEach((m, i) => { m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.35; });
-    this.ctx.ride();
-  }
-  update(dt) {
-    const d = this.drone;
-    const inCockpit = this.ctx.fpv();
-    const look = inCockpit ? this.ctx.lookDir() : null;
-    // fly where the phone points while a finger is down; otherwise brake to a hover
-    const want = new THREE.Vector3();
-    if (look) {
-      this.yaw = Math.atan2(-look.x, -look.z);
-      if (this.ctx.thrust()) want.copy(look).multiplyScalar(36);
-    }
-    d.vel.lerp(want, Math.min(1, dt * (want.lengthSq() ? 1.6 : 2.4)));
-    d.pos.addScaledVector(d.vel, dt);
+    this.hull = 1;
+    this.yawV = 0;
+    // face the next ring
+    const next = this.gates[Math.min(this.gate, this.gates.length - 1)].p;
+    this.yaw = Math.atan2(-(next.x - at.x), -(next.z - at.z));
     d.heading = this.yaw;
-    d.orient(dt, this.time);
-    d.trail.push(d.pos, dt);
-    d.mesh.visible = !inCockpit; // don't draw our own airframe across the view
-    if (!this.finished) d.battery = Math.max(0, d.battery - dt * 0.004);
+    this.prev.copy(d.pos);
+  }
+  crash(reason) {
+    this.crashes++;
+    this.penalty += 5;
+    this.race += 5;
+    this.ctx.toast(`${reason} +5 s. Back at the last ring.`);
+    this.ctx.hud.flash('bad');
+    this.respawn();
+  }
 
-    // terrain and buildings
-    const ground = this.ctx.field.at(d.pos.x, d.pos.z);
-    if (d.pos.y < ground + 3) {
-      if (ground > 3 && d.vel.length() > 8) {
-        this.crashes++;
-        this.ctx.toast('Crash! Back at the last ring.');
-        this.ctx.hud.flash('bad');
-        this.respawn();
+  update(dt) {
+    const d = this.drone, c = this.ctx, F = FLY;
+    const riding = c.fpv();
+    // if the viewer stepped off the drone some other way, the sticks switch to tabletop rules
+    if (riding) this.rode = true;
+    else if (this.rode && this.view !== 'table') { this.view = 'table'; c.viewLabel(VIEW_NAMES.table); }
+    d.mesh.visible = !(riding && this.view === 'cockpit'); // don't draw our own airframe across the cockpit view
+
+    // ---- countdown
+    let locked = this.finished;
+    if (this.countdown > 0) {
+      this.countdown -= dt;
+      locked = true;
+      const n = Math.ceil(this.countdown - 0.4);
+      c.bigText(n > 0 ? String(n) : 'GO');
+      if (this.countdown <= 0) { c.bigText(''); c.sfx?.ok(); } else if (n !== this.lastCount) { this.lastCount = n; c.sfx?.tap(); }
+    }
+
+    // ---- inputs: dead zone, then a curve so small movements are gentle
+    const k = c.keys, S = c.sticks;
+    const key = (code) => (k.has(code) ? 1 : 0);
+    const curve = (v) => {
+      const a = Math.min(1, Math.abs(v));
+      return a < 0.08 ? 0 : Math.sign(v) * Math.pow((a - 0.08) / 0.92, 1.5);
+    };
+    let lx = curve(S.left.x + key('KeyE') - key('KeyQ'));
+    let ly = curve(S.left.y + key('KeyR') + key('Space') - key('KeyF') - key('ShiftLeft'));
+    let rx = curve(S.right.x + key('KeyD') + key('ArrowRight') - key('KeyA') - key('ArrowLeft'));
+    let ry = curve(S.right.y + key('KeyW') + key('ArrowUp') - key('KeyS') - key('ArrowDown'));
+    if (locked) lx = ly = rx = ry = 0;
+    const dead = d.battery <= 0;
+    if (dead) { ly = Math.min(ly, -0.45); rx *= 0.3; ry *= 0.3; } // no power: it sinks
+
+    // ---- wind: slow drift plus gusts, stronger higher up
+    this.windT += dt;
+    const wt = this.windT, gust = 0.5 + d.pos.y / 220;
+    this.wind.set((Math.sin(wt * 0.13) * 3 + Math.sin(wt * 0.71) * 1.6) * gust, 0, (Math.cos(wt * 0.17) * 3 + Math.sin(wt * 0.53 + 1) * 1.6) * gust);
+
+    // ---- yaw with a little inertia
+    this.yawV += (-lx * F.yawRate - this.yawV) * Math.min(1, dt * 9);
+    this.yaw += this.yawV * dt;
+
+    // ---- horizontal: thrust from tilt, drag, braking, wind
+    // From the drone (chase/cockpit) sticks are relative to its nose; on the tabletop
+    // they are relative to you, so "up" always means "away from me".
+    const fy = riding ? this.yaw : c.viewYaw();
+    const fx = -Math.sin(fy), fz = -Math.cos(fy), sx = Math.cos(fy), sz = -Math.sin(fy);
+    const boost = this.boost > 0 ? 1.6 : 1;
+    this.boost = Math.max(0, this.boost - dt);
+    const acc = F.accel * boost;
+    let ax = (fx * ry + sx * rx) * acc, az = (fz * ry + sz * rx) * acc;
+    const vx = d.vel.x, vz = d.vel.z, sp = Math.hypot(vx, vz);
+    if (rx === 0 && ry === 0 && !dead) {
+      // hands off: lean against the motion to stop
+      let bx = -vx * F.brake, bz = -vz * F.brake;
+      const bl = Math.hypot(bx, bz);
+      if (bl > 22) { bx *= 22 / bl; bz *= 22 / bl; }
+      ax = bx; az = bz;
+    }
+    const thrustX = ax, thrustZ = az; // what the rotors are doing, for the lean
+    ax += -vx * F.drag - vx * sp * F.drag2 + this.wind.x * 0.12;
+    az += -vz * F.drag - vz * sp * F.drag2 + this.wind.z * 0.12;
+
+    // ---- vertical: the stick commands a climb rate, the drone holds height otherwise
+    const ground = this.groundAt(d.pos.x, d.pos.z);
+    const wantVy = ly > 0 ? ly * F.climb : ly * F.sink;
+    let ay = THREE.MathUtils.clamp((wantVy - d.vel.y) * 4, -F.vertAccel, F.vertAccel);
+    const clearance = d.pos.y - ground - F.radius;
+    if (clearance < 7 && d.vel.y < 0) ay += (1 - Math.max(0, clearance) / 7) * 7; // ground effect cushions a landing
+
+    d.vel.x += ax * dt; d.vel.z += az * dt; d.vel.y += ay * dt;
+    this.prev.copy(d.pos);
+    d.pos.addScaledVector(d.vel, dt);
+
+    // ---- lean into the thrust, in the drone's own frame
+    const nfx = -Math.sin(this.yaw), nfz = -Math.cos(this.yaw), nsx = Math.cos(this.yaw), nsz = -Math.sin(this.yaw);
+    const tp = THREE.MathUtils.clamp(((thrustX * nfx + thrustZ * nfz) / F.accel) * F.maxTilt, -0.75, 0.75);
+    const tr = THREE.MathUtils.clamp(((thrustX * nsx + thrustZ * nsz) / F.accel) * F.maxTilt, -0.75, 0.75);
+    d.tilt.pitch += (tp - d.tilt.pitch) * Math.min(1, dt * 7);
+    d.tilt.roll += (tr - d.tilt.roll) * Math.min(1, dt * 7);
+    d.heading = this.yaw;
+    d.throttle = Math.min(1, 0.25 + Math.hypot(thrustX, thrustZ) / (F.accel * 1.6) + Math.max(0, ay) / 30);
+
+    // ---- collisions: bounce and take damage instead of instantly failing
+    const gNow = this.groundAt(d.pos.x, d.pos.z);
+    if (d.pos.y < gNow + F.radius) {
+      const wasAbove = this.prev.y >= gNow + F.radius - 0.5;
+      if (wasAbove) {
+        // came down onto a roof, the ground or the water
+        const impact = -d.vel.y;
+        d.pos.y = gNow + F.radius;
+        d.vel.y = impact > 6 ? impact * 0.25 : 0;
+        d.vel.x *= Math.max(0, 1 - dt * 3); d.vel.z *= Math.max(0, 1 - dt * 3); // skid
+        if (impact > 13) this.damage((impact - 13) * 0.06, 'Hard landing');
       } else {
-        d.pos.y = ground + 3;
-        d.vel.y = Math.max(0, d.vel.y);
+        // flew into the side of something
+        const hit = Math.hypot(d.vel.x, d.vel.z);
+        d.pos.x = this.prev.x; d.pos.z = this.prev.z;
+        d.vel.x *= -0.35; d.vel.z *= -0.35;
+        if (hit > 5) this.damage((hit - 5) * 0.035, 'Hit a building');
+        else c.sfx?.tap();
       }
     }
-    d.pos.y = Math.min(d.pos.y, 600);
-    const b = this.ctx.bounds;
-    d.pos.x = THREE.MathUtils.clamp(d.pos.x, b.x0, b.x1);
-    d.pos.z = THREE.MathUtils.clamp(d.pos.z, b.z0, b.z1);
+    d.pos.y = Math.min(d.pos.y, 520);
+    const b = c.bounds;
+    if (d.pos.x < b.x0 || d.pos.x > b.x1) { d.pos.x = THREE.MathUtils.clamp(d.pos.x, b.x0, b.x1); d.vel.x *= -0.3; }
+    if (d.pos.z < b.z0 || d.pos.z > b.z1) { d.pos.z = THREE.MathUtils.clamp(d.pos.z, b.z0, b.z1); d.vel.z *= -0.3; }
 
-    // rings
+    d.orient(dt, this.race + this.windT);
+    d.trail.push(d.pos, dt);
+
+    // ---- battery: it is the clock you fly against; every ring tops it up
+    const running = !locked && !this.finished;
+    if (running) {
+      this.race += dt;
+      d.battery = Math.max(0, d.battery - dt * (0.005 + 0.007 * d.throttle));
+      if (dead && d.pos.y <= gNow + F.radius + 0.2 && d.vel.length() < 2) {
+        d.battery = 0.5;
+        this.crash('Battery flat.');
+      }
+    }
+
+    // ---- rings
     const gt = this.gates[this.gate];
-    if (gt && !this.finished && d.pos.distanceTo(gt.p) < gt.size) {
+    if (gt && running && d.pos.distanceTo(gt.p) < gt.size * 0.95) {
       const m = this.gateMeshes[this.gate];
       m.material.color.set(0x4ade80);
-      m.material.opacity = 0.25;
+      m.material.opacity = 0.2;
       this.gate++;
-      this.ctx.sfx?.whoosh();
-      this.ctx.sfx?.haptic();
-      if (this.gate >= this.gates.length) {
-        this.finished = true;
-        const t = this.time;
-        const newBest = !this.best || t < this.best;
-        if (newBest) { this.best = t; safeSet('bay-best-fpv', String(t)); }
-        this.ctx.toast(newBest ? `Finished in ${fmtT(t)}. New best!` : `Finished in ${fmtT(t)}.`);
-        this.ctx.hud.flash('ok');
-      } else {
+      this.boost = 2.6; // slingshot out of every ring
+      d.battery = Math.min(1, d.battery + 0.14);
+      this.hull = Math.min(1, this.hull + 0.15);
+      c.sfx?.whoosh();
+      c.sfx?.haptic();
+      if (this.gate >= this.gates.length) this.finish();
+      else {
         const nm = this.gateMeshes[this.gate];
         nm.material.color.set(0xfacc15);
         nm.material.opacity = 1;
-        this.ctx.toast(`Ring ${this.gate}/${this.gates.length} cleared. Next: ${this.gates[this.gate].name}`);
+        c.bigText(`${this.gate}/${this.gates.length}`, true);
+        this.flashUntil = this.race + 0.9;
       }
     }
-    if (this.finished) this.time -= dt; // freeze clock
+    if (this.flashUntil && this.race > this.flashUntil && this.countdown <= 0 && !this.finished) { c.bigText(''); this.flashUntil = 0; }
     const next = this.gates[this.gate];
     this.beacon.visible = !!next && !this.finished;
     if (next) {
       this.beacon.position.copy(next.p).y += 250 + next.size;
       this.gateMeshes[this.gate].rotation.z += dt;
     }
+    this.time = this.race;
 
-    this.ctx.hud.summary(this.finished ? `Finished ${fmtT(this.time)}` : `Ring ${this.gate + 1}/${this.gates.length} · ${next ? fmtM(d.pos.distanceTo(next.p)) : ''}`, this.finished ? 'ok' : '');
-    this.ctx.hud.rows([
+    // ---- HUD
+    const kmh = Math.round(d.vel.length() * 3.6);
+    c.hud.summary(
+      this.finished ? `${this.medal || 'Done'} · ${fmtT(this.race)}` : `Ring ${this.gate + 1}/${this.gates.length} · ${fmtT(this.race)} · ${kmh} km/h`,
+      this.finished ? 'ok' : d.battery < 0.2 || this.hull < 0.35 ? 'bad' : '',
+    );
+    c.hud.rows([
       { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}`, cls: this.finished ? 'ok' : '' },
       { k: 'To ring', v: next ? fmtM(d.pos.distanceTo(next.p)) : '–' },
-      { k: 'Speed', v: `${Math.round(d.vel.length() * 3.6)} km/h` },
+      { k: 'Speed', v: `${kmh} km/h${this.boost > 0 ? ' · boost' : ''}` },
       { k: 'Altitude', v: `${Math.round(d.pos.y)} m` },
-      { k: 'Crashes', v: String(this.crashes), cls: this.crashes ? 'warn' : '' },
+      { k: 'Wind', v: `${Math.round(this.wind.length() * 3.6)} km/h` },
+      { k: 'Gold / silver', v: `${fmtT(this.medals.gold)} / ${fmtT(this.medals.silver)}` },
       { k: 'Best', v: this.best ? fmtT(this.best) : '–' },
+      { meter: this.hull, k: 'Airframe' },
       { meter: d.battery, k: 'Battery' },
     ]);
   }
+  damage(amount, why) {
+    this.hull -= amount;
+    this.ctx.sfx?.bad();
+    this.ctx.sfx?.haptic(2);
+    if (this.hull <= 0) this.crash(`${why}: airframe wrecked.`);
+  }
+  finish() {
+    this.finished = true;
+    const t = this.race;
+    this.medal = t <= this.medals.gold ? 'Gold' : t <= this.medals.silver ? 'Silver' : t <= this.medals.bronze ? 'Bronze' : 'Finished';
+    const newBest = !this.best || t < this.best;
+    if (newBest) { this.best = t; safeSet('bay-best-fly', String(t)); }
+    this.ctx.bigText(this.medal === 'Finished' ? fmtT(t) : this.medal, true);
+    this.ctx.toast(`${fmtT(t)}${this.penalty ? ` including ${this.penalty} s of penalties` : ''}${newBest ? '. New best!' : '.'}`, 6000, [{ text: 'Fly again', handler: () => { this.reset(); } }]);
+    this.ctx.hud.flash('ok');
+  }
   stop() {
+    this.ctx.bigText('');
+    this.ctx.reticle(false);
     this.ctx.leaveRide();
     super.stop();
   }
