@@ -1,13 +1,18 @@
 // Tiny synthesised sound set (no audio files) plus haptics.
-// Sound is OFF unless the user switches it on in Settings. While it is off no
-// AudioContext exists at all, so the page never touches the phone's audio output
-// (nothing can leak into headphones or interrupt music).
+// On a phone or tablet sound starts ON at a medium level; on a desktop it starts OFF.
+// The Settings switch overrides either, and the choice is remembered. While sound is
+// off no AudioContext exists at all, so the page never touches the audio output.
 
 let ctx = null;
 let master = null;
 let hum = null;
-let muted = true;
-try { muted = localStorage.getItem('bay-sound') !== 'on'; } catch { /* storage unavailable */ }
+const LEVEL = 0.5; // medium master volume
+const isMobile = (navigator.maxTouchPoints || 0) > 0 && window.matchMedia?.('(pointer: coarse)').matches;
+let muted = !isMobile;
+try {
+  const saved = localStorage.getItem('bay-sound-v2'); // v2: new defaults, so an old "off" doesn't stick
+  if (saved) muted = saved !== 'on';
+} catch { /* storage unavailable */ }
 
 const tone = (freq, { type = 'sine', dur = 0.18, gain = 0.18, at = 0, slide = 0 } = {}) => {
   if (!ctx || muted) return;
@@ -60,7 +65,7 @@ export const sfx = {
   // Call from a tap (the Settings toggle): browsers only allow audio to start from a gesture.
   setMuted(m) {
     muted = m;
-    try { localStorage.setItem('bay-sound', m ? 'off' : 'on'); } catch { /* storage unavailable */ }
+    try { localStorage.setItem('bay-sound-v2', m ? 'off' : 'on'); } catch { /* storage unavailable */ }
     if (m) {
       // shut the audio engine down completely
       hum = null;
@@ -79,7 +84,7 @@ export const sfx = {
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = 0.9;
+    master.gain.value = LEVEL;
     master.connect(ctx.destination);
   },
   haptic(times = 1) {
