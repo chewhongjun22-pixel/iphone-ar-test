@@ -310,7 +310,11 @@ export class Trail {
     g.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     g.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
     g.setIndex(idx);
-    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    // light only: the canvas alpha is left alone, or the faded tail would paint black over the camera feed
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    }));
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
     parent.add(this.mesh);
@@ -486,8 +490,8 @@ export class Drone {
 
     u.frame.scale.setScalar(droneView.scale);
     const blink = Math.max(0, Math.sin(t * 6 + this.pos.x));
-    u.halo.material.opacity = 0.6 + 0.4 * blink;
-    u.halo.scale.set(0.055 / droneView.kx, 0.055 / droneView.ky, 1);
+    u.halo.material.opacity = 0.42 + 0.3 * blink;
+    u.halo.scale.set(0.044 / droneView.kx, 0.044 / droneView.ky, 1);
     u.ring.scale.set(0.042 / droneView.kx, 0.042 / droneView.ky, 1);
     u.ring.material.rotation = t * 0.8;
     u.ring.visible = u.halo.visible = !this.quiet;

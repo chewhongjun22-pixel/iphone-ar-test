@@ -160,12 +160,33 @@ const flatPolys = (polys, y) => {
   return geos.length ? mergeGeometries(geos) : new THREE.BufferGeometry();
 };
 
-const ribbon = (roads, yBase, yBridge) => {
+// The parts of a polyline that lie inside a rectangle (Liang-Barsky, segment by segment).
+const clipLine = (pts, x0, y0, x1, y1) => {
+  const out = [];
+  let cur = null;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    let t0 = 0, t1 = 1, inside = true;
+    for (const [p, q] of [[-dx, a.x - x0], [dx, x1 - a.x], [-dy, a.y - y0], [dy, y1 - a.y]]) {
+      if (p === 0) { if (q < 0) { inside = false; break; } continue; }
+      const r = q / p;
+      if (p < 0) { if (r > t1) { inside = false; break; } if (r > t0) t0 = r; } else { if (r < t0) { inside = false; break; } if (r < t1) t1 = r; }
+    }
+    if (!inside) { cur = null; continue; }
+    if (!cur || t0 > 0) { cur = [new THREE.Vector2(a.x + dx * t0, a.y + dy * t0)]; out.push(cur); }
+    cur.push(new THREE.Vector2(a.x + dx * t1, a.y + dy * t1));
+    if (t1 < 1) cur = null;
+  }
+  return out.filter((l) => l.length > 1);
+};
+
+// bounds: roads are cut off at the edge of the map, so none hang out past the ground
+const ribbon = (roads, yBase, yBridge, bounds) => {
   const pos = [], idx = [], road = []; // road = (metres along, -1/+1 across, random phase)
   let n = 0;
-  for (const r of roads) {
-    const pts = ringFromFlat(r.p);
-    if (pts.length < 2) continue;
+  const [bx0, by0, bx1, by1] = bounds;
+  for (const r of roads) for (const pts of clipLine(ringFromFlat(r.p), bx0 + r.w, by0 + r.w, bx1 - r.w, by1 - r.w)) {
     const half = r.w / 2;
     const y = r.b ? yBridge : yBase + r.w * 0.002;
     const base = pos.length / 3;
@@ -326,10 +347,10 @@ const HOLO_COMMON = /* glsl */ `
   float edgeFade(vec2 xz) {
     vec2 c = (uBounds.xy + uBounds.zw) * 0.5;
     vec2 h = (uBounds.zw - uBounds.xy) * 0.5;
-    float r = 460.0;
+    float r = 520.0;
     vec2 q = abs(xz - c) - h + r;
     float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    return mix(smoothstep(0.0, 210.0, -sd), 1.0, uSolid);
+    return mix(smoothstep(0.0, 300.0, -sd), 1.0, uSolid);
   }
   // opacity of a surface: "a" on the floating hologram (the room shows through), solid when life-size
   float holoAlpha(float a, vec2 xz) { return mix(clamp(a, 0.0, 1.0), 1.0, uSolid) * edgeFade(xz); }
@@ -347,7 +368,12 @@ const HOLO_VERT = /* glsl */ `
   }
 `;
 
-const holoMaterial = (fragment, extra = {}) => new THREE.ShaderMaterial({
+// Additive light that leaves the canvas alpha alone. The canvas sits over the camera feed, and
+// plain additive blending also adds the fragment's alpha to it: a surface with alpha 1 and a dark
+// colour (the unlit part of a road, the faded tail of a trail) would paint black over the camera.
+const LIGHT_ONLY = { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
+
+const holoMaterial = (fragment, extra = {}) => Object.assign(new THREE.ShaderMaterial({
   uniforms: { ...HOLO, uOffset: { value: new THREE.Vector3() }, ...(extra.uniforms || {}) },
   vertexShader: extra.vertexShader || HOLO_VERT,
   fragmentShader: `${HOLO_COMMON}\n${fragment}`,
@@ -358,7 +384,7 @@ const holoMaterial = (fragment, extra = {}) => new THREE.ShaderMaterial({
   polygonOffset: !!extra.polygonOffset,
   polygonOffsetFactor: -2,
   polygonOffsetUnits: -2,
-});
+}), extra.lightOnly ? LIGHT_ONLY : {});
 
 // Dark glass towers: lit windows, glowing corners and rooflines, and the pulse washing over them.
 const HOLO_WALLS = {
@@ -400,7 +426,7 @@ const HOLO_WALLS = {
       float pane = step(0.18, f.x) * step(f.x, 0.82) * step(0.22, f.y) * step(f.y, 0.78);
       // smaller than a couple of pixels: fade to the average brightness so it never shimmers
       float detail = 1.0 - smoothstep(0.55, 1.5, px);
-      float win = mix(0.11, lit * pane, detail);
+      float win = mix(mix(0.11, 0.035, 1.0 - uSolid), lit * pane, detail);
       vec3 winCol = mix(vec3(1.0, 0.70, 0.36), vec3(0.50, 0.84, 1.0), step(0.7, hash(id * 1.7 + vSeed)));
 
       float key = 0.62 + 0.38 * dot(normalize(vN), normalize(vec3(0.55, 0.25, 0.8)));
@@ -410,10 +436,10 @@ const HOLO_WALLS = {
       float p = pulseAt(vPos.xz);
       float line = max(corner * 0.75, roof);
       // seen from far away (a whole tower only a few pixels wide) the outlines ease off so the glass stays dark
-      float far = 1.0 - 0.5 * smoothstep(1.8, 7.0, px);
+      float far = 1.0 - mix(0.5, 0.82, 1.0 - uSolid) * smoothstep(1.2, mix(7.0, 4.5, 1.0 - uSolid), px);
       vec3 col = body + winCol * win * 0.85 + lineCol * (line * (0.7 + p * 1.6) * far + foot * 0.22 + p * 0.10);
       // glass you can see the room through; lit windows and outlines stay solid
-      gl_FragColor = vec4(withFog(col), holoAlpha(0.86 + win * 0.5 + line, vPos.xz));
+      gl_FragColor = vec4(withFog(col), holoAlpha(0.93 + win * 0.5 + line, vPos.xz));
       #include <colorspace_fragment>
     }`,
 };
@@ -423,7 +449,7 @@ const HOLO_ROOFS = /* glsl */ `
     float p = pulseAt(vPos.xz);
     float up = clamp(vPos.y / 230.0, 0.0, 1.0);
     vec3 col = mix(vec3(0.020, 0.045, 0.085), vec3(0.06, 0.15, 0.24), up) + vec3(0.15, 0.6, 0.9) * p * 0.16;
-    gl_FragColor = vec4(withFog(col), holoAlpha(0.9, vPos.xz));
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.94, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -440,8 +466,8 @@ const HOLO_GROUND = /* glsl */ `
     float lines = grid * 0.10 + major * 0.16 + p * 0.20;
     // floating: a faint tint of dark glass with brighter grid lines, so the room shows through
     float see = 1.0 - uSolid;
-    vec3 col = vec3(0.010, 0.020, 0.042) + vec3(0.10, 0.55, 0.85) * lines * (1.0 + see * 2.2);
-    gl_FragColor = vec4(withFog(col), holoAlpha(0.38 + lines * 2.4, vPos.xz));
+    vec3 col = vec3(0.010, 0.020, 0.042) + vec3(0.10, 0.55, 0.85) * lines * (1.0 + see * 0.9);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.46 + lines * 1.5, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -455,7 +481,10 @@ const HOLO_WATER = /* glsl */ `
     float pl = pulseAt(p);
     vec3 col = vec3(0.004, 0.075, 0.16) + vec3(0.0, 0.17, 0.30) * (0.5 + 0.5 * swell)
              + vec3(0.25, 0.85, 1.0) * (glint * 0.30 + pl * 0.30);
-    gl_FragColor = vec4(withFog(col), holoAlpha(0.75 + glint * 0.4 + pl * 0.3, p));
+    // on the see-through tabletop the water is calmer and dimmer, or it outshines the towers
+    float see = 1.0 - uSolid;
+    col = mix(col, vec3(0.004, 0.06, 0.13) + vec3(0.0, 0.10, 0.18) * (0.5 + 0.5 * swell) + vec3(0.25, 0.85, 1.0) * (glint * 0.08 + pl * 0.30), see);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.42 + pl * 0.3, p));
     #include <colorspace_fragment>
   }`;
 
@@ -464,7 +493,7 @@ const HOLO_PARKS = /* glsl */ `
     float p = pulseAt(vPos.xz);
     float speck = step(0.86, hash(floor(vPos.xz / 14.0)));
     vec3 col = vec3(0.006, 0.075, 0.050) + vec3(0.10, 0.9, 0.55) * (speck * 0.10 + p * 0.20);
-    gl_FragColor = vec4(withFog(col), holoAlpha(0.68 + speck * 0.3 + p * 0.3, vPos.xz));
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.52 + speck * 0.3 + p * 0.3, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -493,9 +522,11 @@ const HOLO_ROADS = {
       float ph2 = fract(vRoad.x / 95.0 - dir * uTime * 0.26 + vRoad.z * 3.7);
       car += 0.6 * smoothstep(0.0, 0.02, ph2) * (1.0 - smoothstep(0.02, 0.10, ph2));
       vec3 lamp = dir > 0.0 ? vec3(0.92, 0.96, 1.0) : vec3(1.0, 0.22, 0.14);
-      vec3 col = vec3(1.0, 0.52, 0.16) * 0.16 * body + lamp * car * lane * 0.85;
+      // brighter on the see-through tabletop, where there is no dark ground behind the roads
+      vec3 col = vec3(1.0, 0.52, 0.16) * (0.16 + 0.26 * (1.0 - uSolid)) * body + lamp * car * lane * 0.85;
       float fogK = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
-      gl_FragColor = vec4(col * fogK * edgeFade(vPos.xz), 1.0);
+      float ef = edgeFade(vPos.xz);
+      gl_FragColor = vec4(col * fogK * ef * ef, 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -540,7 +571,7 @@ export const buildCity = (data) => {
     walls: new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 0.82, metalness: 0.05 }),
     roofs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     ground: new THREE.MeshStandardMaterial({ color: 0xdcd5c5, roughness: 1 }),
-    base: new THREE.MeshStandardMaterial({ color: 0x2a3446, roughness: 0.9 }),
+    base: new THREE.MeshStandardMaterial({ color: 0x46546a, roughness: 0.9, emissive: 0x2a3446, emissiveIntensity: 0.7 }),
     park: new THREE.MeshStandardMaterial({ color: 0x8fbf7a, roughness: 1 }),
     water: new THREE.MeshStandardMaterial({ color: 0x3f8fc4, roughness: 0.25, metalness: 0.1, emissive: 0x0a2a44, emissiveIntensity: 0.2 }),
     road: new THREE.MeshStandardMaterial({ color: 0xb4ada0, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
@@ -558,7 +589,7 @@ export const buildCity = (data) => {
     base: new THREE.MeshBasicMaterial({ visible: false }), // no plinth: the hologram has no thickness
     water: holoMaterial(HOLO_WATER, { depthWrite: false }),
     park: holoMaterial(HOLO_PARKS, { depthWrite: false }),
-    road: holoMaterial(HOLO_ROADS.fragment, { vertexShader: HOLO_ROADS.vertexShader, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true }),
+    road: holoMaterial(HOLO_ROADS.fragment, { vertexShader: HOLO_ROADS.vertexShader, transparent: true, depthWrite: false, lightOnly: true, side: THREE.DoubleSide, polygonOffset: true }),
   };
 
   // Ground slab with a thin plinth so it reads as a model in AR
@@ -576,7 +607,7 @@ export const buildCity = (data) => {
   for (const m of [sea, water, parks]) { m.receiveShadow = true; group.add(m); }
   sea.name = 'sea'; water.name = 'water'; parks.name = 'parks';
 
-  const roads = new THREE.Mesh(ribbon(data.roads, 0.6, 9), mats.road);
+  const roads = new THREE.Mesh(ribbon(data.roads, 0.6, 9, data.meta.bounds), mats.road);
   roads.receiveShadow = true;
   roads.name = 'roads';
   group.add(roads);
@@ -648,6 +679,11 @@ export const buildCity = (data) => {
     HOLO.uSolid.value = on ? 1 : 0;
     frame.visible = style === 'holo' && solid;
   };
+  // thickness of the plinth under the daylight model, in city metres
+  const setPlinth = (h) => {
+    slab.scale.y = h / slabH;
+    slab.position.y = -h / 2;
+  };
   const setStyle = (next) => {
     style = next;
     const h = style === 'holo';
@@ -686,7 +722,7 @@ export const buildCity = (data) => {
   };
 
   return {
-    group, field, mats, setStyle, setSolid, update,
+    group, field, mats, setStyle, setSolid, setPlinth, update,
     layers: { roads, buildings, water, sea, parks },
     bounds: { x0: bx0, x1: bx1, z0: -by1, z1: -by0, cx, cz: -cy, width, depth },
   };
