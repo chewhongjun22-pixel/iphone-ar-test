@@ -14,7 +14,7 @@ const proc = spawn(chrome, [
 ], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
-for (let i = 0; i < 50; i++) {
+for (let i = 0; i < 150; i++) {
   try { targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json(); break; } catch { await sleep(200); }
 }
 const page = targets.find((t) => t.type === 'page');

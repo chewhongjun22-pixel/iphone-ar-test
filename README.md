@@ -8,7 +8,7 @@ Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a tabl
 
 - **The city.** 2,062 buildings, the bay, the river, parks and main roads, taken from OpenStreetMap. Heights come from OSM `height` / `building:levels` tags where mappers added them and are estimated elsewhere. Hand-built landmarks fill the gaps OSM can't show: the Singapore Flyer (it turns), the Supertree Grove and OCBC Skyway, the Helix Bridge, the ArtScience Museum lotus, the Merlion (with its water jet), the Esplanade "durians" and the Gardens domes.
 - **Camera AR only.** The app opens on a start screen and goes straight into the rear camera with the city on top, steered by the gyroscope. The first row of the dock picks where you are:
-  - **Tabletop**: the city builds itself in front of you. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize, double-tap to recentre.
+  - **Tabletop**: the city builds itself in front of you. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize. **Recenter** puts it back under the middle of the screen.
   - **Stand inside it**: Merlion Park, the SkyPark deck, the Helix Bridge, the top of the Flyer, or out on the water. The city is life-size around you and the phone is a window: turn to look, pinch to zoom, drag to turn the world without turning yourself. **Sky** swaps the camera feed for a sky.
   - **Ride a drone** puts you on one of the scenario's drones.
 - **Four scenarios** (second row of the dock). The drone is the DL-01 from the BrainHack 27 Drone Lab, baked into a few meshes so a fleet runs on a phone. A few of them patrol the landmarks when no scenario is running.
