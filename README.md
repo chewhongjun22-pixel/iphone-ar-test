@@ -2,16 +2,16 @@
 
 # Marina Bay AR
 
-Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a table in AR, and fill with drone scenarios. It's a web app, so you don't need a Mac, Xcode or the App Store. Open it in Safari.
+Singapore's Marina Bay as a 3D hologram that floats in your room in AR on an iPhone, with drone scenarios to run on it. It's a web app, so you don't need a Mac, Xcode or the App Store. Open it in Safari.
 
 ## What's in it
 
 - **The city.** 2,062 buildings, the bay, the river, parks and main roads, taken from OpenStreetMap. Heights come from OSM `height` / `building:levels` tags where mappers added them and are estimated elsewhere. Hand-built landmarks fill the gaps OSM can't show: the Singapore Flyer (it turns), the Supertree Grove and OCBC Skyway, the Helix Bridge, the ArtScience Museum lotus, the Merlion (with its water jet), the Esplanade "durians" and the Gardens domes.
-- **Camera AR only.** The app opens on a start screen and goes straight into the rear camera with the city on top, steered by the gyroscope. The first row of the dock picks where you are:
-  - **Tabletop**: the city builds itself in front of you. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize. **Recenter** puts it back under the middle of the screen.
-  - **Stand inside it**: Merlion Park, the SkyPark deck, the Helix Bridge, the top of the Flyer, or out on the water. The city is life-size around you and the phone is a window: turn to look, pinch to zoom, drag to turn the world without turning yourself. **Sky** swaps the camera feed for a sky.
-  - **Ride a drone** puts you on one of the scenario's drones.
-- **Two looks**, switched with the top-right button. **Hologram** (default) is a glowing command table: dark glass towers with lit windows and outlined edges, roads drawn as streams of headlights and tail lights, animated water, a survey grid, a radar pulse sweeping out from the bay, warning lights on the tall towers and neon landmarks. **Daylight** is the white architect's model.
+- **Camera AR only.** The app opens on a start screen and goes straight into the rear camera, steered by the gyroscope. The first row of the dock has three chips:
+  - **Tabletop**: the city builds itself as a hologram floating in the air in front of you, above a small projector with a cone of light. It is see-through (the room shows between the buildings) and dissolves at the edges. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize.
+  - **Drone FPV** puts you on one of the scenario's drones, with the city life-size around you: turn to look, pinch to zoom, drag to turn the world without turning yourself.
+  - **Recenter** floats the city where the phone is pointing.
+- **Two looks**, switched with the top-right button (the choice is remembered). **Daylight** (default) is the natural-looking model: pale buildings, blue water, green parks, soft shadows. **Night hologram** is a glowing command table: dark glass towers with lit windows and outlined edges, roads drawn as streams of headlights and tail lights, animated water, a survey grid, a radar pulse sweeping out from the bay, warning lights on the tall towers and neon landmarks. On the tabletop the hologram is see-through and dissolves at the edges.
 - **Three scenarios** (second row of the dock). The drone is the DL-01 from the BrainHack 27 Drone Lab, baked into a few meshes and re-liveried in carbon with a glowing accent colour per drone. Each of its four rotors spins at its own speed, mixed like a real flight controller: pitch forward and the rear pair spins up, roll and one side does, yaw and one diagonal pair does. Blades blur into a disc with a tip ring that brightens with rpm, and every drone leaves a light trail. A few drones patrol the landmarks when no scenario is running.
   - **Deliver**: five drones leave a pad on the SkyPark, plan a cruise altitude that clears the buildings on their route, drop parcels on named rooftops and fly home.
   - **Fly**: a race round the bay against two AI rivals, ACE and BOLT, flown with two gimbals laid out like a real transmitter (left: throttle and yaw, right: pitch and roll).
@@ -84,7 +84,7 @@ scripts/                      data build, icon rasteriser, smoke test
 
 ## Limits
 
-- iOS Safari has no WebXR, so the camera view **follows rotation only**. Standing still and turning works well. Walking around the tabletop model doesn't, because it moves with you.
+- iOS Safari has no WebXR, so the camera view **follows rotation only**. Standing still and turning works well. Walking around the floating city doesn't, because it moves with you.
 - Drones are drawn about 20× life size, because a real 0.6 m drone would be invisible on a 3 km model.
 
 Map data © OpenStreetMap contributors, available under the Open Database License.

@@ -56,7 +56,7 @@ class Scenario {
   }
   update() {}
   onStart() {}
-  // the drone a viewer can ride in AR ("Ride a drone")
+  // the drone a viewer can ride in AR ("Drone FPV")
   fpvTarget() { return this.drones[0] || null; }
   stop() {
     for (const d of this.drones) d.dispose();
@@ -106,14 +106,14 @@ export class Delivery extends Scenario {
     });
     this.packages = [];
     this.markers = [];
-    ctx.hud.open(Delivery.title, [this.speedAction(), { label: 'Ride next drone', onClick: () => this.rideNext() }]);
+    ctx.hud.open(Delivery.title, [this.speedAction(), { label: 'Next drone FPV', onClick: () => this.rideNext() }]);
     this.rideIdx = -1;
   }
   fpvTarget() { return this.drones[Math.max(0, this.rideIdx)] || null; }
   rideNext() {
     this.rideIdx = (this.rideIdx + 1) % this.drones.length;
     this.ctx.ride();
-    this.ctx.toast(`Riding ${this.drones[this.rideIdx].name}`);
+    this.ctx.toast(`FPV: ${this.drones[this.rideIdx].name}`);
   }
   plan(d) {
     const used = new Set(this.drones.map((o) => o.job?.name));

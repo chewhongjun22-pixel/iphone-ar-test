@@ -62,8 +62,8 @@
       <ion-button id="btn-capture" class="round glass" fill="clear" aria-label="Take a photo">
         <ion-icon slot="icon-only" name="camera-outline"></ion-icon>
       </ion-button>
-      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Switch between hologram and daylight model">
-        <ion-icon slot="icon-only" name="sunny-outline"></ion-icon>
+      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Switch between daylight and night hologram">
+        <ion-icon slot="icon-only" name="moon-outline"></ion-icon>
       </ion-button>
       <ion-button id="btn-settings" class="round glass" fill="clear" aria-label="Settings">
         <ion-icon slot="icon-only" name="options-outline"></ion-icon>
@@ -110,7 +110,7 @@
 
   <!-- Bottom dock: row 1 where you are, row 2 what the drones are doing -->
   <nav id="dock" hidden>
-    <div id="viewpoints" class="chips" role="group" aria-label="Where to stand"></div>
+    <div id="viewpoints" class="chips" role="group" aria-label="View"></div>
     <div id="scenarios" class="scenario-row glass" role="group" aria-label="Scenario">
       <ion-button data-scenario="delivery" fill="clear">
         <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Deliver</span></div>
@@ -134,7 +134,7 @@
     <ion-content>
       <ion-list inset="true">
         <ion-item><ion-toggle id="opt-sound">Sound effects</ion-toggle></ion-item>
-        <ion-item><ion-toggle id="opt-night" checked>Hologram look</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-night">Night hologram</ion-toggle></ion-item>
         <ion-item><ion-toggle id="opt-shadows" checked>Shadows</ion-toggle></ion-item>
         <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
       </ion-list>
