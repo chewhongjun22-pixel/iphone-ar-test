@@ -423,10 +423,12 @@ const startAR = async () => {
       state.scenario?.onLive?.();
       // the first gyro reading lands a moment later: aim again once it has
       setTimeout(() => { if (state.live) { recenter(); fitTable(); layoutAR(); } }, 400);
-      toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Recenter brings the city to where you point.' : 'Motion access is off: drag to look around.', 5000);
+      toast('Drag to spin or push away, pinch to resize. Recenter brings the city to where you point.', 5000);
     } else {
       applyBackground();
     }
+    // no motion sensors: offer to switch them on, one tap away
+    $('#motion-fix').hidden = gyroAllowed;
     return true;
   } catch (err) {
     console.error(err);
@@ -462,6 +464,24 @@ const fitTable = () => {
     w = 0.86 * 2 * front * halfWidth;
   }
   A.scale = THREE.MathUtils.clamp(w / 1.1, 0.25, 1);
+};
+
+// "Turn on motion": asks again from this tap. iOS shows its prompt once; after a "Don't Allow"
+// it answers no without asking, and only restarting Safari brings the prompt back.
+const enableMotion = async () => {
+  sfx.haptic();
+  const motion = await camAR.requestMotion();
+  if (motion === 'granted') {
+    $('#motion-fix').hidden = true;
+    setTimeout(() => { if (state.live) recenter(); }, 400); // once the first reading is in
+    toast('Motion is on. Move your phone to look around.', 3200);
+    return;
+  }
+  alertBox(
+    'Motion is blocked',
+    `Your phone is refusing motion access for ${location.hostname} without asking, usually because "Don't Allow" or "Cancel" was tapped once. To get the question back: close Safari completely (swipe it away in the app switcher), open this page again and tap Allow when it asks about Motion & Orientation. If it still does not ask, go to Settings, Apps, Safari, Advanced, Website Data, remove ${location.hostname}, and reopen the page. Until then you can drag to look around.`,
+    ['OK'],
+  );
 };
 
 const recenter = () => {
@@ -776,6 +796,7 @@ const frame = () => {
       else selectViewpoint('table');
     }
     glowDisc.material.opacity = 0.6 + Math.sin(t * 1.7) * 0.12;
+    if (camAR.hasGyro && !$('#motion-fix').hidden) $('#motion-fix').hidden = true; // readings are arriving after all
   } else {
     orbitBackdrop(t);
   }
@@ -864,6 +885,7 @@ window.addEventListener('resize', resize);
 document.querySelectorAll('#scenarios ion-button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
 $('#btn-time').addEventListener('click', () => { sfx.tap(); setStyle(state.style === 'holo' ? 'day' : 'holo', true); });
 $('#btn-capture').addEventListener('click', capture);
+$('#motion-fix').addEventListener('click', enableMotion);
 $('#btn-start-ar').addEventListener('click', async () => {
   if (!viewpoints.length) return; // city still loading
   sfx.unlock();
