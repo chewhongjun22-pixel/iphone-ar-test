@@ -902,6 +902,8 @@ $('#opt-shadows').addEventListener('ionChange', (e) => {
   sun.castShadow = state.shadows && state.style === 'day';
 });
 $('#opt-stats').addEventListener('ionChange', (e) => { $('#stats').hidden = !e.detail.checked; });
+// live readout of what is steering the view, so a tracking problem can be told apart at a glance
+setInterval(() => { const el = $('#motion-status'); if (el) el.textContent = camAR.status(); }, 700);
 $('#opt-recenter').addEventListener('click', () => { recenter(); sfx.haptic(); $('#settings').dismiss(); });
 
 setupARGestures();
