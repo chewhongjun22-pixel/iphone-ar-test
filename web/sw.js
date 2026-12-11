@@ -1,5 +1,5 @@
 // Offline cache: app shell + map data + three.js from the CDN.
-const CACHE = 'bay-ar-v11';
+const CACHE = 'bay-ar-v12';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'data/marina.json',
   'js/main.js', 'js/city.js', 'js/landmarks.js', 'js/drone.js', 'js/scenarios.js', 'js/ar.js', 'js/sfx.js', 'vendor/dl01-model.js', 'assets/dl01.svg',

@@ -133,8 +133,22 @@ const pulse = new THREE.Mesh(
   new THREE.RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
 );
+// the projector itself: a dark puck with a bright rim, visible on a white desk as well as a dark floor
+const projector = new THREE.Group();
+{
+  const flat = (g) => g.rotateX(-Math.PI / 2);
+  const dark = new THREE.MeshBasicMaterial({ color: 0x06121f, transparent: true, opacity: 0.78, depthWrite: false });
+  const lit = new THREE.MeshBasicMaterial({ color: 0x53d8ff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
+  const rim = new THREE.Mesh(flat(new THREE.RingGeometry(0.84, 1, 64)), lit);
+  const lens = new THREE.Mesh(flat(new THREE.RingGeometry(0.26, 0.4, 48)), new THREE.MeshBasicMaterial({ color: 0x53d8ff, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide }));
+  rim.renderOrder = lens.renderOrder = 1;
+  projector.add(new THREE.Mesh(flat(new THREE.CircleGeometry(1, 48)), dark), rim, lens);
+  projector.userData.lit = lit;
+}
+projector.visible = false;
+projector.renderOrder = -9; // a group's order applies to all its children: drawn before everything else
 const beam = new THREE.Mesh(
-  new THREE.CylinderGeometry(1, 0.2, 1, 56, 1, true).translate(0, 0.5, 0),
+  new THREE.CylinderGeometry(1, 0.22, 1, 56, 1, true).translate(0, 0.5, 0),
   new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uOpacity: { value: 1 }, uColor: { value: new THREE.Color(0x39d0ff) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -142,16 +156,18 @@ const beam = new THREE.Mesh(
       uniform float uTime; uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv;
       void main() {
         float fall = pow(1.0 - vUv.y, 1.7); // brightest at the projector
-        float streak = 0.72 + 0.28 * sin(vUv.x * 6.2832 * 28.0);
-        float scan = 0.8 + 0.2 * sin(vUv.y * 46.0 - uTime * 4.0); // bands of light climbing the cone
-        gl_FragColor = vec4(uColor, (0.04 + 0.42 * fall) * streak * scan * uOpacity);
+        float streak = 0.87 + 0.13 * sin(vUv.x * 6.2832 * 28.0);
+        float scan = 0.85 + 0.15 * sin(vUv.y * 46.0 - uTime * 4.0); // bands of light climbing the cone
+        float top = 1.0 - smoothstep(0.82, 1.0, vUv.y); // melts away just under the city
+        gl_FragColor = vec4(uColor, (0.12 + 0.32 * fall) * streak * scan * top * uOpacity);
       }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    // blended, not additive: light added to a white wall or desk would not show at all
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
   }),
 );
 glowDisc.visible = pulse.visible = beam.visible = false;
 glowDisc.renderOrder = beam.renderOrder = -8; // under the see-through city, so it shows through the ground
-scene.add(glowDisc, beam, pulse);
+scene.add(glowDisc, beam, pulse, projector);
 
 // ---------------------------------------------------------------- state
 const state = {
@@ -269,6 +285,7 @@ const layoutBackdrop = () => {
   camera.updateProjectionMatrix();
   layoutSun(1);
   city.setSolid(true);
+  city.setPlinth(18);
   droneView.scale = 3;
   droneView.kx = droneView.ky = 1;
   scene.fog.near = 4000; scene.fog.far = 14000;
@@ -300,8 +317,9 @@ const layoutAR = () => {
     camera.updateProjectionMatrix();
     scene.fog.near = A.sky ? 3000 : 1e6;
     scene.fog.far = A.sky ? 12000 : 1e7;
-    glowDisc.visible = pulse.visible = beam.visible = false;
+    glowDisc.visible = pulse.visible = beam.visible = projector.visible = false;
     city.setSolid(true);
+    city.setPlinth(18);
     droneView.scale = 1.4;
     droneView.kx = droneView.ky = 1;
     layoutSun(1);
@@ -312,15 +330,17 @@ const layoutAR = () => {
   droneView.scale = 3.5 * THREE.MathUtils.clamp(0.75 / A.scale, 1, 1.8);
   const k = (1.1 / b.width) * A.scale;
   const e = easeOut(A.reveal);
+  const slabThick = 0.02; // the daylight model is a slab two centimetres thick, whatever its size
+  city.setPlinth(slabThick / k);
   stage.scale.set(k, k * Math.max(e, 0.002), k); // builds up from flat
   droneView.kx = k;
   droneView.ky = k * Math.max(e, 0.002);
   const rot = A.yaw + A.spin;
   stage.rotation.set(0, rot, 0);
-  // the city hangs in the air `dist` metres ahead along the saved heading, bobbing a little;
-  // its projector sits a hand's width below
+  // the city hangs in the air `dist` metres ahead along the saved heading, bobbing a little.
+  // Its projector sits well below it: far enough to be seen under the front edge of the city.
   const anchor = new THREE.Vector3(-Math.sin(A.yaw) * A.dist, A.height + A.bob, -Math.cos(A.yaw) * A.dist);
-  const gap = 0.05 + 0.2 * A.scale;
+  const gap = 0.12 + 0.88 * A.scale;
   const c = new THREE.Vector3(b.cx, 0, b.cz).multiplyScalar(k).applyAxisAngle(Y_AXIS, rot);
   stage.position.copy(anchor).sub(c);
   camera.near = 0.01;
@@ -328,13 +348,15 @@ const layoutAR = () => {
   camera.fov = 62;
   camera.updateProjectionMatrix();
   scene.fog.near = 1e6; scene.fog.far = 1e7;
-  glowDisc.visible = beam.visible = true;
-  glowDisc.position.set(anchor.x, A.height - gap, anchor.z);
-  glowDisc.scale.setScalar(0.42 * A.scale);
-  beam.position.copy(glowDisc.position);
-  const reach = 0.46 * Math.min(b.width, b.depth) * k;
-  beam.scale.set(reach, Math.max(0.001, anchor.y - glowDisc.position.y), reach);
-  beam.material.uniforms.uOpacity.value = e;
+  glowDisc.visible = beam.visible = projector.visible = true;
+  const reach = 0.4 * b.width * k; // radius of the cone where it meets the city
+  projector.position.set(anchor.x, A.height - gap, anchor.z);
+  projector.scale.setScalar(reach * 0.27);
+  glowDisc.position.copy(projector.position).y += 0.002;
+  glowDisc.scale.setScalar(reach * 1.1);
+  beam.position.copy(projector.position);
+  beam.scale.set(reach, Math.max(0.001, anchor.y - slabThick - projector.position.y), reach);
+  beam.material.uniforms.uOpacity.value = e * (state.style === 'holo' ? 0.6 : 1); // the hologram is faint itself
   pulse.visible = A.reveal < 1;
   pulse.position.copy(anchor).y += 0.002;
   pulse.scale.setScalar(Math.max(0.02, e * 0.95 * A.scale));
@@ -355,7 +377,8 @@ const setStyle = (style, save = false) => {
   sun.castShadow = !h && state.shadows; // the hologram glows, it doesn't cast shadows
   renderer.toneMappingExposure = h ? 1.25 : 1.05;
   glowDisc.material.color.set(h ? 0x39d0ff : 0x9fdcff);
-  beam.material.uniforms.uColor.value.set(h ? 0x39d0ff : 0xbfe4ff);
+  beam.material.uniforms.uColor.value.set(h ? 0x39d0ff : 0x6fd6ff);
+  projector.userData.lit.color.set(h ? 0x53d8ff : 0x8fe0ff);
   applyBackground();
   $('#btn-time ion-icon').name = h ? 'sunny-outline' : 'moon-outline';
   $('#opt-night').checked = h;
@@ -399,7 +422,7 @@ const startAR = async () => {
       selectViewpoint('table', true);
       state.scenario?.onLive?.();
       // the first gyro reading lands a moment later: aim again once it has
-      setTimeout(() => { if (state.live) recenter(); }, 400);
+      setTimeout(() => { if (state.live) { recenter(); fitTable(); layoutAR(); } }, 400);
       toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Recenter brings the city to where you point.' : 'Motion access is off: drag to look around.', 5000);
     } else {
       applyBackground();
@@ -428,10 +451,17 @@ const aimTable = () => {
   A.dist = HOLD * Math.cos(down);
   A.height = -HOLD * Math.sin(down);
 };
-// Size the city so all of it fits across the screen.
+// Size the city so all of it fits across the screen, with a margin. Its front edge is the
+// closest part and so the widest on screen; the size is solved against that edge.
 const fitTable = () => {
+  const A = state.ar, b = city.bounds;
   const halfWidth = Math.tan(THREE.MathUtils.degToRad(31)) * Math.min(camera.aspect, 1.2);
-  state.ar.scale = THREE.MathUtils.clamp((2 * HOLD * halfWidth) / 1.1, 0.35, 1);
+  let w = 1.1 * A.scale;
+  for (let i = 0; i < 8; i++) {
+    const front = Math.hypot(A.dist - (w * b.depth / b.width) / 2, A.height);
+    w = 0.86 * 2 * front * halfWidth;
+  }
+  A.scale = THREE.MathUtils.clamp(w / 1.1, 0.25, 1);
 };
 
 const recenter = () => {
