@@ -395,10 +395,21 @@ const startAR = async () => {
   }
 };
 
+// Put the tabletop city where the phone is pointing right now. Looking down at a
+// table, that is the spot on the table under the middle of the screen (the table is
+// assumed to be about half a metre below the phone); looking level, 1.4 m ahead.
+const aimTable = () => {
+  const A = state.ar;
+  A.yaw = camAR.yaw(camera);
+  const down = camAR.pitchDown(camera);
+  A.dist = down > 0.2 ? THREE.MathUtils.clamp(Math.abs(A.height) / Math.tan(down), 0.45, 2.2) : 1.4;
+};
+
 const recenter = () => {
   if (!state.live) return;
   camAR.apply(camera, 1);
-  state.ar.yaw = camAR.yaw(camera);
+  if (state.ar.mode === 'table') aimTable();
+  else state.ar.yaw = camAR.yaw(camera);
   state.ar.spin = 0;
   layoutAR();
 };
@@ -466,6 +477,7 @@ const renderViewpoints = () => {
     if (vp.fpv && !vp.drone()) continue;
     chip(vp.name, vp.id === cur ? 'active' : '', () => { sfx.tap(); selectViewpoint(vp.id); }, vp.id === 'table' ? 'grid-outline' : vp.fpv ? 'navigate-outline' : null);
   }
+  chip('Recenter', 'tool', () => { sfx.haptic(); recenter(); }, 'scan-outline');
   if (state.ar.mode === 'stand') {
     chip(state.ar.sky ? 'Sky on' : 'Sky off', 'tool', () => { state.ar.sky = !state.ar.sky; applyBackground(); layoutAR(); renderViewpoints(); }, 'cloud-outline');
   }
@@ -478,6 +490,7 @@ const selectViewpoint = (id, first = false) => {
   A.yaw = camAR.yaw(camera);
   A.spin = 0;
   if (vp.id === 'table') {
+    aimTable();
     A.mode = 'table';
     A.viewpoint = null;
     A.reveal = 0; // rebuild animation
@@ -597,7 +610,8 @@ const setScenario = (key) => {
 // Standing: drag turns the world (so you can look around from the sofa), pinch zooms like binoculars.
 const setupARGestures = () => {
   const pts = new Map();
-  let startDist = 0, startScale = 1, startFov = 62, lastX = 0, lastY = 0, lastTap = 0, moved = 0;
+  let startDist = 0, startScale = 1, startFov = 62, lastX = 0, lastY = 0, moved = 0, downX = 0, downY = 0;
+  const SLOP = 14; // px a finger must travel before it counts as a drag, so stray touches do nothing
   canvas.addEventListener('pointerdown', (e) => {
     if (!state.live) return;
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -608,6 +622,7 @@ const setupARGestures = () => {
       startFov = state.ar.fov;
     }
     lastX = e.clientX; lastY = e.clientY; moved = 0;
+    downX = e.clientX; downY = e.clientY;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!state.live || !pts.has(e.pointerId)) return;
@@ -621,8 +636,11 @@ const setupARGestures = () => {
       layoutAR();
     } else if (pts.size === 1) {
       const dx = e.clientX - lastX, dy = e.clientY - lastY;
-      moved += Math.abs(dx) + Math.abs(dy);
-      if (!camAR.hasGyro) {
+      // distance from where the finger landed, so a thumb resting on the glass never adds up to a drag
+      moved = Math.max(moved, Math.hypot(e.clientX - downX, e.clientY - downY));
+      if (moved < SLOP) {
+        // not a drag yet
+      } else if (!camAR.hasGyro) {
         camAR.dragYaw += dx * 0.005;
         camAR.dragPitch = THREE.MathUtils.clamp(camAR.dragPitch + dy * 0.005, -1.4, 1.4);
       } else if (riding() && state.scenarioKey === 'pilot') {
@@ -639,12 +657,7 @@ const setupARGestures = () => {
     lastX = e.clientX; lastY = e.clientY;
   });
   const up = (e) => {
-    if (!pts.delete(e.pointerId) || !state.live) return;
-    // double tap recentres
-    const now = performance.now();
-    if (moved < 10) {
-      if (now - lastTap < 320) { recenter(); sfx.haptic(); lastTap = 0; } else lastTap = now;
-    }
+    pts.delete(e.pointerId);
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
@@ -826,4 +839,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // exposed for debugging from the console
-window.bay = { state, scene, camera, stage, setScenario, setNight, startAR, selectViewpoint, capture, get city() { return city; }, get landmarks() { return landmarks; } };
+window.bay = { state, scene, camera, stage, camAR, setScenario, setNight, startAR, selectViewpoint, capture, get city() { return city; }, get landmarks() { return landmarks; } };
