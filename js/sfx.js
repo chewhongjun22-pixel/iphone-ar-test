@@ -1,11 +1,13 @@
 // Tiny synthesised sound set (no audio files) plus haptics.
-// The AudioContext must be created from a tap, so call sfx.unlock() in a click handler.
+// Sound is OFF unless the user switches it on in Settings. While it is off no
+// AudioContext exists at all, so the page never touches the phone's audio output
+// (nothing can leak into headphones or interrupt music).
 
 let ctx = null;
 let master = null;
 let hum = null;
-let muted = false;
-try { muted = localStorage.getItem('bay-muted') === '1'; } catch { /* storage unavailable */ }
+let muted = true;
+try { muted = localStorage.getItem('bay-sound') !== 'on'; } catch { /* storage unavailable */ }
 
 const tone = (freq, { type = 'sine', dur = 0.18, gain = 0.18, at = 0, slide = 0 } = {}) => {
   if (!ctx || muted) return;
@@ -55,20 +57,30 @@ const ensureHaptic = () => {
 
 export const sfx = {
   get muted() { return muted; },
+  // Call from a tap (the Settings toggle): browsers only allow audio to start from a gesture.
   setMuted(m) {
     muted = m;
-    try { localStorage.setItem('bay-muted', m ? '1' : '0'); } catch { /* storage unavailable */ }
-    if (master) master.gain.value = m ? 0 : 0.9;
+    try { localStorage.setItem('bay-sound', m ? 'off' : 'on'); } catch { /* storage unavailable */ }
+    if (m) {
+      // shut the audio engine down completely
+      hum = null;
+      ctx?.close?.().catch(() => {});
+      ctx = null;
+      master = null;
+    } else {
+      this.unlock();
+    }
   },
+  // Start the audio engine if sound is on. Does nothing while muted.
   unlock() {
+    if (muted) return;
     if (ctx) { ctx.resume?.(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.9;
+    master.gain.value = 0.9;
     master.connect(ctx.destination);
-    ensureHaptic();
   },
   haptic(times = 1) {
     try {
@@ -91,7 +103,7 @@ export const sfx = {
   },
   // continuous rotor hum; level 0..1 sets loudness, pitch 0..1 the motor speed
   hum(level, pitch = 0.3) {
-    if (!ctx) return;
+    if (!ctx || muted) return;
     if (!hum) {
       const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
       o1.type = 'sawtooth'; o2.type = 'square';
@@ -108,6 +120,6 @@ export const sfx = {
     hum.o1.frequency.setTargetAtTime(base, t, 0.08);
     hum.o2.frequency.setTargetAtTime(base * 2.02, t, 0.08);
     hum.f.frequency.setTargetAtTime(500 + pitch * 1400, t, 0.1);
-    hum.g.gain.setTargetAtTime(muted ? 0 : level * 0.05, t, 0.15);
+    hum.g.gain.setTargetAtTime(level * 0.05, t, 0.15);
   },
 };
