@@ -139,11 +139,13 @@ scene.add(glowDisc, pulse);
 // ---------------------------------------------------------------- state
 const state = {
   live: false, // camera AR running
-  night: false,
+  style: 'holo', // 'holo' = glowing command-table look, 'day' = white architect's model
   scenario: null,
   scenarioKey: null,
   // mode 'table': miniature in front of you. mode 'stand': life-size, you stand at a viewpoint.
-  ar: { mode: 'table', scale: 1, dist: 1.4, yaw: 0, spin: 0, height: -0.55, reveal: 1, viewpoint: null, sky: false, fov: 62 },
+  ar: { mode: 'table', scale: 1, dist: 1.4, yaw: 0, spin: 0, height: -0.55, reveal: 1, viewpoint: null, sky: false, fov: 62, fovKick: 0 },
+  shake: 0,
+  shadows: true,
 };
 let city, landmarks, data, scenarioRoot;
 const camAR = new CameraAR(video);
@@ -190,7 +192,7 @@ const updatePointers = () => {
   const top = 64, bottom = h - 150, side = 22;
   const mine = riding() ? state.scenario?.fpvTarget?.() : null;
   let n = 0;
-  const targets = drones.filter((d) => d !== mine && d.mesh.visible).map((d) => ({ pos: d.pos, color: `#${d.mesh.userData.ledMat.color.getHexString()}` }));
+  const targets = drones.filter((d) => d !== mine && d.mesh.visible).map((d) => ({ pos: d.pos, color: `#${d.mesh.userData.accent.getHexString()}` }));
   if (state.live) targets.push(...(state.scenario?.pointerTargets?.() || []));
   for (const d of targets) {
     v3.copy(d.pos);
@@ -222,18 +224,6 @@ const updatePointers = () => {
   }
   for (let i = n; i < pointerPool.length; i++) pointerPool[i].style.display = 'none';
 };
-
-// ---------------------------------------------------------------- water test
-let waterPolys = [];
-const pointInFlat = (x, y, f) => {
-  let c = false;
-  for (let i = 0, j = f.length - 2; i < f.length; j = i, i += 2) {
-    const xi = f[i], yi = f[i + 1], xj = f[j], yj = f[j + 1];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-};
-const isWater = (x, z) => waterPolys.some((f) => pointInFlat(x, -z, f));
 
 // ---------------------------------------------------------------- layout
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
@@ -288,7 +278,7 @@ const layoutAR = () => {
     stage.position.copy(vp.eye()).applyAxisAngle(Y_AXIS, rot).negate();
     camera.near = 0.5;
     camera.far = 16000;
-    camera.fov = A.fov;
+    camera.fov = A.fov + A.fovKick; // widens with speed while flying
     camera.updateProjectionMatrix();
     scene.fog.near = A.sky ? 3000 : 1e6;
     scene.fog.far = A.sky ? 12000 : 1e7;
@@ -326,18 +316,22 @@ const layoutAR = () => {
   layoutSun(k);
 };
 
-const setNight = (n) => {
-  state.night = n;
-  city.setNight(n);
-  landmarks.setNight(n);
-  hemi.intensity = n ? 0.25 : 1.1;
-  hemi.color.set(n ? 0x6f86b8 : 0xdfefff);
-  sun.intensity = n ? 0.35 : 2.4;
-  sun.color.set(n ? 0x9fb4ff : 0xfff1dc);
-  renderer.toneMappingExposure = n ? 1.25 : 1.05;
+const setStyle = (style) => {
+  state.style = style;
+  const h = style === 'holo';
+  city.setStyle(style);
+  landmarks.setNight(h); // neon accents on the landmarks
+  hemi.intensity = h ? 0.4 : 1.1;
+  hemi.color.set(h ? 0x7fa8e0 : 0xdfefff);
+  sun.intensity = h ? 0.55 : 2.4;
+  sun.color.set(h ? 0x9fc4ff : 0xfff1dc);
+  sun.castShadow = !h && state.shadows; // the hologram glows, it doesn't cast shadows
+  renderer.toneMappingExposure = h ? 1.25 : 1.05;
+  glowDisc.material.color.set(h ? 0x39d0ff : 0x9fdcff);
   applyBackground();
-  $('#btn-time ion-icon').name = n ? 'sunny-outline' : 'moon-outline';
-  $('#opt-night').checked = n;
+  $('#btn-time ion-icon').name = h ? 'sunny-outline' : 'sparkles-outline';
+  $('#opt-night').checked = h;
+  try { localStorage.setItem('bay-style', style); } catch { /* storage unavailable */ }
 };
 
 const applyBackground = () => {
@@ -347,8 +341,8 @@ const applyBackground = () => {
     scene.background = null;
     renderer.setClearColor(0x000000, 0);
   } else {
-    scene.background = state.night ? SKY_NIGHT : SKY_DAY;
-    scene.fog.color.copy(state.night ? SKY_NIGHT : SKY_DAY);
+    scene.background = state.style === 'holo' ? SKY_NIGHT : SKY_DAY;
+    scene.fog.color.copy(state.style === 'holo' ? SKY_NIGHT : SKY_DAY);
   }
 };
 
@@ -524,7 +518,7 @@ const capture = async () => {
     const dw = video.videoWidth * s, dh = video.videoHeight * s;
     x.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
   } else {
-    x.fillStyle = `#${(state.night ? SKY_NIGHT : SKY_DAY).getHexString()}`;
+    x.fillStyle = `#${(state.style === 'holo' ? SKY_NIGHT : SKY_DAY).getHexString()}`;
     x.fillRect(0, 0, w, h);
   }
   x.drawImage(canvas, 0, 0, w, h);
@@ -556,8 +550,7 @@ const ctx = {
   get anchors() { return landmarks.anchors; },
   get data() { return data; },
   get bounds() { return city.bounds; },
-  hud, toast, labels, isWater, sfx,
-  setNight: (n) => setNight(n),
+  hud, toast, labels, sfx,
   // jump onto the scenario's current drone ("Ride a drone")
   ride: () => { if (state.live && viewpoints.find((v) => v.fpv)?.drone()) selectViewpoint('fpv'); },
   leaveRide: () => { if (riding()) selectViewpoint('table'); },
@@ -574,6 +567,9 @@ const ctx = {
   },
   viewLabel: (text) => { $('#view-label').textContent = text; },
   reticle: (on) => { document.body.classList.toggle('cockpit', on); },
+  fovKick: (deg) => { state.ar.fovKick = deg; },
+  shake: (amount) => { state.shake = Math.max(state.shake, amount); },
+  droneScale: () => droneView.scale,
 };
 
 const riding = () => state.live && state.ar.mode === 'stand' && !!state.ar.viewpoint?.fpv;
@@ -602,6 +598,7 @@ const setScenario = (key) => {
   document.body.classList.toggle('pilot', flying);
   $('#sticks').hidden = $('#btn-view').hidden = !(flying && state.live);
   ctx.bigText('');
+  state.ar.fovKick = 0;
   state.scenario.onStart?.();
 };
 
@@ -664,48 +661,43 @@ const setupARGestures = () => {
 };
 
 // ---------------------------------------------------------------- thumb sticks (Fly)
-// Floating sticks: touch anywhere in the left or right zone and the stick appears under the thumb.
+// Two fixed gimbals laid out like a real transmitter (mode 2): left is throttle and yaw,
+// right is pitch and roll. Both spring back to centre.
 const setupSticks = () => {
-  const R = 46;
   for (const side of ['left', 'right']) {
-    const zone = $(`#zone-${side}`);
-    const base = zone.querySelector('.stick');
-    const knob = base.querySelector('.knob');
-    let id = null, ox = 0, oy = 0;
+    const el = $(`#stick-${side}`);
+    let id = null;
     const set = (x, y) => {
       ctx.sticks[side].x = x;
       ctx.sticks[side].y = y;
-      knob.style.transform = `translate(${x * R}px, ${-y * R}px)`;
+      el.style.setProperty('--x', x.toFixed(3));
+      el.style.setProperty('--y', (-y).toFixed(3));
     };
-    zone.addEventListener('pointerdown', (e) => {
-      if (id !== null) return;
-      id = e.pointerId;
-      try { zone.setPointerCapture(id); } catch { /* pointer already gone */ }
-      const r = zone.getBoundingClientRect();
-      ox = THREE.MathUtils.clamp(e.clientX, r.left + 62, r.right - 62);
-      oy = THREE.MathUtils.clamp(e.clientY, r.top + 62, r.bottom - 62);
-      base.style.left = `${ox - r.left}px`;
-      base.style.top = `${oy - r.top}px`;
-      base.classList.add('held');
-      set(0, 0);
-      e.preventDefault();
-    });
-    zone.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== id) return;
-      let x = (e.clientX - ox) / R, y = (e.clientY - oy) / R;
+    const move = (e) => {
+      const r = el.getBoundingClientRect();
+      const reach = r.width * 0.36; // how far the stick travels
+      let x = (e.clientX - (r.left + r.width / 2)) / reach, y = (e.clientY - (r.top + r.height / 2)) / reach;
       const l = Math.hypot(x, y);
       if (l > 1) { x /= l; y /= l; }
       set(x, -y);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (id !== null) return;
+      id = e.pointerId;
+      try { el.setPointerCapture(id); } catch { /* pointer already gone */ }
+      el.classList.add('held');
+      move(e);
+      e.preventDefault();
     });
+    el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
     const end = (e) => {
       if (e.pointerId !== id) return;
       id = null;
       set(0, 0);
-      base.classList.remove('held');
-      base.style.left = base.style.top = '';
+      el.classList.remove('held');
     };
-    zone.addEventListener('pointerup', end);
-    zone.addEventListener('pointercancel', end);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
   }
   // keyboard for testing on a PC: WASD move, Q/E turn, R/F up and down
   window.addEventListener('keydown', (e) => ctx.keys.add(e.code));
@@ -741,7 +733,15 @@ const frame = () => {
   // rotor hum while flying or riding a drone
   const humDrone = state.live && (state.scenarioKey === 'pilot' || riding()) ? state.scenario?.fpvTarget?.() : null;
   sfx.hum(humDrone ? (riding() ? 1 : 0.6) : 0, humDrone ? Math.min(1, (humDrone.throttle ?? humDrone.vel.length() / 34)) : 0);
-  city.mats.water.emissiveIntensity = (state.night ? 0.6 : 0.2) + Math.sin(t * 0.8) * 0.04;
+  // hologram animation; point sprites and fog follow the current view
+  const px = (renderer.domElement.height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * stage.scale.x;
+  city.update(t, px, scene.fog);
+  if (state.shake > 0.002) {
+    // a knock: rattle the view for a moment
+    camera.rotateZ((Math.random() - 0.5) * state.shake * 0.08);
+    camera.rotateX((Math.random() - 0.5) * state.shake * 0.05);
+    state.shake *= Math.exp(-dt * 7);
+  }
 
   renderer.render(scene, camera);
   updateLabels();
@@ -787,18 +787,19 @@ const boot = async () => {
     scenarioRoot = new THREE.Group();
     scenarioRoot.name = 'Scenarios';
     stage.add(scenarioRoot);
-    waterPolys = [...data.water, ...data.sea];
 
     resize();
     layoutBackdrop();
-    setNight(false);
+    let saved = 'holo';
+    try { saved = localStorage.getItem('bay-style') || 'holo'; } catch { /* storage unavailable */ }
+    setStyle(saved === 'day' ? 'day' : 'holo');
     applyBackground();
     buildViewpoints();
     renderer.setAnimationLoop(frame);
     loader.set('Ready', 1);
     const q = new URLSearchParams(location.search);
     setScenario(q.get('scenario'));
-    if (q.get('night')) setNight(true);
+    if (q.get('style')) setStyle(q.get('style') === 'day' ? 'day' : 'holo');
     loader.ready();
   } catch (err) {
     console.error(err);
@@ -808,7 +809,7 @@ const boot = async () => {
 
 window.addEventListener('resize', resize);
 document.querySelectorAll('#scenarios ion-button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
-$('#btn-time').addEventListener('click', () => { sfx.tap(); setNight(!state.night); });
+$('#btn-time').addEventListener('click', () => { sfx.tap(); setStyle(state.style === 'holo' ? 'day' : 'holo'); });
 $('#btn-capture').addEventListener('click', capture);
 $('#btn-start-ar').addEventListener('click', async () => {
   if (!viewpoints.length) return; // city still loading
@@ -820,11 +821,10 @@ document.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 // settings sheet
 $('#opt-sound').checked = !sfx.muted;
 $('#opt-sound').addEventListener('ionChange', (e) => sfx.setMuted(!e.detail.checked));
-$('#opt-night').addEventListener('ionChange', (e) => { if (e.detail.checked !== state.night) setNight(e.detail.checked); });
+$('#opt-night').addEventListener('ionChange', (e) => { if (e.detail.checked !== (state.style === 'holo')) setStyle(e.detail.checked ? 'holo' : 'day'); });
 $('#opt-shadows').addEventListener('ionChange', (e) => {
-  renderer.shadowMap.enabled = e.detail.checked;
-  sun.castShadow = e.detail.checked;
-  scene.traverse((o) => { if (o.material) [].concat(o.material).forEach((m) => { m.needsUpdate = true; }); });
+  state.shadows = e.detail.checked;
+  sun.castShadow = state.shadows && state.style === 'day';
 });
 $('#opt-stats').addEventListener('ionChange', (e) => { $('#stats').hidden = !e.detail.checked; });
 $('#opt-recenter').addEventListener('click', () => { recenter(); sfx.haptic(); $('#settings').dismiss(); });
@@ -839,4 +839,4 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 }
 
 // exposed for debugging from the console
-window.bay = { state, scene, camera, stage, camAR, setScenario, setNight, startAR, selectViewpoint, capture, get city() { return city; }, get landmarks() { return landmarks; } };
+window.bay = { state, scene, camera, stage, camAR, setScenario, setStyle, startAR, selectViewpoint, capture, get city() { return city; }, get landmarks() { return landmarks; } };

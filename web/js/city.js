@@ -14,23 +14,14 @@ const ringFromFlat = (flat) => {
   return pts;
 };
 
-// ---------- window textures ----------
-const makeWindowTextures = () => {
-  const size = 256;
-  const cols = 4; // windows across one texture tile (tile = 14 m wide)
-  const rows = 4; // floors per tile (tile = 14.4 m tall)
-
-  const day = document.createElement('canvas');
-  day.width = day.height = size;
-  const d = day.getContext('2d');
+// ---------- window texture (daylight style) ----------
+const makeWindowTexture = () => {
+  const size = 256, cols = 4, rows = 4; // one tile = 14 m wide, 14.4 m tall
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const d = cv.getContext('2d');
   d.fillStyle = '#ffffff';
   d.fillRect(0, 0, size, size);
-  const night = document.createElement('canvas');
-  night.width = night.height = size;
-  const n = night.getContext('2d');
-  n.fillStyle = '#000';
-  n.fillRect(0, 0, size, size);
-
   const cw = size / cols, rh = size / rows;
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -39,24 +30,13 @@ const makeWindowTextures = () => {
       d.fillRect(x, y, w, h);
       d.fillStyle = 'rgba(255,255,255,0.35)';
       d.fillRect(x, y, w * 0.35, h);
-      const lit = Math.random();
-      if (lit > 0.55) {
-        const warm = Math.random() > 0.3;
-        n.fillStyle = warm ? `hsl(${38 + Math.random() * 12}, 90%, ${55 + Math.random() * 20}%)` : `hsl(200, 70%, ${70 + Math.random() * 15}%)`;
-        n.globalAlpha = 0.55 + Math.random() * 0.45;
-        n.fillRect(x, y, w, h);
-        n.globalAlpha = 1;
-      }
     }
   }
-  const mk = (cv, srgb) => {
-    const t = new THREE.CanvasTexture(cv);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.anisotropy = 4;
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  };
-  return { day: mk(day, true), night: mk(night, true) };
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 };
 
 // ---------- building geometry ----------
@@ -81,6 +61,9 @@ const buildingGeometry = (buildings, pickColor) => {
   const nor = new Float32Array(total * 3);
   const uv = new Float32Array(total * 2);
   const col = new Float32Array(total * 3);
+  // hologram shader inputs. edge = (metres along this wall, wall length, height above its base, wall height)
+  const edge = new Float32Array(total * 4);
+  const seed = new Float32Array(total);
   const wallIndexCount = (wallVerts / 4) * 6;
   const index = new Uint32Array(wallIndexCount + roofIdx);
 
@@ -90,6 +73,7 @@ const buildingGeometry = (buildings, pickColor) => {
     const { ring } = tris[bi];
     const h = b.h, m = b.m || 0;
     pickColor(b, TMP_COLOR);
+    const sd = hash(b.p[0] * 3.7 + b.p[1] * 9.1);
     let along = 0;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], c = ring[(i + 1) % ring.length];
@@ -101,10 +85,10 @@ const buildingGeometry = (buildings, pickColor) => {
       along += len;
       const v0 = m / TILE_H, v1 = h / TILE_H;
       const quad = [
-        [a.x, m, -a.y, u0, v0],
-        [c.x, m, -c.y, u1, v0],
-        [c.x, h, -c.y, u1, v1],
-        [a.x, h, -a.y, u0, v1],
+        [a.x, m, -a.y, u0, v0, 0, 0],
+        [c.x, m, -c.y, u1, v0, len, 0],
+        [c.x, h, -c.y, u1, v1, len, h - m],
+        [a.x, h, -a.y, u0, v1, 0, h - m],
       ];
       const base = v;
       for (const q of quad) {
@@ -112,6 +96,8 @@ const buildingGeometry = (buildings, pickColor) => {
         nor.set([nx, 0, nz], v * 3);
         uv.set([q[3], q[4]], v * 2);
         col.set([TMP_COLOR.r, TMP_COLOR.g, TMP_COLOR.b], v * 3);
+        edge.set([q[5], len, q[6], h - m], v * 4);
+        seed[v] = sd;
         v++;
       }
       // seen from outside, a is bottom-left and c bottom-right: CCW = a0, c0, c1
@@ -130,6 +116,8 @@ const buildingGeometry = (buildings, pickColor) => {
       nor.set([0, 1, 0], v * 3);
       uv.set([0, 0], v * 2);
       col.set([TMP_COLOR.r, TMP_COLOR.g, TMP_COLOR.b], v * 3);
+      edge.set([0, 0, b.h, b.h], v * 4);
+      seed[v] = 0;
       v++;
     }
     for (const f of faces) {
@@ -147,6 +135,8 @@ const buildingGeometry = (buildings, pickColor) => {
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setAttribute('edge', new THREE.BufferAttribute(edge, 4));
+  g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   g.setIndex(new THREE.BufferAttribute(index.subarray(0, ii), 1));
   g.addGroup(0, wallIndexCount, 0);
   g.addGroup(wallIndexCount, ii - wallIndexCount, 1);
@@ -171,20 +161,25 @@ const flatPolys = (polys, y) => {
 };
 
 const ribbon = (roads, yBase, yBridge) => {
-  const pos = [], idx = [];
+  const pos = [], idx = [], road = []; // road = (metres along, -1/+1 across, random phase)
+  let n = 0;
   for (const r of roads) {
     const pts = ringFromFlat(r.p);
     if (pts.length < 2) continue;
     const half = r.w / 2;
     const y = r.b ? yBridge : yBase + r.w * 0.002;
     const base = pos.length / 3;
+    const phase = hash(++n * 12.9898);
+    let along = 0;
     for (let i = 0; i < pts.length; i++) {
       const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
       let dx = next.x - prev.x, dy = next.y - prev.y;
       const l = Math.hypot(dx, dy) || 1;
       dx /= l; dy /= l;
+      if (i > 0) along += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
       const nx = -dy * half, ny = dx * half;
       pos.push(pts[i].x + nx, y, -(pts[i].y + ny), pts[i].x - nx, y, -(pts[i].y - ny));
+      road.push(along, 1, phase, along, -1, phase);
       if (i > 0) {
         const a = base + (i - 1) * 2;
         idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
@@ -193,11 +188,12 @@ const ribbon = (roads, yBase, yBridge) => {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('road', new THREE.Float32BufferAttribute(road, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   // force up-facing normals regardless of winding
-  const n = g.attributes.normal;
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  const nn = g.attributes.normal;
+  for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 1, 0);
   return g;
 };
 
@@ -209,8 +205,11 @@ export class HeightField {
     this.w = Math.ceil((x1 - x0) / cell);
     this.h = Math.ceil((y1 - y0) / cell);
     this.data = new Float32Array(this.w * this.h);
+    // elevated slabs (parts with a min_height, such as the SkyPark): their underside and top
+    this.hiBottom = new Float32Array(this.w * this.h);
+    this.hiTop = new Float32Array(this.w * this.h);
   }
-  addPolygon(flat, top) {
+  addPolygon(flat, top, bottom = 0) {
     const ring = ringFromFlat(flat);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of ring) {
@@ -233,7 +232,10 @@ export class HeightField {
         const gx1 = Math.min(this.w - 1, Math.floor((xs[k + 1] - this.x0) / c));
         for (let gx = gx0; gx <= gx1; gx++) {
           const i = gy * this.w + gx;
-          if (top > this.data[i]) this.data[i] = top;
+          if (bottom > 8) {
+            if (top > this.hiTop[i]) this.hiTop[i] = top;
+            if (!this.hiBottom[i] || bottom < this.hiBottom[i]) this.hiBottom[i] = bottom;
+          } else if (top > this.data[i]) this.data[i] = top;
         }
       }
     }
@@ -250,12 +252,25 @@ export class HeightField {
       }
     }
   }
-  // world coords (x, z) -> top height in metres
-  at(x, z) {
+  index(x, z) {
     const gx = Math.floor((x - this.x0) / this.cell);
     const gy = Math.floor((-z - this.y0) / this.cell);
-    if (gx < 0 || gy < 0 || gx >= this.w || gy >= this.h) return 0;
-    return this.data[gy * this.w + gx];
+    return gx < 0 || gy < 0 || gx >= this.w || gy >= this.h ? -1 : gy * this.w + gx;
+  }
+  // world coords (x, z) -> height of the tallest thing there (what a drone must clear from above)
+  at(x, z) {
+    const i = this.index(x, z);
+    return i < 0 ? 0 : Math.max(this.data[i], this.hiTop[i]);
+  }
+  // For something at altitude y: the surface under it and the ceiling over it.
+  // Lets a pilot fly beneath an elevated slab instead of treating it as a solid block.
+  around(x, z, y, out = {}) {
+    const i = this.index(x, z);
+    out.floor = 0; out.ceiling = Infinity;
+    if (i < 0) return out;
+    const low = this.data[i], hb = this.hiBottom[i], ht = this.hiTop[i];
+    if (ht > 0 && y < (hb + ht) / 2 && hb > low + 8) { out.floor = low; out.ceiling = hb; } else out.floor = Math.max(low, ht);
+    return out;
   }
   // max height in a disc around (x, z)
   maxAround(x, z, r) {
@@ -276,6 +291,219 @@ export class HeightField {
   }
 }
 
+// ---------- hologram shaders ----------
+// One set of uniforms drives every hologram material: time, the radar pulse and distance fog.
+const HOLO = {
+  uTime: { value: 0 },
+  uCenter: { value: new THREE.Vector2() },
+  uFogColor: { value: new THREE.Color(0x060a14) },
+  uFogNear: { value: 1e6 },
+  uFogFar: { value: 1e7 },
+  uPx: { value: 300 },
+};
+
+const HOLO_COMMON = /* glsl */ `
+  uniform float uTime;
+  uniform vec2 uCenter;
+  uniform vec3 uFogColor;
+  uniform float uFogNear;
+  uniform float uFogFar;
+  varying vec3 vPos;
+  varying float vDepth;
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  // ring of light that sweeps out from the middle of the bay every few seconds
+  float pulseAt(vec2 xz) {
+    float ph = fract(length(xz - uCenter) / 2600.0 - uTime * 0.11);
+    return smoothstep(0.0, 0.012, ph) * (1.0 - smoothstep(0.012, 0.11, ph));
+  }
+  vec3 withFog(vec3 c) { return mix(c, uFogColor, smoothstep(uFogNear, uFogFar, vDepth)); }
+`;
+
+const HOLO_VERT = /* glsl */ `
+  uniform vec3 uOffset;
+  varying vec3 vPos;
+  varying float vDepth;
+  void main() {
+    vPos = position + uOffset;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    vDepth = -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+
+const holoMaterial = (fragment, extra = {}) => new THREE.ShaderMaterial({
+  uniforms: { ...HOLO, uOffset: { value: new THREE.Vector3() }, ...(extra.uniforms || {}) },
+  vertexShader: extra.vertexShader || HOLO_VERT,
+  fragmentShader: `${HOLO_COMMON}\n${fragment}`,
+  transparent: !!extra.transparent,
+  depthWrite: extra.depthWrite !== false,
+  blending: extra.blending || THREE.NormalBlending,
+  side: extra.side || THREE.FrontSide,
+  polygonOffset: !!extra.polygonOffset,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+
+// Dark glass towers: lit windows, glowing corners and rooflines, and the pulse washing over them.
+const HOLO_WALLS = {
+  vertexShader: /* glsl */ `
+    attribute vec4 edge;
+    attribute float seed;
+    varying vec4 vEdge;
+    varying float vSeed;
+    varying float vAlong;
+    varying vec3 vN;
+    varying vec3 vPos;
+    varying float vDepth;
+    void main() {
+      vEdge = edge; vSeed = seed; vAlong = uv.x * 14.0; vN = normal; vPos = position;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vDepth = -mv.z;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragment: /* glsl */ `
+    varying vec4 vEdge;
+    varying float vSeed;
+    varying float vAlong;
+    varying vec3 vN;
+    void main() {
+      float along = vEdge.x, len = vEdge.y, hgt = vEdge.z, tall = vEdge.w;
+      // how many metres one pixel covers here: keeps lines the same width at any zoom
+      float px = max(length(vec2(dFdx(along), dFdy(along))), length(vec2(dFdx(hgt), dFdy(hgt)))) + 1e-5;
+      // Lines are about two pixels wide, but never more than a slice of the wall they sit on:
+      // on a wall only a few pixels across they thin out and dim instead of flooding it.
+      float cw = min(px * 1.7, len * 0.13), rw = min(px * 2.3, tall * 0.12);
+      float corner = (1.0 - smoothstep(cw * 0.3, cw, min(along, len - along))) * min(1.0, cw / (px * 1.2));
+      float roof = (1.0 - smoothstep(rw * 0.3, rw, tall - hgt)) * min(1.0, rw / (px * 1.4));
+      float foot = (1.0 - smoothstep(px * 0.5, px * 1.5, hgt)) * min(1.0, tall / (px * 10.0));
+
+      // windows: 3.5 m bays and 3.6 m floors, wrapped around the whole perimeter
+      vec2 cell = vec2(vAlong / 3.5, hgt / 3.6);
+      vec2 id = floor(cell), f = fract(cell);
+      float lit = step(0.5, hash(id + vSeed * 91.7));
+      float pane = step(0.18, f.x) * step(f.x, 0.82) * step(0.22, f.y) * step(f.y, 0.78);
+      // smaller than a couple of pixels: fade to the average brightness so it never shimmers
+      float detail = 1.0 - smoothstep(0.55, 1.5, px);
+      float win = mix(0.11, lit * pane, detail);
+      vec3 winCol = mix(vec3(1.0, 0.70, 0.36), vec3(0.50, 0.84, 1.0), step(0.7, hash(id * 1.7 + vSeed)));
+
+      float key = 0.62 + 0.38 * dot(normalize(vN), normalize(vec3(0.55, 0.25, 0.8)));
+      float up = clamp(hgt / 230.0, 0.0, 1.0);
+      vec3 body = mix(vec3(0.014, 0.032, 0.066), vec3(0.045, 0.11, 0.19), up) * key;
+      vec3 lineCol = mix(vec3(0.10, 0.70, 1.0), vec3(0.72, 0.95, 1.0), clamp(tall / 190.0, 0.0, 1.0));
+      float p = pulseAt(vPos.xz);
+      float line = max(corner * 0.75, roof);
+      // seen from far away (a whole tower only a few pixels wide) the outlines ease off so the glass stays dark
+      float far = 1.0 - 0.5 * smoothstep(1.8, 7.0, px);
+      vec3 col = body + winCol * win * 0.85 + lineCol * (line * (0.7 + p * 1.6) * far + foot * 0.22 + p * 0.10);
+      gl_FragColor = vec4(withFog(col), 1.0);
+      #include <colorspace_fragment>
+    }`,
+};
+
+const HOLO_ROOFS = /* glsl */ `
+  void main() {
+    float p = pulseAt(vPos.xz);
+    float up = clamp(vPos.y / 230.0, 0.0, 1.0);
+    vec3 col = mix(vec3(0.020, 0.045, 0.085), vec3(0.06, 0.15, 0.24), up) + vec3(0.15, 0.6, 0.9) * p * 0.16;
+    gl_FragColor = vec4(withFog(col), 1.0);
+    #include <colorspace_fragment>
+  }`;
+
+const HOLO_GROUND = /* glsl */ `
+  void main() {
+    // 100 m survey grid, one-pixel lines at any zoom
+    vec2 q = vPos.xz / 100.0;
+    vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);
+    float grid = 1.0 - min(min(g.x, g.y), 1.0);
+    vec2 q5 = vPos.xz / 500.0;
+    vec2 g5 = abs(fract(q5 - 0.5) - 0.5) / fwidth(q5);
+    float major = 1.0 - min(min(g5.x, g5.y), 1.0);
+    float p = pulseAt(vPos.xz);
+    vec3 col = vec3(0.010, 0.020, 0.042) + vec3(0.10, 0.55, 0.85) * (grid * 0.10 + major * 0.16 + p * 0.20);
+    gl_FragColor = vec4(withFog(col), 1.0);
+    #include <colorspace_fragment>
+  }`;
+
+const HOLO_WATER = /* glsl */ `
+  void main() {
+    vec2 p = vPos.xz;
+    float swell = sin((p.x + p.y) * 0.018 + uTime * 0.45);
+    // three wave trains at different angles, so the glints drift instead of forming a grid
+    float chop = sin(p.x * 0.047 + p.y * 0.021 + uTime * 0.90) + sin(p.y * 0.055 - p.x * 0.017 - uTime * 0.70) + sin((p.x - p.y) * 0.033 + uTime * 0.55);
+    float glint = smoothstep(1.5, 2.6, chop);
+    float pl = pulseAt(p);
+    vec3 col = vec3(0.004, 0.075, 0.16) + vec3(0.0, 0.17, 0.30) * (0.5 + 0.5 * swell)
+             + vec3(0.25, 0.85, 1.0) * (glint * 0.30 + pl * 0.30);
+    gl_FragColor = vec4(withFog(col), 1.0);
+    #include <colorspace_fragment>
+  }`;
+
+const HOLO_PARKS = /* glsl */ `
+  void main() {
+    float p = pulseAt(vPos.xz);
+    float speck = step(0.86, hash(floor(vPos.xz / 14.0)));
+    vec3 col = vec3(0.006, 0.075, 0.050) + vec3(0.10, 0.9, 0.55) * (speck * 0.10 + p * 0.20);
+    gl_FragColor = vec4(withFog(col), 1.0);
+    #include <colorspace_fragment>
+  }`;
+
+// Roads as light: white headlights flow one way, red tail lights the other.
+const HOLO_ROADS = {
+  vertexShader: /* glsl */ `
+    attribute vec3 road;
+    varying vec3 vRoad;
+    varying vec3 vPos;
+    varying float vDepth;
+    void main() {
+      vRoad = road; vPos = position;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vDepth = -mv.z;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragment: /* glsl */ `
+    varying vec3 vRoad;
+    void main() {
+      float across = abs(vRoad.y);
+      float body = 1.0 - smoothstep(0.55, 1.0, across);
+      float dir = vRoad.y > 0.0 ? 1.0 : -1.0;
+      float lane = 1.0 - smoothstep(0.12, 0.42, abs(across - 0.45));
+      float ph = fract(vRoad.x / 150.0 - dir * uTime * 0.20 + vRoad.z);
+      float car = smoothstep(0.0, 0.02, ph) * (1.0 - smoothstep(0.02, 0.15, ph));
+      float ph2 = fract(vRoad.x / 95.0 - dir * uTime * 0.26 + vRoad.z * 3.7);
+      car += 0.6 * smoothstep(0.0, 0.02, ph2) * (1.0 - smoothstep(0.02, 0.10, ph2));
+      vec3 lamp = dir > 0.0 ? vec3(0.92, 0.96, 1.0) : vec3(1.0, 0.22, 0.14);
+      vec3 col = vec3(1.0, 0.52, 0.16) * 0.16 * body + lamp * car * lane * 0.85;
+      float fogK = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
+      gl_FragColor = vec4(col * fogK, 1.0);
+      #include <colorspace_fragment>
+    }`,
+};
+
+// Aircraft warning lights on the tall towers.
+const BEACONS = {
+  vertexShader: /* glsl */ `
+    attribute float seed;
+    uniform float uTime;
+    uniform float uPx;
+    varying float vOn;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float blink = sin(uTime * 2.6 + seed * 6.2832);
+      vOn = smoothstep(0.55, 0.95, blink);
+      gl_PointSize = clamp(uPx * 14.0 / -mv.z, 2.0, 16.0) * (0.55 + 0.45 * vOn);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying float vOn;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      float a = (1.0 - smoothstep(0.0, 1.0, d)) * (0.25 + 0.75 * vOn);
+      gl_FragColor = vec4(vec3(1.0, 0.16, 0.12) * a * 1.6, a);
+      #include <colorspace_fragment>
+    }`,
+};
+
 // ---------- main builder ----------
 const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
 
@@ -286,12 +514,10 @@ export const buildCity = (data) => {
   const width = bx1 - bx0, depth = by1 - by0;
   const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
 
-  const tex = makeWindowTextures();
+  // ----- daylight ("architect's model") materials
+  const tex = makeWindowTexture();
   const mats = {
-    walls: new THREE.MeshStandardMaterial({
-      vertexColors: true, map: tex.day, emissiveMap: tex.night, emissive: 0xffffff, emissiveIntensity: 0,
-      roughness: 0.82, metalness: 0.05,
-    }),
+    walls: new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 0.82, metalness: 0.05 }),
     roofs: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     ground: new THREE.MeshStandardMaterial({ color: 0xdcd5c5, roughness: 1 }),
     base: new THREE.MeshStandardMaterial({ color: 0x2a3446, roughness: 0.9 }),
@@ -302,6 +528,18 @@ export const buildCity = (data) => {
     dome: new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.6, metalness: 0.3, flatShading: true, emissive: 0xffc27a, emissiveIntensity: 0 }),
   };
 
+  // ----- hologram materials
+  HOLO.uCenter.value.set(-350, -200); // the middle of the bay
+  const holo = {
+    walls: holoMaterial(HOLO_WALLS.fragment, { vertexShader: HOLO_WALLS.vertexShader }),
+    roofs: holoMaterial(HOLO_ROOFS),
+    ground: holoMaterial(HOLO_GROUND),
+    base: new THREE.MeshBasicMaterial({ color: 0x040912 }),
+    water: holoMaterial(HOLO_WATER),
+    park: holoMaterial(HOLO_PARKS),
+    road: holoMaterial(HOLO_ROADS.fragment, { vertexShader: HOLO_ROADS.vertexShader, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true }),
+  };
+
   // Ground slab with a thin plinth so it reads as a model in AR
   const slabH = 18;
   const slab = new THREE.Mesh(new THREE.BoxGeometry(width, slabH, depth), [mats.base, mats.base, mats.ground, mats.base, mats.base, mats.base]);
@@ -309,6 +547,7 @@ export const buildCity = (data) => {
   slab.receiveShadow = true;
   slab.name = 'ground';
   group.add(slab);
+  holo.ground.uniforms.uOffset.value.copy(slab.position); // the grid is drawn in city coordinates
 
   const sea = new THREE.Mesh(flatPolys(data.sea, 0.25), mats.water);
   const water = new THREE.Mesh(flatPolys(data.water, 0.35), mats.water);
@@ -341,9 +580,9 @@ export const buildCity = (data) => {
   buildings.name = 'buildings';
   group.add(buildings);
 
-  // Height field for drone pathing
+  // Height field for drone pathing and collisions
   const field = new HeightField(data.meta.bounds, 4);
-  for (const b of data.buildings) field.addPolygon(b.p, b.h);
+  for (const b of data.buildings) field.addPolygon(b.p, b.h, b.m || 0);
 
   // Special shapes: Esplanade "durians" and the Gardens domes
   for (const b of special) {
@@ -351,25 +590,99 @@ export const buildCity = (data) => {
     group.add(mesh);
   }
 
-  const setNight = (night) => {
-    mats.walls.emissiveIntensity = night ? 0.95 : 0;
-    mats.walls.color.setScalar(night ? 0.42 : 1);
-    mats.roofs.color.setScalar(night ? 0.35 : 1);
-    mats.ground.color.set(night ? 0x3b3f4a : 0xdcd5c5);
-    mats.park.color.set(night ? 0x2f4a32 : 0x8fbf7a);
-    mats.water.color.set(night ? 0x0f2b45 : 0x3f8fc4);
-    mats.water.emissiveIntensity = night ? 0.6 : 0.2;
-    mats.road.color.set(night ? 0x8a7a5c : 0xb4ada0);
-    mats.road.emissive.set(night ? 0x3a2a10 : 0x000000);
-    mats.glass.emissiveIntensity = night ? 0.7 : 0;
-    mats.dome.emissiveIntensity = night ? 0.45 : 0;
+  // ----- hologram dressing: a map frame around the plinth and warning lights on the towers
+  const frame = new THREE.Mesh(frameGeometry(bx0, -by1, bx1, -by0), new THREE.MeshBasicMaterial({ color: 0x53d8ff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+  frame.name = 'frame';
+  group.add(frame);
+
+  const tall = data.buildings.filter((b) => b.h >= 140);
+  const bp = new Float32Array(tall.length * 3), bs = new Float32Array(tall.length);
+  tall.forEach((b, i) => {
+    let x = 0, y = 0;
+    for (let k = 0; k < b.p.length; k += 2) { x += b.p[k]; y += b.p[k + 1]; }
+    const n = b.p.length / 2;
+    bp.set([x / n, b.h + 4, -y / n], i * 3);
+    bs[i] = hash(i * 7.31);
+  });
+  const beaconGeo = new THREE.BufferGeometry();
+  beaconGeo.setAttribute('position', new THREE.BufferAttribute(bp, 3));
+  beaconGeo.setAttribute('seed', new THREE.BufferAttribute(bs, 1));
+  const beacons = new THREE.Points(beaconGeo, new THREE.ShaderMaterial({
+    uniforms: { uTime: HOLO.uTime, uPx: HOLO.uPx },
+    vertexShader: BEACONS.vertexShader,
+    fragmentShader: BEACONS.fragmentShader,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  beacons.frustumCulled = false;
+  beacons.name = 'beacons';
+  group.add(beacons);
+
+  // 'holo': glowing command-table look. 'day': the white architect's model.
+  let style = 'day';
+  const setStyle = (next) => {
+    style = next;
+    const h = style === 'holo';
+    buildings.material = h ? [holo.walls, holo.roofs] : [mats.walls, mats.roofs];
+    slab.material = h ? [holo.base, holo.base, holo.ground, holo.base, holo.base, holo.base] : [mats.base, mats.base, mats.ground, mats.base, mats.base, mats.base];
+    sea.material = water.material = h ? holo.water : mats.water;
+    parks.material = h ? holo.park : mats.park;
+    roads.material = h ? holo.road : mats.road;
+    roads.renderOrder = h ? 2 : 0;
+    frame.visible = beacons.visible = h;
+    buildings.castShadow = !h;
+    mats.glass.emissiveIntensity = h ? 0.9 : 0;
+    mats.glass.color.set(h ? 0x2a6c96 : 0xbfe6ff);
+    mats.dome.emissiveIntensity = h ? 0.55 : 0;
+    mats.dome.color.set(h ? 0x5a4a38 : 0xc9b9a3);
+  };
+
+  // per frame: animate the hologram and keep point sizes and fog in step with the view
+  const update = (t, px, fog) => {
+    HOLO.uTime.value = t;
+    HOLO.uPx.value = px;
+    if (fog) {
+      HOLO.uFogColor.value.copy(fog.color);
+      HOLO.uFogNear.value = fog.near;
+      HOLO.uFogFar.value = fog.far;
+    }
+    if (style === 'day') mats.water.emissiveIntensity = 0.2 + Math.sin(t * 0.8) * 0.04;
   };
 
   return {
-    group, field, mats, setNight,
+    group, field, mats, setStyle, update,
     layers: { roads, buildings, water, sea, parks },
     bounds: { x0: bx0, x1: bx1, z0: -by1, z1: -by0, cx, cz: -cy, width, depth },
   };
+};
+
+// Flat bars: a border around the plinth, corner brackets, a tick every 250 m and a north arrow.
+const frameGeometry = (x0, z0, x1, z1) => {
+  const pos = [], idx = [];
+  const y = 1.5;
+  const bar = (ax, az, bx, bz, w) => {
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz) || 1;
+    const nx = (-dz / l) * w * 0.5, nz = (dx / l) * w * 0.5;
+    const b = pos.length / 3;
+    pos.push(ax + nx, y, az + nz, ax - nx, y, az - nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz);
+    idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+  };
+  const o = 26; // how far outside the plinth the frame sits
+  const X0 = x0 - o, X1 = x1 + o, Z0 = z0 - o, Z1 = z1 + o;
+  bar(X0, Z0, X1, Z0, 4); bar(X1, Z0, X1, Z1, 4); bar(X1, Z1, X0, Z1, 4); bar(X0, Z1, X0, Z0, 4);
+  const c = 150, e = 46;
+  for (const [cx, cz, sx, sz] of [[X0, Z0, 1, 1], [X1, Z0, -1, 1], [X1, Z1, -1, -1], [X0, Z1, 1, -1]]) {
+    bar(cx - sx * e, cz - sz * e, cx + sx * c, cz - sz * e, 12);
+    bar(cx - sx * e, cz - sz * e, cx - sx * e, cz + sz * c, 12);
+  }
+  for (let x = Math.ceil(x0 / 250) * 250; x <= x1; x += 250) { bar(x, Z0, x, Z0 - (x % 1000 === 0 ? 46 : 24), 5); bar(x, Z1, x, Z1 + (x % 1000 === 0 ? 46 : 24), 5); }
+  for (let z = Math.ceil(z0 / 250) * 250; z <= z1; z += 250) { bar(X0, z, X0 - (z % 1000 === 0 ? 46 : 24), z, 5); bar(X1, z, X1 + (z % 1000 === 0 ? 46 : 24), z, 5); }
+  // north arrow on the north edge (north is -z)
+  const mx = (x0 + x1) / 2, nz = Z0 - 70;
+  bar(mx, nz + 50, mx, nz - 60, 8); bar(mx, nz - 60, mx - 34, nz - 10, 8); bar(mx, nz - 60, mx + 34, nz - 10, 8);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
 };
 
 const TMP_WHITE = new THREE.Color(1, 1, 1);

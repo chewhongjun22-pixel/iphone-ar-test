@@ -2,19 +2,19 @@
 //
 // ctx = {
 //   root: THREE.Group (city space, metres), field: HeightField, anchors, data, bounds,
-//   hud, toast, labels, sfx, isWater(x, z), setNight(bool),
+//   hud, toast, labels, sfx,
 //   ride(): put the viewer on this scenario's fpvTarget(), leaveRide(), fpv(): riding now?
 //   sticks: { left: {x,y}, right: {x,y} }, keys: Set of pressed key codes, viewYaw(): phone heading
 //   place(text), viewLabel(text), bigText(text, small): bits of on-screen text
+//   fovKick(deg), shake(amount): speed and impact feel; droneScale(): how large drones are drawn
 // }
 
 import * as THREE from 'three';
-import { Drone, Trail, DRONE_SPAN } from './drone.js';
+import { Drone, DRONE_SPAN } from './drone.js';
 import { toWorld } from './city.js';
 
 const fmtM = (m) => (m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`);
 const fmtT = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const pct = (v) => `${Math.round(v * 100)}%`;
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 class Scenario {
@@ -227,232 +227,55 @@ export class Delivery extends Scenario {
 }
 
 // ===================================================================
-// 3. Search & rescue in the bay
-// ===================================================================
-export class Rescue extends Scenario {
-  static title = 'Search & rescue';
-  constructor(ctx) {
-    super(ctx);
-    this.speed = 3;
-    ctx.hud.open(Rescue.title, [this.speedAction(), { label: 'New incident', onClick: () => this.reset() }]);
-    this.reset();
-  }
-  reset() {
-    for (const d of this.drones) d.dispose();
-    this.drones = [];
-    for (const id of this.labelIds) this.ctx.labels.remove(id);
-    this.labelIds = [];
-    while (this.group.children.length) {
-      const o = this.group.children.pop();
-      o.traverse?.((c) => { c.geometry?.dispose(); });
-    }
-    this.time = 0;
-    this.found = false;
-    this.phase = 'search';
-
-    // pick a casualty location on open water near the bay
-    const c = this.ctx.anchors.bay;
-    let target = null;
-    for (let i = 0; i < 400 && !target; i++) {
-      const x = c.x + rnd(-420, 420), z = c.z + rnd(-320, 320);
-      if (this.ctx.isWater(x, z) && this.ctx.isWater(x + 15, z) && this.ctx.isWater(x, z + 15)) target = new THREE.Vector3(x, 0.6, z);
-    }
-    this.target = target || c.clone().setY(0.6);
-
-    const person = new THREE.Group();
-    const buoy = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.8, 8, 16), new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0xff5a1f, emissiveIntensity: 0.3 }));
-    buoy.rotation.x = Math.PI / 2;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffd7b0 }));
-    head.position.y = 1;
-    person.add(buoy, head);
-    person.position.copy(this.target);
-    person.visible = false;
-    this.person = person;
-    this.group.add(person);
-
-    // search area and lanes
-    const area = { x0: c.x - 460, x1: c.x + 460, z0: c.z - 340, z1: c.z + 340 };
-    this.area = area;
-    const box = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(area.x1 - area.x0, 60, area.z1 - area.z0)),
-      new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.6 }),
-    );
-    box.position.set((area.x0 + area.x1) / 2, 30, (area.z0 + area.z1) / 2);
-    this.group.add(box);
-
-    this.sensor = 38;
-    const lane = this.sensor * 1.8;
-    const n = 4;
-    const stripW = (area.x1 - area.x0) / n;
-    const launch = this.ctx.anchors.barrage.clone().setY(12);
-    const colors = [0x39d0ff, 0xa3e635, 0xf472b6, 0xfacc15];
-    for (let i = 0; i < n; i++) {
-      const d = this.addDrone({ color: colors[i], name: `SAR-${i + 1}`, maxSpeed: 20, accel: 8 });
-      d.pos.copy(launch).add(new THREE.Vector3(i * 10, 0, 0));
-      const wps = [];
-      const sx0 = area.x0 + i * stripW + lane / 2, sx1 = area.x0 + (i + 1) * stripW - lane / 2;
-      let row = 0;
-      for (let z = area.z1 - lane / 2; z > area.z0; z -= lane, row++) {
-        const xs = row % 2 ? [sx1, sx0] : [sx0, sx1];
-        wps.push(new THREE.Vector3(xs[0], 45, z), new THREE.Vector3(xs[1], 45, z));
-      }
-      d.wps = wps;
-      d.wp = 0;
-      d.state = 'transit';
-      // sensor footprint cone
-      const cone = new THREE.Mesh(
-        new THREE.ConeGeometry(this.sensor, 44, 24, 1, true),
-        new THREE.MeshBasicMaterial({ color: colors[i], transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }),
-      );
-      cone.position.y = -22;
-      d.mesh.add(cone);
-      d.cone = cone;
-      // coverage trail drawn at sea level
-      d.cover = new Trail(this.group, colors[i], 400);
-    }
-    this.covered = 0;
-    this.boat = null;
-    this.ctx.toast('Mayday: swimmer reported in Marina Bay. Drones launching from the Barrage.');
-  }
-  update(dt) {
-    const T = this.target;
-    for (const d of this.drones) {
-      if (this.phase === 'search') {
-        const wp = d.wps[d.wp];
-        if (wp) {
-          d.setTarget(wp, 20);
-          if (d.arrived(5)) d.wp++;
-        } else d.setTarget(d.pos.clone().setY(60));
-        const dx = d.pos.x - T.x, dz = d.pos.z - T.z;
-        if (Math.hypot(dx, dz) < this.sensor && d.pos.y < 70 && d.wp > 0) this.onFound(d);
-      } else if (this.phase === 'assist') {
-        const k = this.drones.indexOf(d);
-        const a = this.time * 0.6 + (k / this.drones.length) * Math.PI * 2;
-        const r = d === this.finder ? 0 : 28;
-        d.setTarget(new THREE.Vector3(T.x + Math.cos(a) * r, d === this.finder ? 18 : 30, T.z + Math.sin(a) * r), 16);
-      }
-      d.update(dt, this.time);
-      d.cover.push(new THREE.Vector3(d.pos.x, 1.2, d.pos.z), dt);
-    }
-    if (this.phase === 'search') {
-      const done = this.drones.reduce((s, d) => s + d.wp / Math.max(1, d.wps.length), 0) / this.drones.length;
-      this.covered = done;
-      if (done >= 1 && !this.found) {
-        this.ctx.toast('Search pattern complete, no contact. Starting a new incident.');
-        this.reset();
-        return;
-      }
-    }
-    if (this.boat) {
-      const b = this.boat;
-      const to = new THREE.Vector3().subVectors(T, b.position).setY(0);
-      const dist = to.length();
-      if (dist > 8) {
-        b.position.addScaledVector(to.normalize(), Math.min(dist, 9 * dt));
-        b.rotation.y = Math.atan2(-to.x, -to.z);
-        this.wake.push(b.position.clone().setY(0.8), dt);
-      } else if (this.phase !== 'rescued') {
-        this.phase = 'rescued';
-        this.person.visible = false;
-        this.ctx.toast('Swimmer recovered by the rescue boat.');
-        this.ctx.hud.flash('ok');
-      }
-    }
-    if (this.person.visible) this.person.position.y = 0.6 + Math.sin(this.time * 2) * 0.25;
-    const rows = [
-      { k: 'Status', v: this.phase === 'search' ? 'Searching' : this.phase === 'assist' ? 'Casualty located' : 'Rescued', cls: this.phase === 'search' ? 'warn' : 'ok' },
-      { k: 'Area covered', v: pct(this.covered) },
-    ];
-    if (this.foundAt) rows.push({ k: 'Time to locate', v: fmtT(this.foundAt) });
-    if (this.boat && this.phase !== 'rescued') rows.push({ k: 'Boat ETA', v: `${Math.ceil(this.boat.position.distanceTo(T) / 9)} s` });
-    rows.push(...this.drones.map((d) => ({ k: d.name, v: `alt ${Math.round(d.pos.y)} m · batt ${pct(d.battery)}` })));
-    this.ctx.hud.summary(this.phase === 'search' ? `Searching ${pct(this.covered)}` : this.phase === 'assist' ? 'Swimmer found' : 'Rescued', this.phase === 'search' ? 'warn' : 'ok');
-    this.ctx.hud.rows(rows);
-  }
-  onFound(d) {
-    if (this.found) return;
-    this.found = true;
-    this.finder = d;
-    this.foundAt = this.time;
-    this.phase = 'assist';
-    this.person.visible = true;
-    this.label('casualty', 'Casualty', () => this.person.position, 'alert');
-    this.ctx.toast(`${d.name} has visual on the swimmer. Holding position, boat dispatched.`);
-    this.ctx.hud.flash('warn');
-    // beacon
-    const beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 120, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xff3b30, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending }));
-    beacon.position.copy(this.target).setY(60);
-    this.group.add(beacon);
-    // boat starts from the nearest open-water point roughly 350 m away
-    const T = this.target;
-    let start = null;
-    for (let i = 0; i < 200 && !start; i++) {
-      const a = Math.random() * Math.PI * 2, r = rnd(250, 420);
-      const p = new THREE.Vector3(T.x + Math.cos(a) * r, 0.8, T.z + Math.sin(a) * r);
-      let ok = true;
-      for (let k = 0; k <= 10 && ok; k++) {
-        const q = p.clone().lerp(T, k / 10);
-        if (!this.ctx.isWater(q.x, q.z)) ok = false;
-      }
-      if (ok) start = p;
-    }
-    start = start || T.clone().add(new THREE.Vector3(200, 0, 0));
-    const boat = new THREE.Group();
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(5, 2, 13), new THREE.MeshStandardMaterial({ color: 0xff6b00 }));
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(4, 2.4, 4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
-    cab.position.set(0, 2, 1);
-    boat.add(hull, cab);
-    boat.scale.setScalar(1.6);
-    boat.position.copy(start);
-    this.group.add(boat);
-    this.boat = boat;
-    this.wake = new Trail(this.group, 0xffffff, 120);
-    this.label('boat', 'Rescue boat', () => boat.position, '');
-  }
-}
-
-// ===================================================================
-// 4. Fly it yourself: twin sticks, a real flight model, a ring race against the clock
+// 4. Fly: a circuit race against two rivals, flown with transmitter sticks
 // ===================================================================
 const FLY = {
   accel: 26,        // m/s² of horizontal thrust at full stick
   drag: 0.42,       // linear drag (1/s)
   drag2: 0.003,     // quadratic drag (1/m): together they cap speed near 46 m/s
   brake: 2.4,       // sticks centred: the drone actively brakes, like a GPS-hold drone
-  climb: 18,        // m/s at full up
-  sink: 14,         // m/s at full down
-  vertAccel: 16,
-  yawRate: 2.4,     // rad/s at full stick
-  maxTilt: 0.6,     // rad of lean at full thrust
+  climb: 20,        // m/s at full up
+  sink: 16,         // m/s at full down
+  vertAccel: 18,
+  yawRate: 2.5,     // rad/s at full stick
+  maxTilt: 0.62,    // rad of lean at full thrust
   radius: 4,        // collision clearance
 };
 const VIEWS = ['chase', 'cockpit', 'table'];
 const VIEW_NAMES = { chase: 'Chase', cockpit: 'Cockpit', table: 'Tabletop' };
+const ORDINAL = ['1st', '2nd', '3rd'];
 
 export class Pilot extends Scenario {
   static title = 'Fly';
   constructor(ctx) {
     super(ctx);
     const A = ctx.anchors;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+    // ---- the circuit: once round the bay, finishing where it starts.
+    // `direct` legs are flown in a straight line by the rivals (no climbing over).
     const gates = [];
-    const g = (p, name, size = 28) => p && gates.push({ p: p.clone(), name, size });
-    g(A.merlion && A.merlion.clone().add(new THREE.Vector3(140, 30, 0)), 'Merlion');
-    g(A.helix && A.helix.clone().setY(34), 'Helix Bridge');
-    g(A.artScience && A.artScience.clone().setY(90), 'ArtScience');
-    g(A.flyer, 'Flyer hub', 36);
-    g(A.supertrees && A.supertrees.clone().setY(75), 'Supertrees');
-    g(A.skypark && A.skypark.clone().add(new THREE.Vector3(0, 28, 0)), 'SkyPark', 32);
-    g(A.barrage && A.barrage.clone().setY(34), 'Barrage');
+    const g = (p, name, size = 28, extra = {}) => p && gates.push({ p: p.clone(), name, size, ...extra });
+    g(V(-330, 34, -520), 'Esplanade');
+    g(A.helix ? A.helix.clone().setY(34) : V(85, 34, -406), 'Helix Bridge');
+    g(A.flyer || V(404, 90, -598), 'Flyer hub', 36);
+    g(A.supertrees ? A.supertrees.clone().setY(78) : V(497, 78, 208), 'Supertrees', 30);
+    g(V(330, 112, -10), 'Line up', 30);
+    g(V(160, 118, -10), 'Thread the towers', 15, { direct: true, axis: V(-1, 0, 0) }); // between two Marina Bay Sands towers, under the SkyPark
+    g(A.artScience ? A.artScience.clone().setY(92) : V(-29, 92, -233), 'ArtScience', 30);
+    g(V(-430, 36, -300), 'Finish', 34);
     this.gates = gates;
+    this.spawn = V(-520, 30, -330);
+
     this.gateMeshes = gates.map((gt, i) => {
       const m = new THREE.Mesh(
-        new THREE.TorusGeometry(gt.size, 1.8, 8, 40),
-        new THREE.MeshBasicMaterial({ color: 0x39d0ff, transparent: true, opacity: 0.35 }),
+        new THREE.TorusGeometry(gt.size, Math.max(1.3, gt.size * 0.06), 8, 48),
+        new THREE.MeshBasicMaterial({ color: 0x39d0ff, transparent: true, opacity: 0.4 }),
       );
       m.position.copy(gt.p);
-      const next = gates[i + 1]?.p || gt.p.clone().add(new THREE.Vector3(1, 0, 0));
-      const prev = gates[i - 1]?.p || gt.p.clone().add(new THREE.Vector3(-1, 0, 0));
-      const dir = new THREE.Vector3().subVectors(next, prev).setY(0).normalize();
+      const next = gates[i + 1]?.p || gt.p.clone().add(V(1, 0, 0));
+      const prev = gates[i - 1]?.p || this.spawn;
+      const dir = gt.axis || new THREE.Vector3().subVectors(next, prev).setY(0).normalize();
       m.lookAt(gt.p.clone().add(dir));
       this.group.add(m);
       this.label(`gate${i}`, `${i + 1}. ${gt.name}`, () => (i === this.gate && !this.finished ? m.position : null), '');
@@ -460,6 +283,8 @@ export class Pilot extends Scenario {
     });
     const fi = gates.findIndex((x) => x.name.startsWith('Flyer'));
     if (fi >= 0) this.gateMeshes[fi].rotation.set(0, ctx.data.landmarks.flyerAngle ?? 0.55, 0); // sits in the wheel plane
+    this.flyer = A.flyer || null;
+
     // light beam over the next ring so it is easy to find
     this.beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(2.5, 2.5, 500, 8, 1, true),
@@ -467,26 +292,71 @@ export class Pilot extends Scenario {
     );
     this.group.add(this.beacon);
 
+    // ---- boost orbs strung along the racing line
+    this.orbs = [];
+    const field = ctx.field;
+    let from = this.spawn;
+    for (const gt of gates) {
+      for (const t of [0.3, 0.55, 0.8]) {
+        const p = from.clone().lerp(gt.p, t);
+        if (!gt.direct) p.y = Math.max(p.y, field.maxAround(p.x, p.z, 24) + 16);
+        this.orbs.push({ p, taken: false });
+      }
+      from = gt.p;
+    }
+    this.orbMesh = new THREE.InstancedMesh(
+      new THREE.OctahedronGeometry(5.5),
+      new THREE.MeshBasicMaterial({ color: 0x7ff3ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      this.orbs.length,
+    );
+    this.orbMesh.frustumCulled = false;
+    this.group.add(this.orbMesh);
+
+    // ---- rotor wash rings on whatever is below
+    this.wash = Array.from({ length: 4 }, () => {
+      const m = new THREE.Mesh(
+        new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+      );
+      m.visible = false;
+      this.group.add(m);
+      return { m, age: 9 };
+    });
+    this.washT = 0;
+
+    // ---- you
     const d = this.addDrone({ color: 0xfacc15, name: 'YOU' });
     d.lockHeading = true;
     d.liveYaw = true;
     d.tilt = { pitch: 0, roll: 0 };
+    d.mix = { throttle: 0.15, pitch: 0, roll: 0, yaw: 0 };
     d.eyeFn = () => this.eyeOffset();
     this.drone = d;
-    this.spawn = (A.merlion || A.bay).clone().setY(26).add(new THREE.Vector3(40, 0, 0));
-    this.flyer = A.flyer || null;
+
+    // ---- two rivals on the same circuit
+    this.route = this.buildRoute();
+    this.rivals = [
+      { name: 'ACE', color: 0xff3d81, speed: 46, accel: 27, lane: -16 },
+      { name: 'BOLT', color: 0x39d0ff, speed: 38, accel: 21, lane: 16 },
+    ].map((r) => {
+      const rd = this.addDrone({ color: r.color, name: r.name, maxSpeed: r.speed, accel: r.accel });
+      return { ...r, d: rd, wp: 0, gate: 0, done: 0 };
+    });
 
     // medal times from the course length
     let len = this.spawn.distanceTo(gates[0].p);
     for (let i = 1; i < gates.length; i++) len += gates[i].p.distanceTo(gates[i - 1].p);
-    this.medals = { gold: len / 37, silver: len / 29, bronze: len / 21 };
-    this.best = Number(safeGet('bay-best-fly') || 0);
+    this.legs = gates.map((gt, i) => gt.p.distanceTo(i ? gates[i - 1].p : this.spawn));
+    this.medals = { gold: len / 36, silver: len / 29, bronze: len / 21 };
+    this.best = Number(safeGet('bay-best-circuit') || 0);
     this.view = 'chase';
     this.yaw = 0;
     this.yawV = 0;
     this.windT = Math.random() * 100;
     this.wind = new THREE.Vector3();
     this.prev = new THREE.Vector3();
+    this.env = {};
+    this.kick = 0;
     this.reset();
     ctx.hud.open(Pilot.title, [
       { label: 'Restart', onClick: () => this.reset() },
@@ -495,7 +365,7 @@ export class Pilot extends Scenario {
   }
   onStart() {
     this.applyView();
-    this.ctx.toast('Left stick: up, down and turn. Right stick: move. Fly through the rings in order.', 5200);
+    this.ctx.toast('Left stick: throttle and yaw. Right stick: pitch and roll. Beat ACE and BOLT round the bay.', 5600);
   }
   // AR was started after this scenario was chosen: take the seat now
   onLive() { this.applyView(); }
@@ -503,6 +373,30 @@ export class Pilot extends Scenario {
   pointerTargets() {
     const gt = this.gates[this.gate];
     return gt && !this.finished ? [{ pos: gt.p, color: '#facc15' }] : [];
+  }
+
+  // Waypoints for the rivals: the rings, with a hop over anything tall in between.
+  buildRoute() {
+    const f = this.ctx.field, out = [];
+    let from = this.spawn;
+    this.gates.forEach((gt, gi) => {
+      if (!gt.direct) {
+        const top = f.maxAlong(from, gt.p, 18) + 22;
+        if (top > Math.max(from.y, gt.p.y) + 6) {
+          out.push({ p: from.clone().lerp(gt.p, 0.25).setY(top), gate: -1 });
+          out.push({ p: from.clone().lerp(gt.p, 0.72).setY(top), gate: -1 });
+        }
+      }
+      out.push({ p: gt.p.clone(), gate: gi });
+      from = gt.p;
+    });
+    // direction each waypoint is approached from: rivals fly straight through it along this
+    let prev = this.spawn;
+    for (const wp of out) {
+      wp.dir = this.gates[wp.gate]?.axis?.clone() || new THREE.Vector3().subVectors(wp.p, prev).normalize();
+      prev = wp.p;
+    }
+    return out;
   }
 
   // ---- views
@@ -527,26 +421,43 @@ export class Pilot extends Scenario {
     this.drone.quiet = this.view !== 'table';
   }
 
-  // Height of whatever is under (x, z). The height map treats the Flyer as a solid
-  // 165 m cylinder so other drones route around it; the pilot may thread the wheel,
-  // so here it is only its low terminal building.
-  groundAt(x, z) {
-    if (this.flyer && Math.hypot(x - this.flyer.x, z - this.flyer.z) < 46) return 12;
-    return this.ctx.field.at(x, z);
+  // What is under and over a point. The height map treats the Flyer as a solid 165 m
+  // cylinder so other drones route around it; the pilot may thread the wheel, so here
+  // it is only the low terminal building.
+  around(x, z, y) {
+    const e = this.env;
+    if (this.flyer && Math.hypot(x - this.flyer.x, z - this.flyer.z) < 46) { e.floor = 12; e.ceiling = Infinity; return e; }
+    return this.ctx.field.around(x, z, y, e);
   }
 
   // ---- race state
   reset() {
     this.gate = 0;
     this.race = 0;
+    this.clock = 0; // keeps running after you finish, to time the rivals
     this.crashes = 0;
     this.penalty = 0;
     this.finished = false;
+    this.medal = '';
     this.boost = 0;
+    this.orbCount = 0;
     this.countdown = 3.4;
     this.drone.battery = 1;
-    this.gateMeshes.forEach((m, i) => { m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.35; });
+    this.orbs.forEach((o) => { o.taken = false; });
+    this.gateMeshes.forEach((m, i) => { m.material.color.set(i === 0 ? 0xfacc15 : 0x39d0ff); m.material.opacity = i === 0 ? 1 : 0.4; });
+    // line the three of us up on the start, facing the first ring
+    const first = this.gates[0].p;
+    const dir = new THREE.Vector3().subVectors(first, this.spawn).setY(0).normalize();
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    for (const r of this.rivals) {
+      r.d.pos.copy(this.spawn).addScaledVector(side, r.lane);
+      r.d.vel.set(0, 0, 0);
+      r.d.heading = Math.atan2(-dir.x, -dir.z);
+      r.d.trail.clear();
+      r.wp = 0; r.gate = 0; r.done = 0;
+    }
     this.respawn();
+    this.ctx.bigText('');
   }
   respawn() {
     const d = this.drone;
@@ -556,9 +467,10 @@ export class Pilot extends Scenario {
     d.trail.clear();
     this.hull = 1;
     this.yawV = 0;
-    // face the next ring
-    const next = this.gates[Math.min(this.gate, this.gates.length - 1)].p;
-    this.yaw = Math.atan2(-(next.x - at.x), -(next.z - at.z));
+    // face the next ring (or straight down the slot when that is next)
+    const nextGate = this.gates[Math.min(this.gate, this.gates.length - 1)];
+    const to = nextGate.axis || new THREE.Vector3().subVectors(nextGate.p, at);
+    this.yaw = Math.atan2(-to.x, -to.z);
     d.heading = this.yaw;
     this.prev.copy(d.pos);
   }
@@ -568,7 +480,14 @@ export class Pilot extends Scenario {
     this.race += 5;
     this.ctx.toast(`${reason} +5 s. Back at the last ring.`);
     this.ctx.hud.flash('bad');
+    this.ctx.shake(1);
     this.respawn();
+  }
+  // how far round the circuit something is: rings passed plus the fraction of the current leg
+  progress(pos, gate) {
+    if (gate >= this.gates.length) return gate;
+    const left = pos.distanceTo(this.gates[gate].p);
+    return gate + Math.max(0, 1 - left / Math.max(1, this.legs[gate]));
   }
 
   update(dt) {
@@ -579,15 +498,16 @@ export class Pilot extends Scenario {
     else if (this.rode && this.view !== 'table') { this.view = 'table'; c.viewLabel(VIEW_NAMES.table); }
     d.mesh.visible = !(riding && this.view === 'cockpit'); // don't draw our own airframe across the cockpit view
 
-    // ---- countdown
+    // ---- countdown: motors idle, then spool up on GO
     let locked = this.finished;
     if (this.countdown > 0) {
       this.countdown -= dt;
       locked = true;
       const n = Math.ceil(this.countdown - 0.4);
       c.bigText(n > 0 ? String(n) : 'GO');
-      if (this.countdown <= 0) { c.bigText(''); c.sfx?.ok(); } else if (n !== this.lastCount) { this.lastCount = n; c.sfx?.tap(); }
+      if (this.countdown <= 0) { c.bigText(''); c.sfx?.ok(); c.sfx?.haptic(2); } else if (n !== this.lastCount) { this.lastCount = n; c.sfx?.tap(); c.sfx?.haptic(); }
     }
+    const running = !locked;
 
     // ---- inputs: dead zone, then a curve so small movements are gentle
     const k = c.keys, S = c.sticks;
@@ -618,9 +538,9 @@ export class Pilot extends Scenario {
     // they are relative to you, so "up" always means "away from me".
     const fy = riding ? this.yaw : c.viewYaw();
     const fx = -Math.sin(fy), fz = -Math.cos(fy), sx = Math.cos(fy), sz = -Math.sin(fy);
-    const boost = this.boost > 0 ? 1.6 : 1;
+    const boosting = this.boost > 0;
     this.boost = Math.max(0, this.boost - dt);
-    const acc = F.accel * boost;
+    const acc = F.accel * (boosting ? 1.6 : 1);
     let ax = (fx * ry + sx * rx) * acc, az = (fz * ry + sz * rx) * acc;
     const vx = d.vel.x, vz = d.vel.z, sp = Math.hypot(vx, vz);
     if (rx === 0 && ry === 0 && !dead) {
@@ -635,10 +555,10 @@ export class Pilot extends Scenario {
     az += -vz * F.drag - vz * sp * F.drag2 + this.wind.z * 0.12;
 
     // ---- vertical: the stick commands a climb rate, the drone holds height otherwise
-    const ground = this.groundAt(d.pos.x, d.pos.z);
+    const here = this.around(d.pos.x, d.pos.z, d.pos.y);
     const wantVy = ly > 0 ? ly * F.climb : ly * F.sink;
     let ay = THREE.MathUtils.clamp((wantVy - d.vel.y) * 4, -F.vertAccel, F.vertAccel);
-    const clearance = d.pos.y - ground - F.radius;
+    const clearance = d.pos.y - here.floor - F.radius;
     if (clearance < 7 && d.vel.y < 0) ay += (1 - Math.max(0, clearance) / 7) * 7; // ground effect cushions a landing
 
     d.vel.x += ax * dt; d.vel.z += az * dt; d.vel.y += ay * dt;
@@ -647,21 +567,33 @@ export class Pilot extends Scenario {
 
     // ---- lean into the thrust, in the drone's own frame
     const nfx = -Math.sin(this.yaw), nfz = -Math.cos(this.yaw), nsx = Math.cos(this.yaw), nsz = -Math.sin(this.yaw);
-    const tp = THREE.MathUtils.clamp(((thrustX * nfx + thrustZ * nfz) / F.accel) * F.maxTilt, -0.75, 0.75);
-    const tr = THREE.MathUtils.clamp(((thrustX * nsx + thrustZ * nsz) / F.accel) * F.maxTilt, -0.75, 0.75);
+    const cmdP = (thrustX * nfx + thrustZ * nfz) / F.accel, cmdR = (thrustX * nsx + thrustZ * nsz) / F.accel;
+    const tp = THREE.MathUtils.clamp(cmdP * F.maxTilt, -0.78, 0.78);
+    const tr = THREE.MathUtils.clamp(cmdR * F.maxTilt, -0.78, 0.78);
     d.tilt.pitch += (tp - d.tilt.pitch) * Math.min(1, dt * 7);
     d.tilt.roll += (tr - d.tilt.roll) * Math.min(1, dt * 7);
     d.heading = this.yaw;
-    d.throttle = Math.min(1, 0.25 + Math.hypot(thrustX, thrustZ) / (F.accel * 1.6) + Math.max(0, ay) / 30);
+
+    // ---- what the four motors are doing, straight from the sticks, so the props answer every input
+    const m = d.mix;
+    if (this.countdown > 0) {
+      m.throttle = 0.14 + 0.22 * (1 - Math.max(0, this.countdown) / 3.4); // spooling up on the line
+      m.pitch = m.roll = m.yaw = 0;
+    } else {
+      m.throttle = THREE.MathUtils.clamp(0.5 + ay / 38 + Math.hypot(cmdP, cmdR) * 0.2 + (boosting ? 0.12 : 0), 0.1, 1.1);
+      m.pitch = THREE.MathUtils.clamp(tp - d.tilt.pitch, -1, 1) * 2.4 + cmdP * 0.35;
+      m.roll = THREE.MathUtils.clamp(tr - d.tilt.roll, -1, 1) * 2.4 + cmdR * 0.35;
+      m.yaw = lx * 1.2;
+    }
 
     // ---- collisions: bounce and take damage instead of instantly failing
-    const gNow = this.groundAt(d.pos.x, d.pos.z);
-    if (d.pos.y < gNow + F.radius) {
-      const wasAbove = this.prev.y >= gNow + F.radius - 0.5;
+    const e = this.around(d.pos.x, d.pos.z, d.pos.y);
+    if (d.pos.y < e.floor + F.radius) {
+      const wasAbove = this.prev.y >= e.floor + F.radius - 0.5;
       if (wasAbove) {
         // came down onto a roof, the ground or the water
         const impact = -d.vel.y;
-        d.pos.y = gNow + F.radius;
+        d.pos.y = e.floor + F.radius;
         d.vel.y = impact > 6 ? impact * 0.25 : 0;
         d.vel.x *= Math.max(0, 1 - dt * 3); d.vel.z *= Math.max(0, 1 - dt * 3); // skid
         if (impact > 13) this.damage((impact - 13) * 0.06, 'Hard landing');
@@ -670,9 +602,13 @@ export class Pilot extends Scenario {
         const hit = Math.hypot(d.vel.x, d.vel.z);
         d.pos.x = this.prev.x; d.pos.z = this.prev.z;
         d.vel.x *= -0.35; d.vel.z *= -0.35;
-        if (hit > 5) this.damage((hit - 5) * 0.035, 'Hit a building');
+        if (hit > 5) this.damage((hit - 5) * 0.03, 'Hit a building');
         else c.sfx?.tap();
       }
+    } else if (d.pos.y > e.ceiling - F.radius) {
+      // bumped the underside of something overhead (the SkyPark)
+      d.pos.y = e.ceiling - F.radius;
+      if (d.vel.y > 0) { if (d.vel.y > 8) this.damage((d.vel.y - 8) * 0.03, 'Hit the deck above'); d.vel.y *= -0.3; }
     }
     d.pos.y = Math.min(d.pos.y, 520);
     const b = c.bounds;
@@ -682,26 +618,50 @@ export class Pilot extends Scenario {
     d.orient(dt, this.race + this.windT);
     d.trail.push(d.pos, dt);
 
-    // ---- battery: it is the clock you fly against; every ring tops it up
-    const running = !locked && !this.finished;
+    // ---- speed feel: the view widens as you go faster, more when boosting
+    const speed = d.vel.length();
+    this.kick += ((riding ? speed / 46 * 9 + (boosting ? 9 : 0) : 0) - this.kick) * Math.min(1, dt * 4);
+    c.fovKick(this.kick);
+
+    // ---- battery: every ring and orb tops it up
     if (running) {
       this.race += dt;
-      d.battery = Math.max(0, d.battery - dt * (0.005 + 0.007 * d.throttle));
-      if (dead && d.pos.y <= gNow + F.radius + 0.2 && d.vel.length() < 2) {
+      d.battery = Math.max(0, d.battery - dt * (0.007 + 0.009 * d.throttle));
+      if (dead && d.pos.y <= e.floor + F.radius + 0.2 && speed < 2) {
         d.battery = 0.5;
         this.crash('Battery flat.');
       }
     }
 
+    // ---- orbs
+    const orbScale = Math.max(1, this.ctx.droneScale() * 0.7);
+    for (let i = 0; i < this.orbs.length; i++) {
+      const o = this.orbs[i];
+      if (!o.taken && running && d.pos.distanceToSquared(o.p) < 18 * 18) {
+        o.taken = true;
+        this.orbCount++;
+        this.boost = Math.min(3.6, this.boost + 1.3);
+        d.battery = Math.min(1, d.battery + 0.02);
+        c.sfx?.tap();
+        c.sfx?.haptic();
+      }
+      ORB_M.makeRotationY(this.windT * 1.6 + i);
+      const s = o.taken ? 0.0001 : orbScale * (1 + 0.15 * Math.sin(this.windT * 4 + i));
+      ORB_M.scale(ORB_S.set(s, s * 1.3, s));
+      ORB_M.setPosition(o.p);
+      this.orbMesh.setMatrixAt(i, ORB_M);
+    }
+    this.orbMesh.instanceMatrix.needsUpdate = true;
+
     // ---- rings
     const gt = this.gates[this.gate];
     if (gt && running && d.pos.distanceTo(gt.p) < gt.size * 0.95) {
-      const m = this.gateMeshes[this.gate];
-      m.material.color.set(0x4ade80);
-      m.material.opacity = 0.2;
+      const gm = this.gateMeshes[this.gate];
+      gm.material.color.set(0x4ade80);
+      gm.material.opacity = 0.2;
       this.gate++;
-      this.boost = 2.6; // slingshot out of every ring
-      d.battery = Math.min(1, d.battery + 0.14);
+      this.boost = Math.min(3.6, this.boost + 2.4); // slingshot out of every ring
+      d.battery = Math.min(1, d.battery + 0.09);
       this.hull = Math.min(1, this.hull + 0.15);
       c.sfx?.whoosh();
       c.sfx?.haptic();
@@ -721,49 +681,117 @@ export class Pilot extends Scenario {
       this.beacon.position.copy(next.p).y += 250 + next.size;
       this.gateMeshes[this.gate].rotation.z += dt;
     }
+
+    if (this.countdown <= 0) this.clock += dt;
+    this.updateRivals(dt, running);
+    this.updateWash(dt, d, e.floor);
     this.time = this.race;
 
     // ---- HUD
-    const kmh = Math.round(d.vel.length() * 3.6);
+    const myProgress = this.finished ? 99 : this.progress(d.pos, this.gate);
+    this.place = 1 + this.rivals.filter((r) => (r.done ? !this.finished || r.done < this.finishTime : this.progress(r.d.pos, r.gate) > myProgress && !this.finished)).length;
+    const kmh = Math.round(speed * 3.6);
     c.hud.summary(
-      this.finished ? `${this.medal || 'Done'} · ${fmtT(this.race)}` : `Ring ${this.gate + 1}/${this.gates.length} · ${fmtT(this.race)} · ${kmh} km/h`,
-      this.finished ? 'ok' : d.battery < 0.2 || this.hull < 0.35 ? 'bad' : '',
+      this.finished ? `${ORDINAL[this.place - 1]} · ${fmtT(this.race)}${this.medal ? ` · ${this.medal}` : ''}` : `${ORDINAL[this.place - 1]} · Ring ${this.gate + 1}/${this.gates.length} · ${kmh} km/h`,
+      this.finished ? 'ok' : d.battery < 0.2 || this.hull < 0.35 ? 'bad' : this.place === 1 ? 'ok' : '',
     );
     c.hud.rows([
-      { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}`, cls: this.finished ? 'ok' : '' },
-      { k: 'To ring', v: next ? fmtM(d.pos.distanceTo(next.p)) : '–' },
-      { k: 'Speed', v: `${kmh} km/h${this.boost > 0 ? ' · boost' : ''}` },
+      { k: 'Position', v: `${ORDINAL[this.place - 1]} of 3`, cls: this.place === 1 ? 'ok' : '' },
+      { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}` },
+      { k: 'Speed', v: `${kmh} km/h${boosting ? ' · boost' : ''}` },
       { k: 'Altitude', v: `${Math.round(d.pos.y)} m` },
-      { k: 'Wind', v: `${Math.round(this.wind.length() * 3.6)} km/h` },
+      { k: 'Orbs', v: `${this.orbCount} / ${this.orbs.length}` },
       { k: 'Gold / silver', v: `${fmtT(this.medals.gold)} / ${fmtT(this.medals.silver)}` },
       { k: 'Best', v: this.best ? fmtT(this.best) : '–' },
       { meter: this.hull, k: 'Airframe' },
       { meter: d.battery, k: 'Battery' },
     ]);
   }
+
+  // Rivals fly the same rings on their own. They ease off a little when far ahead and
+  // push when far behind, so the race stays close without ever being handed to you.
+  updateRivals(dt, running) {
+    const myProgress = this.finished ? this.gates.length : this.progress(this.drone.pos, this.gate);
+    for (const r of this.rivals) {
+      const rd = r.d;
+      if (!running && !this.finished) { rd.setTarget(null); rd.vel.set(0, 0, 0); rd.orient(dt, this.windT); continue; }
+      if (r.done) { rd.setTarget(rd.pos.clone().setY(60)); rd.update(dt, this.windT); continue; }
+      const wp = this.route[r.wp];
+      const gap = this.progress(rd.pos, r.gate) - myProgress;
+      rd.maxSpeed = r.speed * THREE.MathUtils.clamp(1 - gap * 0.18, 0.8, 1.12);
+      // slow right down to line up for the gap between the towers, as a careful pilot would
+      const tight = (wp.gate >= 0 && this.gates[wp.gate].direct) || this.gates[r.gate + 1]?.direct;
+      if (tight) rd.maxSpeed = Math.min(rd.maxSpeed, 28);
+      // aim through the waypoint, not at it, so they carry speed round the course
+      rd.setTarget(RV.copy(wp.p).addScaledVector(wp.dir, 55));
+      rd.update(dt, this.windT);
+      // reached once it has crossed the waypoint's plane
+      if (RV.subVectors(rd.pos, wp.p).dot(wp.dir) > -8) {
+        if (wp.gate >= 0) r.gate = wp.gate + 1;
+        r.wp++;
+        if (r.wp >= this.route.length) {
+          r.done = this.clock; // raw time: rivals collect no penalties
+          if (!this.finished) this.ctx.toast(`${r.name} has finished.`);
+        }
+      }
+    }
+  }
+
+  // Expanding rings on the surface under the drone when it is low: stronger with more throttle.
+  updateWash(dt, d, floor) {
+    const height = d.pos.y - floor;
+    this.washT -= dt * (0.6 + d.throttle * 2.2);
+    if (this.washT <= 0 && height < 45 && d.mesh.visible) {
+      this.washT = 0.5;
+      const w = this.wash.reduce((a, b) => (a.age > b.age ? a : b));
+      w.age = 0;
+      w.m.position.set(d.pos.x, floor + 0.8, d.pos.z);
+      w.power = d.throttle * (1 - height / 45);
+    }
+    for (const w of this.wash) {
+      w.age += dt;
+      const k = w.age / 1.1;
+      w.m.visible = k < 1;
+      if (k < 1) {
+        w.m.scale.setScalar(6 + k * 34);
+        w.m.material.opacity = (1 - k) * 0.55 * (w.power || 0);
+      }
+    }
+  }
+
   damage(amount, why) {
     this.hull -= amount;
     this.ctx.sfx?.bad();
     this.ctx.sfx?.haptic(2);
+    this.ctx.shake(Math.min(1, 0.35 + amount * 3));
     if (this.hull <= 0) this.crash(`${why}: airframe wrecked.`);
   }
   finish() {
     this.finished = true;
+    this.finishTime = this.race;
     const t = this.race;
-    this.medal = t <= this.medals.gold ? 'Gold' : t <= this.medals.silver ? 'Silver' : t <= this.medals.bronze ? 'Bronze' : 'Finished';
+    const place = 1 + this.rivals.filter((r) => r.done).length;
+    this.medal = t <= this.medals.gold ? 'Gold' : t <= this.medals.silver ? 'Silver' : t <= this.medals.bronze ? 'Bronze' : '';
     const newBest = !this.best || t < this.best;
-    if (newBest) { this.best = t; safeSet('bay-best-fly', String(t)); }
-    this.ctx.bigText(this.medal === 'Finished' ? fmtT(t) : this.medal, true);
-    this.ctx.toast(`${fmtT(t)}${this.penalty ? ` including ${this.penalty} s of penalties` : ''}${newBest ? '. New best!' : '.'}`, 6000, [{ text: 'Fly again', handler: () => { this.reset(); } }]);
+    if (newBest) { this.best = t; safeSet('bay-best-circuit', String(t)); }
+    this.ctx.bigText(ORDINAL[place - 1]);
+    this.ctx.toast(
+      `${place === 1 ? 'You won' : `You finished ${ORDINAL[place - 1]}`} in ${fmtT(t)}${this.medal ? `, ${this.medal.toLowerCase()} time` : ''}${this.penalty ? ` (${this.penalty} s of penalties)` : ''}${newBest ? '. New best!' : '.'}`,
+      7000, [{ text: 'Race again', handler: () => { this.reset(); } }],
+    );
     this.ctx.hud.flash('ok');
   }
   stop() {
     this.ctx.bigText('');
     this.ctx.reticle(false);
+    this.ctx.fovKick(0);
     this.ctx.leaveRide();
     super.stop();
   }
 }
+const ORB_M = new THREE.Matrix4();
+const ORB_S = new THREE.Vector3();
+const RV = new THREE.Vector3();
 
 // ===================================================================
 // 5. Rogue drone intercept over the restricted zone
@@ -956,4 +984,4 @@ export class Ambient extends Scenario {
 function safeGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function safeSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } }
 
-export const SCENARIOS = { ambient: Ambient, delivery: Delivery, rescue: Rescue, pilot: Pilot, intercept: Intercept };
+export const SCENARIOS = { ambient: Ambient, delivery: Delivery, pilot: Pilot, intercept: Intercept };

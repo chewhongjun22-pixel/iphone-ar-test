@@ -62,8 +62,8 @@
       <ion-button id="btn-capture" class="round glass" fill="clear" aria-label="Take a photo">
         <ion-icon slot="icon-only" name="camera-outline"></ion-icon>
       </ion-button>
-      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Day or night">
-        <ion-icon slot="icon-only" name="moon-outline"></ion-icon>
+      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Switch between hologram and daylight model">
+        <ion-icon slot="icon-only" name="sunny-outline"></ion-icon>
       </ion-button>
       <ion-button id="btn-settings" class="round glass" fill="clear" aria-label="Settings">
         <ion-icon slot="icon-only" name="options-outline"></ion-icon>
@@ -87,15 +87,19 @@
     </ion-card-content>
   </ion-card>
 
-  <!-- Fly: twin thumb sticks. Touch anywhere in a zone and the stick appears under your thumb. -->
+  <!-- Fly: two gimbals laid out like a real transmitter (mode 2) -->
   <div id="sticks" hidden>
-    <div class="stick-zone" id="zone-left">
-      <div class="stick"><div class="knob"></div></div>
-      <span class="stick-hint">height · turn</span>
+    <div class="gimbal" id="stick-left">
+      <div class="gimbal-well"></div>
+      <div class="gimbal-shaft"></div>
+      <div class="gimbal-knob"></div>
+      <span class="stick-hint">throttle · yaw</span>
     </div>
-    <div class="stick-zone" id="zone-right">
-      <div class="stick"><div class="knob"></div></div>
-      <span class="stick-hint">move</span>
+    <div class="gimbal" id="stick-right">
+      <div class="gimbal-well"></div>
+      <div class="gimbal-shaft"></div>
+      <div class="gimbal-knob"></div>
+      <span class="stick-hint">pitch · roll</span>
     </div>
   </div>
   <ion-button id="btn-view" class="glass" fill="clear" shape="round" size="small" hidden>
@@ -109,16 +113,13 @@
     <div id="viewpoints" class="chips" role="group" aria-label="Where to stand"></div>
     <div id="scenarios" class="scenario-row glass" role="group" aria-label="Scenario">
       <ion-button data-scenario="delivery" fill="clear">
-        <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Delivery</span></div>
-      </ion-button>
-      <ion-button data-scenario="rescue" fill="clear">
-        <div class="sc"><ion-icon name="locate-outline"></ion-icon><span>Rescue</span></div>
-      </ion-button>
-      <ion-button data-scenario="intercept" fill="clear">
-        <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
+        <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Deliver</span></div>
       </ion-button>
       <ion-button data-scenario="pilot" fill="clear">
         <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly</span></div>
+      </ion-button>
+      <ion-button data-scenario="intercept" fill="clear">
+        <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
       </ion-button>
     </div>
   </nav>
@@ -133,7 +134,7 @@
     <ion-content>
       <ion-list inset="true">
         <ion-item><ion-toggle id="opt-sound">Sound effects</ion-toggle></ion-item>
-        <ion-item><ion-toggle id="opt-night">Night</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-night" checked>Hologram look</ion-toggle></ion-item>
         <ion-item><ion-toggle id="opt-shadows" checked>Shadows</ion-toggle></ion-item>
         <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
       </ion-list>

@@ -7,10 +7,10 @@ const out = process.argv[2] || 'smoke-out';
 const queries = process.argv.slice(3).length ? process.argv.slice(3) : [''];
 mkdirSync(out, { recursive: true });
 const chrome = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const port = 9333;
+const port = 9300 + Math.floor(Math.random() * 600); // a fresh port each run: a previous Chrome may still be shutting down
 const proc = spawn(chrome, [
   '--headless=new', `--remote-debugging-port=${port}`, '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-  '--ignore-gpu-blocklist', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--window-size=430,932', '--hide-scrollbars', `--user-data-dir=${out}/profile`, 'about:blank',
+  '--ignore-gpu-blocklist', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--window-size=430,932', '--hide-scrollbars', `--user-data-dir=${out}/profile-${port}`, 'about:blank',
 ], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let targets;
@@ -32,7 +32,7 @@ ws.addEventListener('message', (ev) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable'); await send('Network.enable'); await send('Network.setCacheDisabled', { cacheDisabled: true });
-await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 932, deviceScaleFactor: 1, mobile: true });
+await send('Emulation.setDeviceMetricsOverride', { width: 430, height: 932, deviceScaleFactor: Number(process.env.DPR || 1), mobile: true });
 for (const q of queries) {
   let [query, wait = '9000', evalJs] = q.split('|');
   if (evalJs && evalJs.startsWith('@')) evalJs = (await import('node:fs')).readFileSync(evalJs.slice(1), 'utf8');
@@ -50,5 +50,8 @@ for (const q of queries) {
 }
 console.log(logs.join('\n'));
 ws.close();
-proc.kill();
+// kill the whole Chrome process tree, not just the launcher
+if (process.platform === 'win32') spawn('taskkill', ['/pid', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+else proc.kill();
+await sleep(400);
 process.exit(0);

@@ -11,16 +11,18 @@ Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a tabl
   - **Tabletop**: the city builds itself in front of you. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize. **Recenter** puts it back under the middle of the screen.
   - **Stand inside it**: Merlion Park, the SkyPark deck, the Helix Bridge, the top of the Flyer, or out on the water. The city is life-size around you and the phone is a window: turn to look, pinch to zoom, drag to turn the world without turning yourself. **Sky** swaps the camera feed for a sky.
   - **Ride a drone** puts you on one of the scenario's drones.
-- **Four scenarios** (second row of the dock). The drone is the DL-01 from the BrainHack 27 Drone Lab, baked into a few meshes so a fleet runs on a phone. A few of them patrol the landmarks when no scenario is running.
-  - **Delivery**: five drones leave a pad on the SkyPark, plan a cruise altitude that clears the buildings on their route, drop parcels on named rooftops and fly home.
-  - **Rescue**: a swimmer goes missing somewhere in the bay. Four drones launch from the Marina Barrage and fly lawnmower search lanes with sensor cones. When one finds the swimmer it hovers, the others circle, and a rescue boat comes in.
-  - **Counter-drone**: rogue drones come in from the sea toward a no-fly dome over Marina Bay Sands. Interceptors launch from the Barrage, lead their targets, net them and tow them home.
-  - **Fly**: a ring race you fly yourself with two thumb sticks (touch anywhere in the lower left or right of the screen and the stick appears under your thumb). Left stick: up, down and turn. Right stick: move.
+- **Two looks**, switched with the top-right button. **Hologram** (default) is a glowing command table: dark glass towers with lit windows and outlined edges, roads drawn as streams of headlights and tail lights, animated water, a survey grid, a radar pulse sweeping out from the bay, warning lights on the tall towers and neon landmarks. **Daylight** is the white architect's model.
+- **Three scenarios** (second row of the dock). The drone is the DL-01 from the BrainHack 27 Drone Lab, baked into a few meshes and re-liveried in carbon with a glowing accent colour per drone. Each of its four rotors spins at its own speed, mixed like a real flight controller: pitch forward and the rear pair spins up, roll and one side does, yaw and one diagonal pair does. Blades blur into a disc with a tip ring that brightens with rpm, and every drone leaves a light trail. A few drones patrol the landmarks when no scenario is running.
+  - **Deliver**: five drones leave a pad on the SkyPark, plan a cruise altitude that clears the buildings on their route, drop parcels on named rooftops and fly home.
+  - **Fly**: a race round the bay against two AI rivals, ACE and BOLT, flown with two gimbals laid out like a real transmitter (left: throttle and yaw, right: pitch and roll).
+    - The circuit: Esplanade, Helix Bridge, through the hub of the Flyer, Supertrees, then line up and thread the gap between two Marina Bay Sands towers under the SkyPark, ArtScience, and back across the bay.
+    - Boost orbs mark the racing line. Orbs and rings give a burst of speed, some battery and a repair; the view widens as you go faster.
+    - Flight model: thrust comes from leaning, drag caps speed near 165 km/h, the drone brakes itself when you let go, wind pushes it around, the ground cushions a landing, and rotor wash ripples the surface below.
+    - Hitting things bounces you off and damages the airframe. Wreck it or run the battery flat and you restart from the last ring with a 5 s penalty.
     - Three views on one button: **Chase** (behind your drone, life-size city), **Cockpit**, and **Tabletop** (fly the miniature like an RC drone; there, stick-up always means "away from me").
-    - Flight model: thrust comes from leaning, drag caps speed near 165 km/h, the drone brakes itself when you let go, wind and gusts push it around, and the ground cushions a landing.
-    - Hitting things bounces you off and damages the airframe; wreck it or run the battery flat and you restart from the last ring with a 5 s penalty. Each ring gives a speed boost, some battery and a repair.
-    - 3-2-1 start, gold / silver / bronze times, best time saved. Seven rings, including the middle of the Flyer's wheel.
-- The camera button saves or shares a photo. Settings has sound, night, shadows, frame rate and recentre.
+    - 3-2-1 start with the motors spooling up, finishing position, gold / silver / bronze times, best time saved.
+  - **Counter-drone**: rogue drones come in from the sea toward a no-fly dome over Marina Bay Sands. Interceptors launch from the Barrage, lead their targets, net them and tow them home.
+- The camera button saves or shares a photo. Settings has sound effects (off by default), the look, shadows, frame rate and recentre.
 - **UI**: [Ionic](https://ionicframework.com) web components (iOS mode), loaded from jsDelivr with no build step.
 
 ## Running it on your iPhone
@@ -68,13 +70,13 @@ node scripts/build-map.mjs        # -> web/data/marina.json
 web/
   index.html, css/app.css     UI shell built from Ionic components
   js/main.js                  renderer, camera AR, viewpoints, gestures, HUD
-  js/city.js                  buildings, water, parks, roads, height field
+  js/city.js                  buildings, water, parks, roads, hologram shaders, height field
   js/landmarks.js             hand-built landmarks
-  js/drone.js                 DL-01 baking, flight, trails
+  js/drone.js                 DL-01 baking and livery, reactive rotors, light trails
   js/sfx.js                   synthesised sounds and haptics
   vendor/dl01-model.js        DL-01 model from the BrainHack 27 Drone Lab (unmodified)
   assets/dl01.svg             DL-01 technical drawing (start screen)
-  js/scenarios.js             the four scenarios and ambient patrol
+  js/scenarios.js             the three scenarios and ambient patrol
   js/ar.js                    camera + gyro AR
   data/marina.json            baked OSM data (~300 KB)
 scripts/                      data build, icon rasteriser, smoke test
