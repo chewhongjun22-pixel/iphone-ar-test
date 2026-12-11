@@ -212,6 +212,7 @@ export class Delivery extends Scenario {
       }
     }
     const status = { loading: 'loading', outbound: 'en route', drop: 'dropping', return: 'returning' };
+    this.ctx.hud.summary(`${this.delivered} delivered`);
     this.ctx.hud.rows([
       { k: 'Delivered', v: String(this.delivered), cls: 'ok' },
       { k: 'Fleet distance', v: fmtM(this.distance) },
@@ -364,6 +365,7 @@ export class Rescue extends Scenario {
     if (this.foundAt) rows.push({ k: 'Time to locate', v: fmtT(this.foundAt) });
     if (this.boat && this.phase !== 'rescued') rows.push({ k: 'Boat ETA', v: `${Math.ceil(this.boat.position.distanceTo(T) / 9)} s` });
     rows.push(...this.drones.map((d) => ({ k: d.name, v: `alt ${Math.round(d.pos.y)} m · batt ${pct(d.battery)}` })));
+    this.ctx.hud.summary(this.phase === 'search' ? `Searching ${pct(this.covered)}` : this.phase === 'assist' ? 'Swimmer found' : 'Rescued', this.phase === 'search' ? 'warn' : 'ok');
     this.ctx.hud.rows(rows);
   }
   onFound(d) {
@@ -555,6 +557,7 @@ export class Pilot extends Scenario {
       this.gateMeshes[this.gate].rotation.z += dt;
     }
 
+    this.ctx.hud.summary(this.finished ? `Finished ${fmtT(this.time)}` : `Ring ${this.gate + 1}/${this.gates.length} · ${next ? fmtM(d.pos.distanceTo(next.p)) : ''}`, this.finished ? 'ok' : '');
     this.ctx.hud.rows([
       { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}`, cls: this.finished ? 'ok' : '' },
       { k: 'To ring', v: next ? fmtM(d.pos.distanceTo(next.p)) : '–' },
@@ -710,6 +713,7 @@ export class Intercept extends Scenario {
       d.update(dt, this.time);
     }
     const nearest = active.map((r) => Math.hypot(r.pos.x - this.zoneCenter.x, r.pos.z - this.zoneCenter.z)).sort((a, b) => a - b)[0];
+    this.ctx.hud.summary(active.length ? `${active.length} threat${active.length > 1 ? 's' : ''} · ${this.caught} caught` : `Clear · ${this.caught} caught`, active.length ? 'bad' : 'ok');
     this.ctx.hud.rows([
       { k: 'Wave', v: String(this.wave) },
       { k: 'Threats airborne', v: String(active.length), cls: active.length ? 'bad' : 'ok' },

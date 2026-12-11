@@ -92,20 +92,30 @@ ion-button.round {
 }
 
 /* ---------- HUD ---------- */
+/* Collapsed by default: one small pill with the scenario name and a single status. Tap to open the details. */
 #hud {
   position: fixed; z-index: 9; margin: 0;
-  top: calc(var(--safe-t) + 58px); left: calc(var(--safe-l) + 10px);
+  top: calc(var(--safe-t) + 56px); left: calc(var(--safe-l) + 10px);
   width: min(268px, calc(100vw - 20px));
   border-radius: 16px; box-shadow: none; color: #eef2f8;
 }
-#hud ion-card-header { padding: 12px 14px 4px; cursor: pointer; }
+#hud ion-card-header { padding: 12px 14px 6px; cursor: pointer; }
 #hud ion-card-content { padding: 0 14px 12px; font-size: 13px; }
-.hud-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-#hud-title { font-size: 15px; font-weight: 700; color: #fff; }
-#hud-clock { font-variant-numeric: tabular-nums; }
+.hud-head { display: flex; align-items: center; gap: 8px; }
+#hud-title { font-size: 15px; font-weight: 700; color: #fff; flex: 1; }
+#hud-summary { display: none; font-size: 12px; font-weight: 600; color: #dfe6f1; white-space: nowrap; }
+#hud-summary.ok { color: var(--ok); }
+#hud-summary.warn { color: var(--warn); }
+#hud-summary.bad { color: var(--bad); }
+#hud-clock { font-variant-numeric: tabular-nums; font-size: 12px; }
+#hud-chevron { font-size: 14px; color: var(--muted); transform: rotate(180deg); transition: transform 0.2s ease; }
+#hud.collapsed { width: auto; max-width: calc(100vw - 20px); border-radius: 999px; }
 #hud.collapsed ion-card-content { display: none; }
-#hud.collapsed ion-card-header { padding-bottom: 12px; }
-#hud.collapsed #hud-title::after { content: " ▸"; color: var(--muted); }
+#hud.collapsed ion-card-header { padding: 7px 12px; }
+#hud.collapsed #hud-title { font-size: 12px; flex: none; }
+#hud.collapsed #hud-summary { display: inline; }
+#hud.collapsed #hud-clock { display: none; }
+#hud.collapsed #hud-chevron { transform: none; }
 #hud-body { display: grid; gap: 3px; max-height: 26vh; overflow: auto; }
 .hud-row { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
 .hud-row .k { color: var(--muted); }

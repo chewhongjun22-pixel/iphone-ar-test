@@ -50,6 +50,8 @@ const hud = {
   el: $('#hud'),
   open(title, actions = []) {
     this.el.hidden = false;
+    this.el.classList.add('collapsed'); // start as a small pill; tap it for details
+    this.summary('');
     $('#hud-title').textContent = title;
     const box = $('#hud-actions');
     box.innerHTML = '';
@@ -64,7 +66,14 @@ const hud = {
     }
     $('#hud-body').innerHTML = '';
   },
+  // one short status shown in the pill
+  summary(text, cls = '') {
+    const el = $('#hud-summary');
+    if (el.textContent !== text) el.textContent = text;
+    if (el.className !== cls) el.className = cls;
+  },
   rows(rows) {
+    if (this.el.classList.contains('collapsed')) return; // details are hidden: skip the work
     // throttle DOM writes to ~6 per second
     const now = performance.now();
     if (now - (this.last || 0) < 160) return;
@@ -86,7 +95,7 @@ const hud = {
   },
   close() { this.el.hidden = true; },
 };
-$('#hud ion-card-header').addEventListener('click', () => $('#hud').classList.toggle('collapsed'));
+$('#hud ion-card-header').addEventListener('click', () => { sfx.tap(); hud.last = 0; $('#hud').classList.toggle('collapsed'); });
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
