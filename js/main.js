@@ -19,7 +19,7 @@ const loader = {
   },
   done() { $('#loader').classList.add('done'); },
   ready() {
-    $('#loader-status').textContent = 'Put Marina Bay on your table, or stand inside it.';
+    $('#loader-status').textContent = 'Marina Bay, floating in your room.';
     $('#loader-bar').hidden = true;
     $('#start-actions').hidden = false;
   },
@@ -123,7 +123,8 @@ const SKY_DAY = new THREE.Color(0xbcd6ea);
 const SKY_NIGHT = new THREE.Color(0x060a14);
 scene.fog = new THREE.Fog(SKY_DAY, 4000, 14000);
 
-// AR dressing: a soft glow under the tabletop model and a ring that sweeps out while it builds
+// AR dressing: the tabletop city floats in the air above a small projector. A glow marks the
+// projector, a cone of light joins it to the city, and a ring sweeps out while the city builds.
 const glowDisc = new THREE.Mesh(
   new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ map: glowTexture(), color: 0x39d0ff, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }),
@@ -132,18 +133,34 @@ const pulse = new THREE.Mesh(
   new THREE.RingGeometry(0.93, 1, 72).rotateX(-Math.PI / 2),
   new THREE.MeshBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
 );
-glowDisc.visible = pulse.visible = false;
-glowDisc.renderOrder = -1;
-scene.add(glowDisc, pulse);
+const beam = new THREE.Mesh(
+  new THREE.CylinderGeometry(1, 0.2, 1, 56, 1, true).translate(0, 0.5, 0),
+  new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uOpacity: { value: 1 }, uColor: { value: new THREE.Color(0x39d0ff) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform float uTime; uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv;
+      void main() {
+        float fall = pow(1.0 - vUv.y, 1.7); // brightest at the projector
+        float streak = 0.72 + 0.28 * sin(vUv.x * 6.2832 * 28.0);
+        float scan = 0.8 + 0.2 * sin(vUv.y * 46.0 - uTime * 4.0); // bands of light climbing the cone
+        gl_FragColor = vec4(uColor, (0.04 + 0.42 * fall) * streak * scan * uOpacity);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  }),
+);
+glowDisc.visible = pulse.visible = beam.visible = false;
+glowDisc.renderOrder = beam.renderOrder = -8; // under the see-through city, so it shows through the ground
+scene.add(glowDisc, beam, pulse);
 
 // ---------------------------------------------------------------- state
 const state = {
   live: false, // camera AR running
-  style: 'holo', // 'holo' = glowing command-table look, 'day' = white architect's model
+  style: 'day', // 'day' = natural daylight model (default), 'holo' = glowing night hologram
   scenario: null,
   scenarioKey: null,
-  // mode 'table': miniature in front of you. mode 'stand': life-size, you stand at a viewpoint.
-  ar: { mode: 'table', scale: 1, dist: 1.4, yaw: 0, spin: 0, height: -0.55, reveal: 1, viewpoint: null, sky: false, fov: 62, fovKick: 0 },
+  // mode 'table': the miniature floating in front of you. mode 'stand': life-size, seen from a drone.
+  ar: { mode: 'table', scale: 0.5, dist: 1, yaw: 0, spin: 0, height: -0.45, bob: 0, reveal: 1, viewpoint: null, sky: false, fov: 62, fovKick: 0 },
   shake: 0,
   shadows: true,
 };
@@ -251,6 +268,7 @@ const layoutBackdrop = () => {
   camera.fov = 50;
   camera.updateProjectionMatrix();
   layoutSun(1);
+  city.setSolid(true);
   droneView.scale = 3;
   droneView.kx = droneView.ky = 1;
   scene.fog.near = 4000; scene.fog.far = 14000;
@@ -282,13 +300,16 @@ const layoutAR = () => {
     camera.updateProjectionMatrix();
     scene.fog.near = A.sky ? 3000 : 1e6;
     scene.fog.far = A.sky ? 12000 : 1e7;
-    glowDisc.visible = pulse.visible = false;
+    glowDisc.visible = pulse.visible = beam.visible = false;
+    city.setSolid(true);
     droneView.scale = 1.4;
     droneView.kx = droneView.ky = 1;
     layoutSun(1);
     return;
   }
-  droneView.scale = 3.5; // on the tabletop a true-scale drone would be a speck
+  city.setSolid(false); // see-through, no plinth, edges dissolve
+  // on the tabletop a true-scale drone would be a speck; a smaller city gets relatively bigger drones
+  droneView.scale = 3.5 * THREE.MathUtils.clamp(0.75 / A.scale, 1, 1.8);
   const k = (1.1 / b.width) * A.scale;
   const e = easeOut(A.reveal);
   stage.scale.set(k, k * Math.max(e, 0.002), k); // builds up from flat
@@ -296,9 +317,10 @@ const layoutAR = () => {
   droneView.ky = k * Math.max(e, 0.002);
   const rot = A.yaw + A.spin;
   stage.rotation.set(0, rot, 0);
-  // place the model centre `dist` metres ahead along the saved heading, below the eye
-  const fwd = new THREE.Vector3(-Math.sin(A.yaw), 0, -Math.cos(A.yaw));
-  const anchor = fwd.multiplyScalar(A.dist).add(new THREE.Vector3(0, A.height, 0));
+  // the city hangs in the air `dist` metres ahead along the saved heading, bobbing a little;
+  // its projector sits a hand's width below
+  const anchor = new THREE.Vector3(-Math.sin(A.yaw) * A.dist, A.height + A.bob, -Math.cos(A.yaw) * A.dist);
+  const gap = 0.05 + 0.2 * A.scale;
   const c = new THREE.Vector3(b.cx, 0, b.cz).multiplyScalar(k).applyAxisAngle(Y_AXIS, rot);
   stage.position.copy(anchor).sub(c);
   camera.near = 0.01;
@@ -306,9 +328,13 @@ const layoutAR = () => {
   camera.fov = 62;
   camera.updateProjectionMatrix();
   scene.fog.near = 1e6; scene.fog.far = 1e7;
-  glowDisc.visible = true;
-  glowDisc.position.copy(anchor).y -= 0.008;
-  glowDisc.scale.setScalar(1.05 * A.scale);
+  glowDisc.visible = beam.visible = true;
+  glowDisc.position.set(anchor.x, A.height - gap, anchor.z);
+  glowDisc.scale.setScalar(0.42 * A.scale);
+  beam.position.copy(glowDisc.position);
+  const reach = 0.46 * Math.min(b.width, b.depth) * k;
+  beam.scale.set(reach, Math.max(0.001, anchor.y - glowDisc.position.y), reach);
+  beam.material.uniforms.uOpacity.value = e;
   pulse.visible = A.reveal < 1;
   pulse.position.copy(anchor).y += 0.002;
   pulse.scale.setScalar(Math.max(0.02, e * 0.95 * A.scale));
@@ -316,7 +342,8 @@ const layoutAR = () => {
   layoutSun(k);
 };
 
-const setStyle = (style) => {
+// save: remember the choice for next time (only when the user picked it)
+const setStyle = (style, save = false) => {
   state.style = style;
   const h = style === 'holo';
   city.setStyle(style);
@@ -328,10 +355,11 @@ const setStyle = (style) => {
   sun.castShadow = !h && state.shadows; // the hologram glows, it doesn't cast shadows
   renderer.toneMappingExposure = h ? 1.25 : 1.05;
   glowDisc.material.color.set(h ? 0x39d0ff : 0x9fdcff);
+  beam.material.uniforms.uColor.value.set(h ? 0x39d0ff : 0xbfe4ff);
   applyBackground();
-  $('#btn-time ion-icon').name = h ? 'sunny-outline' : 'sparkles-outline';
+  $('#btn-time ion-icon').name = h ? 'sunny-outline' : 'moon-outline';
   $('#opt-night').checked = h;
-  try { localStorage.setItem('bay-style', style); } catch { /* storage unavailable */ }
+  if (save) { try { localStorage.setItem('bay-look', style); } catch { /* storage unavailable */ } }
 };
 
 const applyBackground = () => {
@@ -372,7 +400,7 @@ const startAR = async () => {
       state.scenario?.onLive?.();
       // the first gyro reading lands a moment later: aim again once it has
       setTimeout(() => { if (state.live) recenter(); }, 400);
-      toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Pick a place below to stand inside the city.' : 'Motion access is off: drag to look around.', 5000);
+      toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Recenter brings the city to where you point.' : 'Motion access is off: drag to look around.', 5000);
     } else {
       applyBackground();
     }
@@ -389,14 +417,21 @@ const startAR = async () => {
   }
 };
 
-// Put the tabletop city where the phone is pointing right now. Looking down at a
-// table, that is the spot on the table under the middle of the screen (the table is
-// assumed to be about half a metre below the phone); looking level, 1.4 m ahead.
+// Float the tabletop city where the phone is pointing right now, a little over a metre
+// away. It is always looked down on by at least ~23 degrees: seen level, a flat city
+// would be edge-on.
+const HOLD = 1.1;
 const aimTable = () => {
   const A = state.ar;
   A.yaw = camAR.yaw(camera);
-  const down = camAR.pitchDown(camera);
-  A.dist = down > 0.2 ? THREE.MathUtils.clamp(Math.abs(A.height) / Math.tan(down), 0.45, 2.2) : 1.4;
+  const down = THREE.MathUtils.clamp(camAR.pitchDown(camera), 0.4, 1.2);
+  A.dist = HOLD * Math.cos(down);
+  A.height = -HOLD * Math.sin(down);
+};
+// Size the city so all of it fits across the screen.
+const fitTable = () => {
+  const halfWidth = Math.tan(THREE.MathUtils.degToRad(31)) * Math.min(camera.aspect, 1.2);
+  state.ar.scale = THREE.MathUtils.clamp((2 * HOLD * halfWidth) / 1.1, 0.35, 1);
 };
 
 const recenter = () => {
@@ -424,28 +459,15 @@ document.addEventListener('visibilitychange', () => {
 let viewpoints = [];
 const RIDE_OFFSET = new THREE.Vector3(0, 5, 0); // sit on top of the airframe
 const buildViewpoints = () => {
-  const A = landmarks.anchors;
-  const f = city.field;
-  const ground = (p, min = 0) => Math.max(f.maxAround(p.x, p.z, 6), min) + 1.7;
-  const spot = (id, name, at, lookAt, minY = 0) => {
-    if (!at || !lookAt) return;
-    const eye = at.clone();
-    eye.y = ground(at, minY);
-    const d = lookAt.clone().sub(eye);
-    viewpoints.push({ id, name, eye: () => eye, yaw: () => Math.atan2(-d.x, -d.z) });
-  };
-  viewpoints = [{ id: 'table', name: 'Tabletop' }];
-  spot('merlion', 'Merlion Park', A.merlion && A.merlion.clone().add(new THREE.Vector3(28, 0, 26)), A.mbs);
-  spot('skypark', 'SkyPark deck', A.skypark, A.raffles, A.skypark ? A.skypark.y - 2 : 0);
-  spot('helix', 'Helix Bridge', A.helix, A.bay, 7);
-  spot('flyer', 'Top of the Flyer', A.flyer && A.flyer.clone().add(new THREE.Vector3(0, 76, 0)), A.bay, A.flyer ? A.flyer.y + 76 : 0);
-  spot('water', 'On the water', new THREE.Vector3(-450, 0, -390), A.bay, 3);
-  viewpoints.push({
-    id: 'fpv', name: 'Ride a drone', fpv: true,
-    drone: () => state.scenario?.fpvTarget?.() || null,
-    eye() { const d = this.drone(); return d ? d.pos.clone().add(d.eyeFn ? d.eyeFn() : RIDE_OFFSET) : new THREE.Vector3(); },
-    yaw() { const d = this.drone(); return d ? d.heading : 0; },
-  });
+  viewpoints = [
+    { id: 'table', name: 'Tabletop' },
+    {
+      id: 'fpv', name: 'Drone FPV', fpv: true,
+      drone: () => state.scenario?.fpvTarget?.() || null,
+      eye() { const d = this.drone(); return d ? d.pos.clone().add(d.eyeFn ? d.eyeFn() : RIDE_OFFSET) : new THREE.Vector3(); },
+      yaw() { const d = this.drone(); return d ? d.heading : 0; },
+    },
+  ];
 };
 
 const renderViewpoints = () => {
@@ -472,9 +494,6 @@ const renderViewpoints = () => {
     chip(vp.name, vp.id === cur ? 'active' : '', () => { sfx.tap(); selectViewpoint(vp.id); }, vp.id === 'table' ? 'grid-outline' : vp.fpv ? 'navigate-outline' : null);
   }
   chip('Recenter', 'tool', () => { sfx.haptic(); recenter(); }, 'scan-outline');
-  if (state.ar.mode === 'stand') {
-    chip(state.ar.sky ? 'Sky on' : 'Sky off', 'tool', () => { state.ar.sky = !state.ar.sky; applyBackground(); layoutAR(); renderViewpoints(); }, 'cloud-outline');
-  }
 };
 
 const selectViewpoint = (id, first = false) => {
@@ -485,6 +504,7 @@ const selectViewpoint = (id, first = false) => {
   A.spin = 0;
   if (vp.id === 'table') {
     aimTable();
+    if (first) fitTable();
     A.mode = 'table';
     A.viewpoint = null;
     A.reveal = 0; // rebuild animation
@@ -495,7 +515,7 @@ const selectViewpoint = (id, first = false) => {
     vp.yaw0 = vp.yaw();
     A.fov = 62;
     sfx.whoosh();
-    if (!first && state.scenarioKey !== 'pilot') toast(vp.fpv ? 'Riding the drone. Look around with your phone.' : `${vp.name}, life-size. Turn around to look, pinch to zoom.`, 3200);
+    if (!first && state.scenarioKey !== 'pilot') toast('Drone FPV. Look around with your phone, pinch to zoom.', 3200);
   }
   $('#place-label').textContent = vp.name;
   document.body.classList.toggle('riding', !!vp.fpv);
@@ -551,7 +571,7 @@ const ctx = {
   get data() { return data; },
   get bounds() { return city.bounds; },
   hud, toast, labels, sfx,
-  // jump onto the scenario's current drone ("Ride a drone")
+  // jump onto the scenario's current drone ("Drone FPV")
   ride: () => { if (state.live && viewpoints.find((v) => v.fpv)?.drone()) selectViewpoint('fpv'); },
   leaveRide: () => { if (riding()) selectViewpoint('table'); },
   fpv: () => riding(),
@@ -604,7 +624,7 @@ const setScenario = (key) => {
 
 // ---------------------------------------------------------------- gestures
 // Tabletop: drag sideways spins, drag up/down pushes away or pulls closer, pinch resizes.
-// Standing: drag turns the world (so you can look around from the sofa), pinch zooms like binoculars.
+// Drone FPV: drag turns the world (so you can look around from the sofa), pinch zooms like binoculars.
 const setupARGestures = () => {
   const pts = new Map();
   let startDist = 0, startScale = 1, startFov = 62, lastX = 0, lastY = 0, moved = 0, downX = 0, downY = 0;
@@ -716,14 +736,16 @@ const frame = () => {
   if (state.live) {
     camAR.apply(camera, dt);
     const A = state.ar;
-    if (A.mode === 'table' && A.reveal < 1) {
+    if (A.mode === 'table') {
       A.reveal = Math.min(1, A.reveal + dt / 1.6);
+      A.bob = Math.sin(t * 1.15) * 0.007; // hovering, not resting on anything
+      beam.material.uniforms.uTime.value = t;
       layoutAR();
     } else if (A.mode === 'stand' && A.viewpoint?.fpv) {
       if (A.viewpoint.drone()) layoutAR();
       else selectViewpoint('table');
     }
-    glowDisc.material.opacity = 0.42 + Math.sin(t * 1.7) * 0.1;
+    glowDisc.material.opacity = 0.6 + Math.sin(t * 1.7) * 0.12;
   } else {
     orbitBackdrop(t);
   }
@@ -790,9 +812,10 @@ const boot = async () => {
 
     resize();
     layoutBackdrop();
-    let saved = 'holo';
-    try { saved = localStorage.getItem('bay-style') || 'holo'; } catch { /* storage unavailable */ }
-    setStyle(saved === 'day' ? 'day' : 'holo');
+    // daylight unless the user chose the night hologram before
+    let saved = 'day';
+    try { saved = localStorage.getItem('bay-look') || 'day'; } catch { /* storage unavailable */ }
+    setStyle(saved === 'holo' ? 'holo' : 'day');
     applyBackground();
     buildViewpoints();
     renderer.setAnimationLoop(frame);
@@ -809,7 +832,7 @@ const boot = async () => {
 
 window.addEventListener('resize', resize);
 document.querySelectorAll('#scenarios ion-button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
-$('#btn-time').addEventListener('click', () => { sfx.tap(); setStyle(state.style === 'holo' ? 'day' : 'holo'); });
+$('#btn-time').addEventListener('click', () => { sfx.tap(); setStyle(state.style === 'holo' ? 'day' : 'holo', true); });
 $('#btn-capture').addEventListener('click', capture);
 $('#btn-start-ar').addEventListener('click', async () => {
   if (!viewpoints.length) return; // city still loading
@@ -821,7 +844,7 @@ document.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 // settings sheet
 $('#opt-sound').checked = !sfx.muted;
 $('#opt-sound').addEventListener('ionChange', (e) => sfx.setMuted(!e.detail.checked));
-$('#opt-night').addEventListener('ionChange', (e) => { if (e.detail.checked !== (state.style === 'holo')) setStyle(e.detail.checked ? 'holo' : 'day'); });
+$('#opt-night').addEventListener('ionChange', (e) => { if (e.detail.checked !== (state.style === 'holo')) setStyle(e.detail.checked ? 'holo' : 'day', true); });
 $('#opt-shadows').addEventListener('ionChange', (e) => {
   state.shadows = e.detail.checked;
   sun.castShadow = state.shadows && state.style === 'day';

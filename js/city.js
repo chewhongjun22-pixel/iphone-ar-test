@@ -300,6 +300,9 @@ const HOLO = {
   uFogNear: { value: 1e6 },
   uFogFar: { value: 1e7 },
   uPx: { value: 300 },
+  uBounds: { value: new THREE.Vector4(-1, -1, 1, 1) }, // x0, z0, x1, z1 of the map
+  // 0 = floating tabletop hologram: see-through, dissolving at the edges. 1 = solid ground (life-size).
+  uSolid: { value: 1 },
 };
 
 const HOLO_COMMON = /* glsl */ `
@@ -317,6 +320,19 @@ const HOLO_COMMON = /* glsl */ `
     return smoothstep(0.0, 0.012, ph) * (1.0 - smoothstep(0.012, 0.11, ph));
   }
   vec3 withFog(vec3 c) { return mix(c, uFogColor, smoothstep(uFogNear, uFogFar, vDepth)); }
+  uniform vec4 uBounds;
+  uniform float uSolid;
+  // 1 in the middle of the map, falling to 0 at a rounded border: the floating model has no hard edge
+  float edgeFade(vec2 xz) {
+    vec2 c = (uBounds.xy + uBounds.zw) * 0.5;
+    vec2 h = (uBounds.zw - uBounds.xy) * 0.5;
+    float r = 460.0;
+    vec2 q = abs(xz - c) - h + r;
+    float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    return mix(smoothstep(0.0, 210.0, -sd), 1.0, uSolid);
+  }
+  // opacity of a surface: "a" on the floating hologram (the room shows through), solid when life-size
+  float holoAlpha(float a, vec2 xz) { return mix(clamp(a, 0.0, 1.0), 1.0, uSolid) * edgeFade(xz); }
 `;
 
 const HOLO_VERT = /* glsl */ `
@@ -335,7 +351,7 @@ const holoMaterial = (fragment, extra = {}) => new THREE.ShaderMaterial({
   uniforms: { ...HOLO, uOffset: { value: new THREE.Vector3() }, ...(extra.uniforms || {}) },
   vertexShader: extra.vertexShader || HOLO_VERT,
   fragmentShader: `${HOLO_COMMON}\n${fragment}`,
-  transparent: !!extra.transparent,
+  transparent: extra.transparent !== false,
   depthWrite: extra.depthWrite !== false,
   blending: extra.blending || THREE.NormalBlending,
   side: extra.side || THREE.FrontSide,
@@ -396,7 +412,8 @@ const HOLO_WALLS = {
       // seen from far away (a whole tower only a few pixels wide) the outlines ease off so the glass stays dark
       float far = 1.0 - 0.5 * smoothstep(1.8, 7.0, px);
       vec3 col = body + winCol * win * 0.85 + lineCol * (line * (0.7 + p * 1.6) * far + foot * 0.22 + p * 0.10);
-      gl_FragColor = vec4(withFog(col), 1.0);
+      // glass you can see the room through; lit windows and outlines stay solid
+      gl_FragColor = vec4(withFog(col), holoAlpha(0.86 + win * 0.5 + line, vPos.xz));
       #include <colorspace_fragment>
     }`,
 };
@@ -406,7 +423,7 @@ const HOLO_ROOFS = /* glsl */ `
     float p = pulseAt(vPos.xz);
     float up = clamp(vPos.y / 230.0, 0.0, 1.0);
     vec3 col = mix(vec3(0.020, 0.045, 0.085), vec3(0.06, 0.15, 0.24), up) + vec3(0.15, 0.6, 0.9) * p * 0.16;
-    gl_FragColor = vec4(withFog(col), 1.0);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.9, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -420,8 +437,11 @@ const HOLO_GROUND = /* glsl */ `
     vec2 g5 = abs(fract(q5 - 0.5) - 0.5) / fwidth(q5);
     float major = 1.0 - min(min(g5.x, g5.y), 1.0);
     float p = pulseAt(vPos.xz);
-    vec3 col = vec3(0.010, 0.020, 0.042) + vec3(0.10, 0.55, 0.85) * (grid * 0.10 + major * 0.16 + p * 0.20);
-    gl_FragColor = vec4(withFog(col), 1.0);
+    float lines = grid * 0.10 + major * 0.16 + p * 0.20;
+    // floating: a faint tint of dark glass with brighter grid lines, so the room shows through
+    float see = 1.0 - uSolid;
+    vec3 col = vec3(0.010, 0.020, 0.042) + vec3(0.10, 0.55, 0.85) * lines * (1.0 + see * 2.2);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.38 + lines * 2.4, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -435,7 +455,7 @@ const HOLO_WATER = /* glsl */ `
     float pl = pulseAt(p);
     vec3 col = vec3(0.004, 0.075, 0.16) + vec3(0.0, 0.17, 0.30) * (0.5 + 0.5 * swell)
              + vec3(0.25, 0.85, 1.0) * (glint * 0.30 + pl * 0.30);
-    gl_FragColor = vec4(withFog(col), 1.0);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.75 + glint * 0.4 + pl * 0.3, p));
     #include <colorspace_fragment>
   }`;
 
@@ -444,7 +464,7 @@ const HOLO_PARKS = /* glsl */ `
     float p = pulseAt(vPos.xz);
     float speck = step(0.86, hash(floor(vPos.xz / 14.0)));
     vec3 col = vec3(0.006, 0.075, 0.050) + vec3(0.10, 0.9, 0.55) * (speck * 0.10 + p * 0.20);
-    gl_FragColor = vec4(withFog(col), 1.0);
+    gl_FragColor = vec4(withFog(col), holoAlpha(0.68 + speck * 0.3 + p * 0.3, vPos.xz));
     #include <colorspace_fragment>
   }`;
 
@@ -475,7 +495,7 @@ const HOLO_ROADS = {
       vec3 lamp = dir > 0.0 ? vec3(0.92, 0.96, 1.0) : vec3(1.0, 0.22, 0.14);
       vec3 col = vec3(1.0, 0.52, 0.16) * 0.16 * body + lamp * car * lane * 0.85;
       float fogK = 1.0 - smoothstep(uFogNear, uFogFar, vDepth);
-      gl_FragColor = vec4(col * fogK, 1.0);
+      gl_FragColor = vec4(col * fogK * edgeFade(vPos.xz), 1.0);
       #include <colorspace_fragment>
     }`,
 };
@@ -530,13 +550,14 @@ export const buildCity = (data) => {
 
   // ----- hologram materials
   HOLO.uCenter.value.set(-350, -200); // the middle of the bay
+  HOLO.uBounds.value.set(bx0, -by1, bx1, -by0);
   const holo = {
     walls: holoMaterial(HOLO_WALLS.fragment, { vertexShader: HOLO_WALLS.vertexShader }),
     roofs: holoMaterial(HOLO_ROOFS),
-    ground: holoMaterial(HOLO_GROUND),
-    base: new THREE.MeshBasicMaterial({ color: 0x040912 }),
-    water: holoMaterial(HOLO_WATER),
-    park: holoMaterial(HOLO_PARKS),
+    ground: holoMaterial(HOLO_GROUND, { depthWrite: false }),
+    base: new THREE.MeshBasicMaterial({ visible: false }), // no plinth: the hologram has no thickness
+    water: holoMaterial(HOLO_WATER, { depthWrite: false }),
+    park: holoMaterial(HOLO_PARKS, { depthWrite: false }),
     road: holoMaterial(HOLO_ROADS.fragment, { vertexShader: HOLO_ROADS.vertexShader, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true }),
   };
 
@@ -619,6 +640,14 @@ export const buildCity = (data) => {
 
   // 'holo': glowing command-table look. 'day': the white architect's model.
   let style = 'day';
+  let solid = true;
+  // false while the city floats on the tabletop, true when it is drawn life-size around the viewer
+  const setSolid = (on) => {
+    if (on === solid) return;
+    solid = on;
+    HOLO.uSolid.value = on ? 1 : 0;
+    frame.visible = style === 'holo' && solid;
+  };
   const setStyle = (next) => {
     style = next;
     const h = style === 'holo';
@@ -628,7 +657,15 @@ export const buildCity = (data) => {
     parks.material = h ? holo.park : mats.park;
     roads.material = h ? holo.road : mats.road;
     roads.renderOrder = h ? 2 : 0;
-    frame.visible = beacons.visible = h;
+    // hologram surfaces blend with the camera behind them, so they are drawn bottom-up and before
+    // everything else that is transparent (drone glows, trails, markers)
+    slab.renderOrder = h ? -6 : 0;
+    sea.renderOrder = h ? -5 : 0;
+    water.renderOrder = h ? -4.5 : 0;
+    parks.renderOrder = h ? -4 : 0;
+    buildings.renderOrder = h ? -1 : 0;
+    beacons.visible = h;
+    frame.visible = h && solid;
     buildings.castShadow = !h;
     mats.glass.emissiveIntensity = h ? 0.9 : 0;
     mats.glass.color.set(h ? 0x2a6c96 : 0xbfe6ff);
@@ -649,7 +686,7 @@ export const buildCity = (data) => {
   };
 
   return {
-    group, field, mats, setStyle, update,
+    group, field, mats, setStyle, setSolid, update,
     layers: { roads, buildings, water, sea, parks },
     bounds: { x0: bx0, x1: bx1, z0: -by1, z1: -by0, cx, cz: -cy, width, depth },
   };
