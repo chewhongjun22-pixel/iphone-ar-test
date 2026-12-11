@@ -169,6 +169,17 @@ ion-button.round {
 }
 .label.alert { background: rgba(248, 113, 113, 0.3); border-color: rgba(248, 113, 113, 0.7); }
 
+/* ---------- "motion is off" prompt ---------- */
+#motion-fix {
+  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 142px);
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.7); color: #fff; font: 600 13px -apple-system, system-ui, sans-serif; white-space: nowrap;
+}
+#motion-fix[hidden] { display: none; }
+#motion-fix ion-icon { font-size: 16px; color: #facc15; }
+#motion-fix b { padding: 5px 11px; border-radius: 999px; background: #facc15; color: #1a1300; font-weight: 700; }
+body.pilot #motion-fix { bottom: calc(var(--safe-b) + 270px); }
+
 /* ---------- Fly: transmitter gimbals ---------- */
 #sticks {
   position: fixed; z-index: 8; left: 0; right: 0; bottom: calc(var(--safe-b) + 96px);

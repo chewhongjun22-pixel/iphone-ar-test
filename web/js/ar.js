@@ -95,20 +95,23 @@ export class CameraAR {
     this.quat.setFromAxisAngle(UP, this.yawFix).multiply(this.raw);
   }
 
+  // Ask the browser for the motion sensors. Must be called from a tap: both requests are
+  // made before the first await, while the tap still counts as a user gesture (one system
+  // prompt covers both). Returns 'granted', 'denied' (the user or the browser said no; iOS
+  // then stops asking until Safari is restarted) or 'error' (the request itself failed).
+  async requestMotion() {
+    const ask = (E) => {
+      try { return E && typeof E.requestPermission === 'function' ? E.requestPermission() : Promise.resolve('granted'); } catch (err) { return Promise.reject(err); }
+    };
+    const [orient] = await Promise.allSettled([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]);
+    this.motion = orient.status !== 'fulfilled' ? 'error' : orient.value === 'granted' ? 'granted' : 'denied';
+    return this.motion;
+  }
+
   // Must be called from a user gesture on iOS.
   async start() {
-    let gyroAllowed = true;
-    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      try {
-        gyroAllowed = (await DeviceOrientationEvent.requestPermission()) === 'granted';
-        // same system prompt covers motion; ask so the gyroscope rate is delivered too
-        if (gyroAllowed && typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-          await DeviceMotionEvent.requestPermission().catch(() => {});
-        }
-      } catch {
-        gyroAllowed = false;
-      }
-    }
+    const motion = await this.requestMotion();
+    const gyroAllowed = motion === 'granted';
     window.addEventListener('deviceorientation', this.onOrient);
     window.addEventListener('devicemotion', this.onMotion);
     window.addEventListener('orientationchange', this.onScreen);
@@ -128,7 +131,7 @@ export class CameraAR {
     await this.video.play().catch(() => {});
     this.first = true;
     this.haveLast = false;
-    return { gyroAllowed };
+    return { gyroAllowed, motion };
   }
 
   stop() {
