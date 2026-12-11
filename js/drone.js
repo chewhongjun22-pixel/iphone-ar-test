@@ -96,12 +96,40 @@ const bakeDL01 = () => {
   return baked;
 };
 
+// How big the airframe is drawn. The app raises this in tabletop AR, where the
+// whole city is about a metre wide and a 12 m drone would be a few millimetres.
+// kx / ky are the stage's current world scale: the glow and ring are sized in screen space,
+// so they have to cancel it or they shrink with the city.
+export const droneView = { scale: 1, kx: 1, ky: 1 };
+
+let ringTex = null;
+const ringTexture = () => {
+  if (ringTex) return ringTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.strokeStyle = '#fff';
+  x.lineWidth = 9;
+  // target ring with four gaps, like a tracking bracket
+  for (let i = 0; i < 4; i++) {
+    x.beginPath();
+    x.arc(64, 64, 52, i * Math.PI / 2 + 0.28, (i + 1) * Math.PI / 2 - 0.28);
+    x.stroke();
+  }
+  ringTex = new THREE.CanvasTexture(c);
+  ringTex.colorSpace = THREE.SRGBColorSpace;
+  return ringTex;
+};
+
 export const makeDroneMesh = (color = 0xff7a45) => {
   const P = bakeDL01();
   const g = new THREE.Group();
+  // the airframe sits in its own group so it can be scaled without resizing payloads or sensors
+  const frame = new THREE.Group();
+  g.add(frame);
   const body = new THREE.Mesh(P.body, P.toon);
   body.castShadow = true;
-  g.add(body, new THREE.Mesh(P.body, P.ink));
+  frame.add(body, new THREE.Mesh(P.body, P.ink));
   const rotors = [];
   P.rotorBases.forEach((base, i) => {
     const r = new THREE.Mesh(P.rotor, P.toon);
@@ -109,21 +137,27 @@ export const makeDroneMesh = (color = 0xff7a45) => {
     r.userData.dir = i === 0 || i === 3 ? 1 : -1;
     const blur = new THREE.Mesh(P.disc, P.discMat);
     blur.position.copy(base).y += DRONE_SPAN * 0.012;
-    g.add(r, blur);
+    frame.add(r, blur);
     rotors.push(r);
   });
   const ledMat = new THREE.MeshBasicMaterial({ color });
   const led = new THREE.Mesh(P.led, ledMat);
   led.position.set(0, DRONE_SPAN * 0.2, DRONE_SPAN * 0.12);
-  g.add(led);
-  // constant on-screen size so it never balloons up close or vanishes far away
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.85, sizeAttenuation: false }));
-  halo.scale.setScalar(0.035);
-  halo.position.copy(led.position);
-  g.add(halo);
-  g.userData = { rotors, ledMat, halo };
+  frame.add(led);
+  // Constant on-screen size, so a drone is easy to find however far away it is:
+  // a soft glow plus a tracking ring that also shows through buildings.
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9, sizeAttenuation: false }));
+  halo.scale.setScalar(0.06);
+  const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture(), color, transparent: true, depthWrite: false, depthTest: false, opacity: 0.95, sizeAttenuation: false }));
+  ring.scale.setScalar(0.05);
+  ring.renderOrder = 50;
+  g.add(halo, ring);
+  g.userData = { rotors, ledMat, halo, ring, frame };
   return g;
 };
+
+// Thin light beam from a drone down to the ground, so its position over the city is readable.
+const beamGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 6, 1, true).translate(0, -0.5, 0);
 
 let glowTex = null;
 export const glowTexture = () => {
@@ -204,7 +238,10 @@ export class Drone {
     this.accel = accel;
     this.target = null;
     this.arriveRadius = 3;
-    this.trail = trail ? new Trail(parent, color) : null;
+    this.trail = trail ? new Trail(parent, color, 140) : null;
+    this.beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.beam.frustumCulled = false;
+    parent.add(this.beam);
     this.battery = 1;
     this.payload = null;
     this.state = 'idle';
@@ -252,14 +289,24 @@ export class Drone {
     this.mesh.rotateZ(-Math.min(0.35, Math.max(-0.35, right * 0.012)));
     const spin = 40 + this.vel.length();
     for (const r of this.mesh.userData.rotors) r.rotation.y += spin * dt * r.userData.dir;
-    const led = this.mesh.userData.ledMat;
-    led.opacity = 1;
-    this.mesh.userData.halo.material.opacity = 0.55 + 0.35 * Math.max(0, Math.sin(t * 6 + this.pos.x));
+    const u = this.mesh.userData;
+    u.frame.scale.setScalar(droneView.scale);
+    const blink = Math.max(0, Math.sin(t * 6 + this.pos.x));
+    u.halo.material.opacity = 0.6 + 0.4 * blink;
+    u.halo.scale.set(0.055 / droneView.kx, 0.055 / droneView.ky, 1);
+    u.ring.scale.set(0.042 / droneView.kx, 0.042 / droneView.ky, 1);
+    u.ring.material.rotation = t * 0.8;
+    this.beam.visible = this.mesh.visible && this.pos.y > 3;
+    this.beam.position.copy(this.pos);
+    const w = 1.2 * droneView.scale;
+    this.beam.scale.set(w, Math.max(0.01, this.pos.y), w);
   }
   setColor(c) {
     this.color = c;
     this.mesh.userData.ledMat.color.set(c);
     this.mesh.userData.halo.material.color.set(c);
+    this.mesh.userData.ring.material.color.set(c);
+    this.beam.material.color.set(c);
     if (this.trail) this.trail.base.set(c);
   }
   dispose() {
@@ -267,5 +314,8 @@ export class Drone {
     this.trail?.dispose();
     this.mesh.userData.ledMat.dispose();
     this.mesh.userData.halo.material.dispose();
+    this.mesh.userData.ring.material.dispose();
+    this.beam.parent?.remove(this.beam);
+    this.beam.material.dispose();
   }
 }
