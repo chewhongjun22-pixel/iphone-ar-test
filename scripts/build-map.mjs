@@ -294,8 +294,25 @@ const supertreeGarden = named(/^Supertree Grove$/);
 const flyer = [...ways.values()].find((w) => w.tags?.attraction === 'big_wheel') || named(/^Singapore Flyer$/);
 const skyway = [...ways.values()].find((w) => /OCBC_Skyway/.test(w.tags?.image || ''));
 
+// OSM draws the Flyer's wheel as a row of tall slabs (building:part slices with min_height).
+// Extruded they make a solid disc, so drop them: the app builds the wheel itself, and
+// keeps the direction of the row so its wheel faces the same way.
+const flyerXY = wayCentroid(flyer);
+let flyerAngle = 0.55;
+let cityBuildings = finalBuildings;
+if (flyerXY) {
+  const near = (b) => Math.hypot(b.c[0] - flyerXY[0], b.c[1] - flyerXY[1]) < 90 && b.h > 100;
+  const slabs = finalBuildings.filter(near);
+  if (slabs.length > 4) {
+    const a = slabs.reduce((m, b) => (b.c[0] < m.c[0] ? b : m)), z = slabs.reduce((m, b) => (b.c[0] > m.c[0] ? b : m));
+    flyerAngle = Math.atan2(z.c[1] - a.c[1], z.c[0] - a.c[0]);
+    cityBuildings = finalBuildings.filter((b) => !near(b));
+  }
+}
+
 const landmarks = {
-  flyer: wayCentroid(flyer),
+  flyerAngle: Math.round(flyerAngle * 1000) / 1000,
+  flyer: flyerXY,
   supertreeGrove: supertreeGarden ? flat(simplify(openRing(wayCoords(supertreeGarden)), 2)) : null,
   skyway: skyway ? flat(wayCoords(skyway)) : null,
   helix: pathOf(/^The Helix$/),
@@ -324,7 +341,7 @@ const out = {
     bounds: [q(CLIP.x0), q(CLIP.y0), q(CLIP.x1), q(CLIP.y1)],
     generated: new Date().toISOString().slice(0, 10),
   },
-  buildings: finalBuildings.map((b) => {
+  buildings: cityBuildings.map((b) => {
     const o = { h: q(b.h), p: flat(b.r) };
     if (b.mh) o.m = q(b.mh);
     if (b.col) o.c = b.col;

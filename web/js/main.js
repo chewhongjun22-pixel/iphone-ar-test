@@ -29,8 +29,8 @@ let currentToast = null;
 const toast = async (message, duration = 2800, buttons) => {
   currentToast?.dismiss();
   const t = document.createElement('ion-toast');
-  // sit just above the dock so the HUD stays readable; before AR starts there is no dock
-  const anchored = state.live ? { position: 'bottom', positionAnchor: 'dock' } : { position: 'top' };
+  // under the top bar (or the scenario pill when one is showing), clear of the dock and thumb sticks
+  const anchored = state.live ? { position: 'top', positionAnchor: $('#hud').hidden ? 'topbar' : 'hud' } : { position: 'top' };
   Object.assign(t, { message, duration, cssClass: 'bay-toast', buttons, ...anchored });
   document.body.appendChild(t);
   t.addEventListener('didDismiss', () => t.remove());
@@ -190,8 +190,9 @@ const updatePointers = () => {
   const top = 64, bottom = h - 150, side = 22;
   const mine = riding() ? state.scenario?.fpvTarget?.() : null;
   let n = 0;
-  for (const d of drones) {
-    if (d === mine || !d.mesh.visible) continue;
+  const targets = drones.filter((d) => d !== mine && d.mesh.visible).map((d) => ({ pos: d.pos, color: `#${d.mesh.userData.ledMat.color.getHexString()}` }));
+  if (state.live) targets.push(...(state.scenario?.pointerTargets?.() || []));
+  for (const d of targets) {
     v3.copy(d.pos);
     stage.localToWorld(v3);
     v3.applyMatrix4(camera.matrixWorldInverse);
@@ -216,7 +217,7 @@ const updatePointers = () => {
     const cx = w / 2, cy = (top + bottom) / 2;
     const k = Math.min((w / 2 - side) / Math.max(1e-6, Math.abs(dx)), ((bottom - top) / 2) / Math.max(1e-6, Math.abs(dy)));
     el.style.display = '';
-    el.style.color = `#${d.mesh.userData.ledMat.color.getHexString()}`;
+    el.style.color = d.color;
     el.style.transform = `translate(${cx + dx * k}px, ${cy + dy * k}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
   }
   for (let i = n; i < pointerPool.length; i++) pointerPool[i].style.display = 'none';
@@ -279,7 +280,9 @@ const layoutAR = () => {
   if (A.mode === 'stand' && A.viewpoint) {
     // life-size: move the world so the viewpoint's eye sits at the phone
     const vp = A.viewpoint;
-    const rot = A.yaw - vp.yaw0 + A.spin;
+    // a drone you are piloting keeps its nose where the phone was aimed, so yawing it turns the world
+    const live = vp.fpv && vp.drone()?.liveYaw;
+    const rot = A.yaw - (live ? vp.yaw() : vp.yaw0) + A.spin;
     stage.scale.setScalar(1);
     stage.rotation.set(0, rot, 0);
     stage.position.copy(vp.eye()).applyAxisAngle(Y_AXIS, rot).negate();
@@ -366,11 +369,13 @@ const startAR = async () => {
     document.body.classList.add('ar-camera');
     $('#topbar').hidden = false;
     $('#dock').hidden = false;
+    $('#sticks').hidden = $('#btn-view').hidden = state.scenarioKey !== 'pilot';
     camera.position.set(0, 0, 0);
     camera.quaternion.identity();
     keepAwake();
     if (first) {
       selectViewpoint('table', true);
+      state.scenario?.onLive?.();
       // the first gyro reading lands a moment later: aim again once it has
       setTimeout(() => { if (state.live) recenter(); }, 400);
       toast(gyroAllowed ? 'Drag to spin or push away, pinch to resize. Pick a place below to stand inside the city.' : 'Motion access is off: drag to look around.', 5000);
@@ -433,7 +438,7 @@ const buildViewpoints = () => {
   viewpoints.push({
     id: 'fpv', name: 'Ride a drone', fpv: true,
     drone: () => state.scenario?.fpvTarget?.() || null,
-    eye() { const d = this.drone(); return d ? d.pos.clone().add(d.eyeOffset || RIDE_OFFSET) : new THREE.Vector3(); },
+    eye() { const d = this.drone(); return d ? d.pos.clone().add(d.eyeFn ? d.eyeFn() : RIDE_OFFSET) : new THREE.Vector3(); },
     yaw() { const d = this.drone(); return d ? d.heading : 0; },
   });
 };
@@ -483,7 +488,7 @@ const selectViewpoint = (id, first = false) => {
     vp.yaw0 = vp.yaw();
     A.fov = 62;
     sfx.whoosh();
-    if (!first) toast(vp.fpv ? 'Riding the drone. Look around with your phone.' : `${vp.name}, life-size. Turn around to look, pinch to zoom.`, 3200);
+    if (!first && state.scenarioKey !== 'pilot') toast(vp.fpv ? 'Riding the drone. Look around with your phone.' : `${vp.name}, life-size. Turn around to look, pinch to zoom.`, 3200);
   }
   $('#place-label').textContent = vp.name;
   document.body.classList.toggle('riding', !!vp.fpv);
@@ -544,13 +549,21 @@ const ctx = {
   ride: () => { if (state.live && viewpoints.find((v) => v.fpv)?.drone()) selectViewpoint('fpv'); },
   leaveRide: () => { if (riding()) selectViewpoint('table'); },
   fpv: () => riding(),
-  // where the phone points, in city space, while riding
-  lookDir: () => new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).applyAxisAngle(Y_AXIS, -stage.rotation.y),
-  thrust: () => touching,
+  // heading of the phone in city space: lets tabletop flying use "stick up = away from me"
+  viewYaw: () => camAR.yaw(camera) - stage.rotation.y,
+  sticks: { left: { x: 0, y: 0 }, right: { x: 0, y: 0 } },
+  keys: new Set(),
+  place: (text) => { $('#place-label').textContent = text; },
+  bigText: (text, small = false) => {
+    const el = $('#bigtext');
+    if (el.textContent !== text) el.textContent = text;
+    el.classList.toggle('small', small);
+  },
+  viewLabel: (text) => { $('#view-label').textContent = text; },
+  reticle: (on) => { document.body.classList.toggle('cockpit', on); },
 };
 
 const riding = () => state.live && state.ar.mode === 'stand' && !!state.ar.viewpoint?.fpv;
-let touching = false; // a finger is held on the scene
 
 const setScenario = (key) => {
   if (state.scenario) {
@@ -572,7 +585,10 @@ const setScenario = (key) => {
     if (state.ar.viewpoint?.fpv && !state.scenario.fpvTarget?.()) selectViewpoint('table');
     else renderViewpoints();
   }
-  document.body.classList.toggle('pilot', state.scenarioKey === 'pilot');
+  const flying = state.scenarioKey === 'pilot';
+  document.body.classList.toggle('pilot', flying);
+  $('#sticks').hidden = $('#btn-view').hidden = !(flying && state.live);
+  ctx.bigText('');
   state.scenario.onStart?.();
 };
 
@@ -592,7 +608,6 @@ const setupARGestures = () => {
       startFov = state.ar.fov;
     }
     lastX = e.clientX; lastY = e.clientY; moved = 0;
-    touching = true;
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!state.live || !pts.has(e.pointerId)) return;
@@ -611,7 +626,7 @@ const setupARGestures = () => {
         camAR.dragYaw += dx * 0.005;
         camAR.dragPitch = THREE.MathUtils.clamp(camAR.dragPitch + dy * 0.005, -1.4, 1.4);
       } else if (riding() && state.scenarioKey === 'pilot') {
-        // flying: a held finger is the throttle, so don't also turn the world
+        // flying from the drone: the view is locked to its nose, the left stick turns it
       } else if (A.mode === 'table') {
         A.spin += dx * 0.008;
         A.dist = THREE.MathUtils.clamp(A.dist - dy * 0.004, 0.35, 5);
@@ -625,8 +640,6 @@ const setupARGestures = () => {
   });
   const up = (e) => {
     if (!pts.delete(e.pointerId) || !state.live) return;
-    touching = pts.size > 0;
-    if (riding() && state.scenarioKey === 'pilot') return; // no double-tap recentre mid-flight
     // double tap recentres
     const now = performance.now();
     if (moved < 10) {
@@ -635,6 +648,56 @@ const setupARGestures = () => {
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
+};
+
+// ---------------------------------------------------------------- thumb sticks (Fly)
+// Floating sticks: touch anywhere in the left or right zone and the stick appears under the thumb.
+const setupSticks = () => {
+  const R = 46;
+  for (const side of ['left', 'right']) {
+    const zone = $(`#zone-${side}`);
+    const base = zone.querySelector('.stick');
+    const knob = base.querySelector('.knob');
+    let id = null, ox = 0, oy = 0;
+    const set = (x, y) => {
+      ctx.sticks[side].x = x;
+      ctx.sticks[side].y = y;
+      knob.style.transform = `translate(${x * R}px, ${-y * R}px)`;
+    };
+    zone.addEventListener('pointerdown', (e) => {
+      if (id !== null) return;
+      id = e.pointerId;
+      try { zone.setPointerCapture(id); } catch { /* pointer already gone */ }
+      const r = zone.getBoundingClientRect();
+      ox = THREE.MathUtils.clamp(e.clientX, r.left + 62, r.right - 62);
+      oy = THREE.MathUtils.clamp(e.clientY, r.top + 62, r.bottom - 62);
+      base.style.left = `${ox - r.left}px`;
+      base.style.top = `${oy - r.top}px`;
+      base.classList.add('held');
+      set(0, 0);
+      e.preventDefault();
+    });
+    zone.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      let x = (e.clientX - ox) / R, y = (e.clientY - oy) / R;
+      const l = Math.hypot(x, y);
+      if (l > 1) { x /= l; y /= l; }
+      set(x, -y);
+    });
+    const end = (e) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      set(0, 0);
+      base.classList.remove('held');
+      base.style.left = base.style.top = '';
+    };
+    zone.addEventListener('pointerup', end);
+    zone.addEventListener('pointercancel', end);
+  }
+  // keyboard for testing on a PC: WASD move, Q/E turn, R/F up and down
+  window.addEventListener('keydown', (e) => ctx.keys.add(e.code));
+  window.addEventListener('keyup', (e) => ctx.keys.delete(e.code));
+  window.addEventListener('blur', () => ctx.keys.clear());
 };
 
 // ---------------------------------------------------------------- frame loop
@@ -662,9 +725,9 @@ const frame = () => {
 
   landmarks.update(t, dt);
   if (state.scenario) state.scenario.tick(dt, t);
-  // rotor hum while riding a drone
-  const ride = state.live && state.ar.mode === 'stand' && state.ar.viewpoint?.fpv ? state.scenario?.fpvTarget?.() : null;
-  sfx.hum(ride ? 1 : 0, ride ? Math.min(1, ride.vel.length() / 34) : 0);
+  // rotor hum while flying or riding a drone
+  const humDrone = state.live && (state.scenarioKey === 'pilot' || riding()) ? state.scenario?.fpvTarget?.() : null;
+  sfx.hum(humDrone ? (riding() ? 1 : 0.6) : 0, humDrone ? Math.min(1, (humDrone.throttle ?? humDrone.vel.length() / 34)) : 0);
   city.mats.water.emissiveIntensity = (state.night ? 0.6 : 0.2) + Math.sin(t * 0.8) * 0.04;
 
   renderer.render(scene, camera);
@@ -754,6 +817,8 @@ $('#opt-stats').addEventListener('ionChange', (e) => { $('#stats').hidden = !e.d
 $('#opt-recenter').addEventListener('click', () => { recenter(); sfx.haptic(); $('#settings').dismiss(); });
 
 setupARGestures();
+setupSticks();
+$('#btn-view').addEventListener('click', () => { sfx.tap(); sfx.haptic(); state.scenario?.cycleView?.(); });
 boot();
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

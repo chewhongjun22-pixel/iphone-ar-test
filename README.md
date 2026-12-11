@@ -15,7 +15,11 @@ Singapore's Marina Bay as a 3D model you can explore on an iPhone, put on a tabl
   - **Delivery**: five drones leave a pad on the SkyPark, plan a cruise altitude that clears the buildings on their route, drop parcels on named rooftops and fly home.
   - **Rescue**: a swimmer goes missing somewhere in the bay. Four drones launch from the Marina Barrage and fly lawnmower search lanes with sensor cones. When one finds the swimmer it hovers, the others circle, and a rescue boat comes in.
   - **Counter-drone**: rogue drones come in from the sea toward a no-fly dome over Marina Bay Sands. Interceptors launch from the Barrage, lead their targets, net them and tow them home.
-  - **Fly FPV**: you are in the cockpit. The drone flies where you point the phone; hold the screen to go and let go to hover. Seven rings at the landmarks, including the middle of the Flyer's wheel, with a light beam over the next one. Hitting a building counts as a crash and your best time is saved.
+  - **Fly**: a ring race you fly yourself with two thumb sticks (touch anywhere in the lower left or right of the screen and the stick appears under your thumb). Left stick: up, down and turn. Right stick: move.
+    - Three views on one button: **Chase** (behind your drone, life-size city), **Cockpit**, and **Tabletop** (fly the miniature like an RC drone; there, stick-up always means "away from me").
+    - Flight model: thrust comes from leaning, drag caps speed near 165 km/h, the drone brakes itself when you let go, wind and gusts push it around, and the ground cushions a landing.
+    - Hitting things bounces you off and damages the airframe; wreck it or run the battery flat and you restart from the last ring with a 5 s penalty. Each ring gives a speed boost, some battery and a repair.
+    - 3-2-1 start, gold / silver / bronze times, best time saved. Seven rings, including the middle of the Flyer's wheel.
 - The camera button saves or shares a photo. Settings has sound, night, shadows, frame rate and recentre.
 - **UI**: [Ionic](https://ionicframework.com) web components (iOS mode), loaded from jsDelivr with no build step.
 
