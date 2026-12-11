@@ -22,7 +22,7 @@ Singapore's Marina Bay as a 3D hologram that floats in your room in AR on an iPh
     - Three views on one button: **Chase** (behind your drone, life-size city), **Cockpit**, and **Tabletop** (fly the miniature like an RC drone; there, stick-up always means "away from me").
     - 3-2-1 start with the motors spooling up, finishing position, gold / silver / bronze times, best time saved.
   - **Counter-drone**: rogue drones come in from the sea toward a no-fly dome over Marina Bay Sands. Interceptors launch from the Barrage, lead their targets, net them and tow them home.
-- The camera button saves or shares a photo. Settings has sound effects (off by default), the look, shadows, frame rate and recentre.
+- The camera button saves or shares a photo. Settings has sound effects (on by default on phones at a medium level, off on desktop), the look, shadows, frame rate and recentre.
 - **UI**: [Ionic](https://ionicframework.com) web components (iOS mode), loaded from jsDelivr with no build step.
 
 ## Running it on your iPhone
