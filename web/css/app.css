@@ -159,6 +159,14 @@ ion-button.round {
 }
 .label.alert { background: rgba(248, 113, 113, 0.3); border-color: rgba(248, 113, 113, 0.7); }
 
+/* edge arrows pointing at drones that are out of view */
+#pointers { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+.pointer {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform;
+  border-left: 16px solid currentColor; border-top: 9px solid transparent; border-bottom: 9px solid transparent;
+  filter: drop-shadow(0 0 5px currentColor) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.7));
+}
+
 /* cockpit crosshair while flying */
 #reticle {
   position: fixed; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px;

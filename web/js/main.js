@@ -3,7 +3,7 @@ import { buildCity } from './city.js';
 import { buildLandmarks } from './landmarks.js';
 import { CameraAR } from './ar.js';
 import { SCENARIOS } from './scenarios.js';
-import { glowTexture } from './drone.js';
+import { glowTexture, droneView } from './drone.js';
 import { sfx } from './sfx.js';
 
 const $ = (s) => document.querySelector(s);
@@ -171,6 +171,48 @@ const updateLabels = () => {
   }
 };
 
+// ---------------------------------------------------------------- off-screen drone pointers
+// Arrows on the screen edge for drones you are not looking at.
+const pointersEl = $('#pointers');
+const pointerPool = [];
+const updatePointers = () => {
+  const drones = state.live ? (state.scenario?.drones || []) : [];
+  const w = window.innerWidth, h = window.innerHeight;
+  const top = 64, bottom = h - 150, side = 22;
+  const mine = riding() ? state.scenario?.fpvTarget?.() : null;
+  let n = 0;
+  for (const d of drones) {
+    if (d === mine || !d.mesh.visible) continue;
+    v3.copy(d.pos);
+    stage.localToWorld(v3);
+    v3.applyMatrix4(camera.matrixWorldInverse);
+    // direction to the drone in the camera's own axes: right is +x, up is +y, ahead is -z
+    let dx = v3.x, dy = -v3.y;
+    const behind = v3.z > 0;
+    if (!behind) {
+      v3.applyMatrix4(camera.projectionMatrix);
+      const sx = ((v3.x + 1) / 2) * w, sy = ((1 - v3.y) / 2) * h;
+      if (sx > side && sx < w - side && sy > top && sy < bottom) continue; // already in view
+    }
+    if (Math.hypot(dx, dy) < 1e-6) dx = 1; // directly behind: turn right
+    let el = pointerPool[n];
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'pointer';
+      pointersEl.appendChild(el);
+      pointerPool.push(el);
+    }
+    n++;
+    // put the arrow on the edge of the safe area, in the direction you would turn to face the drone
+    const cx = w / 2, cy = (top + bottom) / 2;
+    const k = Math.min((w / 2 - side) / Math.max(1e-6, Math.abs(dx)), ((bottom - top) / 2) / Math.max(1e-6, Math.abs(dy)));
+    el.style.display = '';
+    el.style.color = `#${d.mesh.userData.ledMat.color.getHexString()}`;
+    el.style.transform = `translate(${cx + dx * k}px, ${cy + dy * k}px) translate(-50%, -50%) rotate(${Math.atan2(dy, dx)}rad)`;
+  }
+  for (let i = n; i < pointerPool.length; i++) pointerPool[i].style.display = 'none';
+};
+
 // ---------------------------------------------------------------- water test
 let waterPolys = [];
 const pointInFlat = (x, y, f) => {
@@ -209,6 +251,8 @@ const layoutBackdrop = () => {
   camera.fov = 50;
   camera.updateProjectionMatrix();
   layoutSun(1);
+  droneView.scale = 3;
+  droneView.kx = droneView.ky = 1;
   scene.fog.near = 4000; scene.fog.far = 14000;
 };
 const orbitBackdrop = (t) => {
@@ -237,12 +281,17 @@ const layoutAR = () => {
     scene.fog.near = A.sky ? 3000 : 1e6;
     scene.fog.far = A.sky ? 12000 : 1e7;
     glowDisc.visible = pulse.visible = false;
+    droneView.scale = 1.4;
+    droneView.kx = droneView.ky = 1;
     layoutSun(1);
     return;
   }
+  droneView.scale = 3.5; // on the tabletop a true-scale drone would be a speck
   const k = (1.1 / b.width) * A.scale;
   const e = easeOut(A.reveal);
   stage.scale.set(k, k * Math.max(e, 0.002), k); // builds up from flat
+  droneView.kx = k;
+  droneView.ky = k * Math.max(e, 0.002);
   const rot = A.yaw + A.spin;
   stage.rotation.set(0, rot, 0);
   // place the model centre `dist` metres ahead along the saved heading, below the eye
@@ -611,6 +660,7 @@ const frame = () => {
 
   renderer.render(scene, camera);
   updateLabels();
+  updatePointers();
 
   fpsAcc += dt; fpsN++;
   if (fpsAcc > 0.5) {
