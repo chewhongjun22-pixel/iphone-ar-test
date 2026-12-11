@@ -74,7 +74,7 @@
   <!-- Shown only while the phone's motion sensors are blocked -->
   <button id="motion-fix" class="glass" type="button" hidden>
     <ion-icon name="phone-portrait-outline"></ion-icon>
-    <span>Motion is off</span>
+    <span>Sensors off, tracking by camera</span>
     <b>Turn on</b>
   </button>
 
@@ -146,6 +146,11 @@
         <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
       </ion-list>
       <ion-list inset="true">
+        <ion-item>
+          <ion-icon slot="start" name="compass-outline"></ion-icon>
+          <ion-label>Tracking</ion-label>
+          <ion-note slot="end" id="motion-status">Not started</ion-note>
+        </ion-item>
         <ion-item button id="opt-recenter" detail="false">
           <ion-icon slot="start" name="scan-outline"></ion-icon>
           <ion-label>Recenter the city in front of me</ion-label>
