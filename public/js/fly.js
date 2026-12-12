@@ -33,11 +33,14 @@ const storage={
 const roomCode=s=>s.toUpperCase().replace(/[^A-Z0-9_-]/g,'').slice(0,12);
 const query=new URLSearchParams(location.search);
 const call=byId('callsign'), room=byId('room');
-call.value=storage.read('pilot')||'Pilot '+(100+Math.floor(Math.random()*900));
-room.value=roomCode(query.get('room')||storage.read('room')||'BAY27')||'BAY27';
-const updateRoom=()=>{room.value=roomCode(room.value);byId('command').href='/?room='+(room.value||'BAY27')};
-room.oninput=updateRoom;
-updateRoom();
+// The public, solo hangar has no room or operator controls.
+if(room){
+  call.value=storage.read('pilot')||'Pilot '+(100+Math.floor(Math.random()*900));
+  room.value=roomCode(query.get('room')||storage.read('room')||'BAY27')||'BAY27';
+  const updateRoom=()=>{room.value=roomCode(room.value);byId('command').href='/?room='+(room.value||'BAY27')};
+  room.oninput=updateRoom;
+  updateRoom();
+}
 const choices=[...document.querySelectorAll('[data-mission]')];
 let selected='explore';
 function choose(id) {
@@ -45,8 +48,10 @@ function choose(id) {
   selected=button.dataset.mission;
   for(const b of choices) b.setAttribute('aria-pressed',String(b===button));
   put('missionHint',button.querySelector('small').textContent);
-  room.disabled=selected==='sprint';
-  byId('flightForm').classList.toggle('solo',room.disabled);
+  if(room){
+    room.disabled=selected==='sprint';
+    byId('flightForm').classList.toggle('solo',room.disabled);
+  }
 }
 for(const b of choices) b.onclick=()=>choose(b.dataset.mission);
 choose(query.get('mission'));
@@ -87,17 +92,22 @@ const lens=new TableLens(byId('lens'),()=>{
 });
 function setStartView(on){
   startOnTable=on;
+  if(!byId('startTable'))return;
   byId('startTable').setAttribute('aria-pressed',String(on));
   byId('startChase').setAttribute('aria-pressed',String(!on));
   byId('tableNote').hidden=!on||!!globalThis.DeskPort;
 }
-byId('startTable').onclick=()=>setStartView(true);
-byId('startChase').onclick=()=>setStartView(false);
+if(byId('startTable')){
+  byId('startTable').onclick=()=>setStartView(true);
+  byId('startChase').onclick=()=>setStartView(false);
+}
 setStartView(query.get('view')==='table');
 byId('cameraToggle').hidden=!!globalThis.DeskPort;
 function cameraStatus(){
   byId('cameraToggle').setAttribute('aria-pressed',String(lens.active));
-  byId('cameraToggle').querySelector('span').textContent=requesting?'Cancel':lens.active?'Stop camera':'Use camera';
+  const label=requesting?'Cancel':lens.active?'Stop camera':'Use camera';
+  byId('cameraToggle').querySelector('span').textContent=label;
+  byId('cameraToggle').setAttribute('aria-label',label);
   document.body.classList.toggle('cameraOn',lens.active);
 }
 function stopLens(){
@@ -132,6 +142,10 @@ byId('followTable').onclick=()=>{
   table.follow=!table.follow;table.zoom=1;lens.recenter();updateFollow();
 };
 function showTable(active){
+  if(table.active!==active){
+    clearTimeout(toastTimer);
+    byId('toast').hidden=true;
+  }
   table.active=active;
   if(!active){stopLens();staging=false}
   recenter();
@@ -139,6 +153,7 @@ function showTable(active){
   if(!active){world.camera.clearViewOffset();rig.reset()}
   document.body.classList.toggle('tableMode',active);
   byId('table').setAttribute('aria-pressed',String(active));
+  byId('table').setAttribute('aria-label',active?'Return to 3D flight':'Open tabletop');
   byId('tableTools').hidden=!active;
   byId('plot').toggleAttribute('hidden',!active);
   byId('hint').textContent=active?'Drag to rotate. Pinch or scroll to zoom. The orange arrow is your drone.':'Use the sticks or keyboard. Release to hover.';
@@ -325,8 +340,14 @@ byId('light').onclick=byId('tourTime').onclick=byId('hangarTime').onclick=()=>{
     symbol(id,night?'sun':'moon');
     byId(id).setAttribute('aria-label',night?'Switch to daylight':'Switch to dusk');
   }
+  const label=byId('hangarTime').querySelector('span');
+  if(label)label.textContent=night?'Daylight':'Dusk';
 };
-const soundIcon=()=>symbol('sound',sfx.muted?'sound-off':'sound-on');
+function soundIcon(){
+  symbol('sound',sfx.muted?'sound-off':'sound-on');
+  byId('sound').setAttribute('aria-pressed',String(!sfx.muted));
+  byId('sound').setAttribute('aria-label',sfx.muted?'Turn sound on':'Mute sound');
+}
 byId('sound').onclick=()=>{sfx.setMuted(!sfx.muted);soundIcon();sfx.tap()};
 soundIcon();
 
@@ -334,8 +355,8 @@ function enter(lesson=false) {
   if(!world || !routes || tour) return;
   world.camera.userData.closeup=false;
   globalThis.deskMode?.(lesson?'lesson':selected);
-  name=call.value.trim()||'Pilot';code=roomCode(room.value)||'BAY27';
-  storage.save('pilot',name);storage.save('room',code);
+  name=call?.value.trim()||'Pilot';code=roomCode(room?.value||'BAY27')||'BAY27';
+  if(room){storage.save('pilot',name);storage.save('room',code)}
   resume=undefined;phase=null;rig.reset();
   const sprint=!lesson && selected==='sprint';
   game=new Flight(lesson?'lesson':selected,routes,world.field,{gentle,ghost:sprint?storage.read(sprintKey()):null});
@@ -349,7 +370,7 @@ function enter(lesson=false) {
   byId('assist').hidden=lesson||sprint;
   byId('left').classList.toggle('teaching',lesson);
   byId('right').classList.remove('teaching');
-  call.blur();room.blur();release();
+  call?.blur();room?.blur();release();
   view=0;showTable(!lesson && startOnTable);
   staging=!!(sprint && table.active);
   byId('countdown').classList.toggle('ready',staging);
@@ -364,9 +385,21 @@ function enter(lesson=false) {
     put('signal','Solo time trial');put('round','');
   } else connect();
 }
-byId('lesson').onclick=()=>enter(true);
+byId('lesson').onclick=()=>{
+  byId('options')?.close();
+  if(byId('launchAR'))setStartView(false);
+  enter(true);
+};
 byId('skip').onclick=()=>enter();
-byId('flightForm').onsubmit=e=>{e.preventDefault();enter()};
+byId('flightForm').onsubmit=e=>{
+  e.preventDefault();
+  if(!world || !routes || tour || game)return;
+  const camera=e.submitter?.id==='launchAR';
+  if(byId('launchAR'))setStartView(camera || query.get('view')==='table');
+  enter();
+  // iOS needs both permission requests in the original tap, before any await.
+  if(camera)byId('cameraToggle').click();
+};
 function exit() {
   release();disconnect();
   clearTimeout(toastTimer);
@@ -796,11 +829,17 @@ async function start(){
   byId('watch').disabled=byId('hangarTime').disabled=false;
   byId('launch').disabled=byId('lesson').disabled=false;
   if(query.has('tour'))startTour();
-  byId('launch').querySelector('span').textContent='Launch flight';
+  const ar=byId('launchAR');
+  if(ar){
+    ar.disabled=false;
+    ar.querySelector('span').textContent='Start AR';
+    byId('launch').querySelector('span').textContent=query.get('view')==='table'?'Tabletop':'Fly in 3D';
+  } else byId('launch').querySelector('span').textContent='Launch flight';
 }
 start().catch(error=>{
   console.error(error);
   byId('fault').hidden=false;
-  put('fault','Unable to load the city. Check the event connection and WebGL support, then refresh.');
+  put('fault','Can’t load the city. Check your connection and WebGL support, then refresh.');
+  if(byId('launchAR'))byId('launchAR').hidden=true;
   byId('launch').querySelector('span').textContent='City unavailable';
 });

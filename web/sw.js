@@ -1,35 +1,43 @@
-// Offline cache: app shell + map data + three.js from the CDN.
-const CACHE = 'bay-ar-v15';
-const SHELL = [
-  './', 'index.html', 'css/app.css', 'manifest.webmanifest', 'data/marina.json',
-  'js/main.js', 'js/city.js', 'js/landmarks.js', 'js/drone.js', 'js/scenarios.js', 'js/ar.js', 'js/sfx.js', 'vendor/dl01-model.js', 'assets/dl01.svg',
-  'icons/icon.svg', 'icons/icon-180.png',
-];
+// The build fingerprints the complete local shell. Never cache other projects
+// on the portfolio origin, private event URLs or error responses.
+importScripts('./skyport/precache.js');
+const { name: CACHE, paths } = self.skyportCache;
+const scope = self.registration.scope;
+const local = new Set(paths.map(path => new URL(path, scope).href));
 
-self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...local])).then(() => self.skipWaiting()));
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(
+    keys.filter(k => k.startsWith('bay-ar-') && k !== CACHE).map(k => caches.delete(k))
+  )).then(() => self.clients.claim()));
 });
 
-// network first for our own files (so updates land), cache first for the versioned CDN
-self.addEventListener('fetch', (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET') return;
-  if (url.hostname === 'cdn.jsdelivr.net') {
-    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
-      return res;
-    })));
+self.addEventListener('fetch', event => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  // Classic AR loads pinned Ionic web components on demand.
+  if (url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@ionic/core@8.4.1/')) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const saved = await cache.match(request);
+      if (saved) return saved;
+      const response = await fetch(request);
+      if (response.ok) await cache.put(request, response.clone()).catch(() => {});
+      return response;
+    })());
     return;
   }
-  if (url.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then((res) => {
-    const copy = res.clone();
-    caches.open(CACHE).then((c) => c.put(e.request, copy));
-    return res;
-  }).catch(() => caches.match(e.request)));
+  url.search = '';
+  const key = url.href === scope ? new URL('index.html', scope).href : url.href;
+  if (!local.has(key)) return;
+  // Serve new deployments immediately online. Mission bookmarks share the
+  // cached HTML when offline and the page still reads the original query.
+  event.respondWith(fetch(request).catch(async () => {
+    const fallback = await (await caches.open(CACHE)).match(key);
+    return fallback || Response.error();
+  }));
 });

@@ -6,7 +6,7 @@ This workspace contains three ways to use the Marina Bay model. All flights are 
 
 | Experience | How to start | Source |
 | --- | --- | --- |
-| **Standalone AR web app** | Launch the [original site](https://chewhongjun.com/ar) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). For Skyport's updated solo flight, open [Skyport-Fly.html](preview/Skyport-Fly.html) directly in a WebGL 2 browser. Both work without C3. | [Camera AR](web/index.html) · [Skyport pilot](public/fly.html) |
+| **Standalone AR web app** | Open [Skyport](https://chewhongjun.com/ar/) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). Select **Start AR** for a camera tabletop or **Fly in 3D** for a camera-free flight. **Classic AR** opens the original scenarios. | [Skyport](web/index.html) · [Classic AR](web/classic.html) |
 | **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Leave the host blank for solo practice. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
 | **C3 control app** | Run `npm run c3` in a private terminal on a trusted network. Open [C3](http://localhost:8080/c3) and select **Observer** to enter the printed key. Join from the [browser pilot](http://localhost:8080/fly) or iOS using the same room. | [Console](public/index.html) · [Room server](server/start.mjs) |
 
@@ -14,18 +14,27 @@ This workspace contains three ways to use the Marina Bay model. All flights are 
 
 ## Working in this repository
 
-Use Node.js 22.15 or newer. No npm dependencies are required. The `web` command also uses Python 3. The browser pilot and C3 share `public/`. Xcode reads `public/data/` directly, so keep that folder beside `ios/`. The original `web/` tree can still be published on its own. Its Deliver, Fly and Counter-drone scenarios stay local.
+Use Node.js 22.15 or newer. No npm dependencies are required for the game, build or unit tests. The `web` command also uses Python 3. The event pilot and C3 share `public/`. Xcode reads `public/data/` directly, so keep that folder beside `ios/`. The `web/` tree is a complete static site. It runs without a room, account or relay.
 
-- Run `npm run build` after editing the Skyport browser sources. It checks the iOS bundle and regenerates the three single-file downloads in `preview/`.
+- Run `npm run build` after editing the Skyport browser sources. It checks the iOS bundle, builds the standalone site and regenerates the three single-file downloads in `preview/`.
+- For web-only edits, `npm run build:web` copies the pilot module graph, local Three.js, fonts and missions, then fingerprints the offline cache. Edit the shared game in `public/js/` and the standalone interface in `web/index.html`, `web/css/skyport.css` and `web/js/home.js`. The build regenerates `web/skyport/`.
 - Run `npm test` to check the game, the relay, offline bundles and agreement between the web and native data.
 - Run `npm run ios:assets` after changing the shared city or drone geometry. It rebuilds the iPhone meshes and artwork. Use `npm run ios:check` to validate the packaged files without changing them.
 - On macOS, `bash scripts/verify-ios.sh` runs the Swift tests and an unsigned iPhone SDK build. Camera tracking, signing and installation need Apple hardware or a macOS build service and an iPhone.
 
 See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding, and the [event guide](EVENT.md) for network setup and iPhone pairing.
 
-## Standalone camera AR
+## Standalone Skyport
 
-Open the original site in Safari to float Marina Bay in your room. Camera and motion access stay on the device.
+Choose Explore, Delivery, Air tag or Sprint. **Start AR** requests camera and motion access on the tap. Denying access leaves the model usable by touch. Drag to orbit it, pinch to zoom, and use **Recenter** to restore your view. **3D** switches to chase flight and stops the camera. **Fly in 3D** starts without requesting any device permissions. Settings contains the flight lesson, gentle steering, lighting, colour and graphics options.
+
+The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport can also launch from its offline cache. Classic AR loads Ionic from jsDelivr on first use.
+
+The [single-file pilot](preview/Skyport-Fly.html) is also available for a WebGL 2 browser. It keeps the event-style hangar and a link to the local C3 rehearsal.
+
+## Classic camera AR
+
+Choose [Classic AR](https://chewhongjun.com/ar/classic.html) for the original experience. Bookmarks containing `?scenario=pilot`, `?scenario=delivery`, `?scenario=intercept` or `?style=day` go there directly. Use the Skyport link or **Settings → Back to Skyport** to return.
 
 - **The city** includes 2,033 building footprints, the bay, the river, parks and main roads from OpenStreetMap. Heights use OSM `height` or `building:levels` tags where available and estimates elsewhere. Hand-built landmarks include the Singapore Flyer, Supertree Grove, OCBC Skyway, Helix Bridge, ArtScience Museum, Merlion, Esplanade and the Gardens domes.
 - **Camera AR only.** The app opens on a start screen and goes straight into the rear camera, steered by the gyroscope. The first row of the dock has three chips:
@@ -48,21 +57,17 @@ Open the original site in Safari to float Marina Bay in your room. Camera and mo
 
 ## Running it on your iPhone
 
-Live: **https://chewhongjun.com/ar** (also https://chewhongjun22-pixel.github.io/iphone-ar-test/). Open it in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
+Open [Skyport](https://chewhongjun.com/ar/) in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
 
-The camera and gyroscope only work over HTTPS. GitHub Pages serves the site from the `gh-pages` branch, which holds the `web/` folder. To publish changes:
-
-```sh
-git subtree split --prefix web -b gh-pages && git push -f origin gh-pages
-```
-
-chewhongjun.com/ar is served by the portfolio Worker in the `landing` repo. To update it, run this from `landing`:
+Camera access on a phone needs HTTPS. The portfolio Worker in the `landing` repository serves `chewhongjun.com/ar`. Run `npm run build` and `npm test` here and commit the release. From a clean portfolio checkout, sync a clean copy of the committed `web/` tree. The sync script copies every file in its source. Both HTML pages share the same inline import map so the Worker can authorize it with a single script hash.
 
 ```sh
-node scripts/sync-ar.mjs && NODE_OPTIONS=--use-system-ca npm run deploy
+node scripts/sync-ar.mjs /path/to/clean/iphone-ar-test/web
+npm run check
+npm run deploy
 ```
 
-The first time you open Camera AR, Safari asks for **camera** and **motion & orientation** access. Allow both.
+The separate [GitHub Pages site](https://chewhongjun22-pixel.github.io/iphone-ar-test/) is published independently from the `gh-pages` branch.
 
 ### Testing on a Windows PC
 
@@ -85,11 +90,16 @@ node scripts/build-map.mjs        # -> web/data/marina.json
 
 `scripts/smoke.mjs` runs a headless Chrome smoke test and saves screenshots. It expects the local server above to be running on port 8123.
 
+For the optional layout regression, install `playwright-core` in a test checkout with Chrome and the matching Playwright WebKit binary. With the local server running, run `node scripts/mobile-check.mjs chromium` and `node scripts/mobile-check.mjs webkit`. The checks cover tap targets, screen edges, panel overlap and simulated safe areas. Use an iPhone to evaluate live motion, camera quality and sustained frame rate.
+
 ## Layout
 
 ```
 web/
-  index.html, css/app.css     UI shell built from Ionic components
+  index.html, css/skyport.css standalone hangar, controls and mission display
+  js/home.js                  legacy bookmarks, flight settings and pilot startup
+  skyport/                    generated solo game modules, styles and cache list
+  classic.html, css/app.css   original camera AR shell built from Ionic components
   js/main.js                  renderer, camera AR, viewpoints, gestures, HUD
   js/city.js                  buildings, water, parks, roads, hologram shaders, height field
   js/landmarks.js             hand-built landmarks

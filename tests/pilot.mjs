@@ -6,9 +6,6 @@ import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as delay} from 'node:timers';
 
-const asset=path=>new URL('../public/'+path.replace(/^\//,''),import.meta.url);
-const read=path=>readFileSync(asset(path),'utf8');
-
 function controls(html){
   const ctx=new Proxy({}, {get:(o,k)=>o[k]??(()=>ctx)});
   function element(tag,attrs=''){
@@ -44,11 +41,13 @@ function controls(html){
   }
   return {body:element('body'),hidden:false,createElement:element,getElementById:id=>ids.get(id),
     querySelector:sel=>sel[0]==='#'?ids.get(sel.slice(1)):element(sel),
-    querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){}};
+    querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){},removeEventListener(){}};
 }
 
-test('pilot flies the bay, orbits the tabletop without camera access and completes a solo sprint',async t=>{
-  const html=read('fly.html'),document=controls(html),$=document.getElementById;
+for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot flies the bay, orbits the tabletop and completes a solo sprint',async t=>{
+  const asset=path=>new URL((standalone?'../web/':'../public/')+path.replace(/^\//,''),import.meta.url);
+  const read=path=>readFileSync(asset(path),'utf8');
+  const html=read(standalone?'index.html':'fly.html'),document=controls(html),$=document.getElementById;
   const queue=[],handlers={},connections=[],storage=new Map();
   let camera,scene,frames=0,mediaRequests=0;
   class Renderer{
@@ -70,14 +69,15 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
     close(){this.readyState=3}
   }
   const globals={
-    document,window:globalThis,innerWidth:390,innerHeight:844,devicePixelRatio:1,
-    location:new URL('https://pilot.invalid/fly?room=TEST27&quality=low'),isSecureContext:true,
-    navigator:{vibrate(){},mediaDevices:{getUserMedia(){mediaRequests++;throw Error('Unexpected camera access')}}},
+    document,window:globalThis,__THREE__:undefined,innerWidth:390,innerHeight:844,devicePixelRatio:1,
+    location:new URL('https://pilot.invalid/'+(standalone?'ar/':'fly')+'?room=TEST27&quality=low'),isSecureContext:true,
+    navigator:{vibrate(){},mediaDevices:{getUserMedia(){mediaRequests++;throw new DOMException('Blocked','NotAllowedError')}}},
     matchMedia:q=>({matches:q.includes('coarse')}),WebSocket:Socket,PilotRenderer:Renderer,
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,String(v))},
-    fetch:async path=>{assert.match(path,/^\/data\/\w+\.json$/);return {ok:true,json:async()=>JSON.parse(read(path))}},
+    fetch:async path=>{assert.match(path,standalone?/^\.\/data\/\w+\.json$/:/^\/data\/\w+\.json$/);return {ok:true,json:async()=>JSON.parse(read(path))}},
     requestAnimationFrame:cb=>queue.push(cb),setTimeout:(cb,ms)=>delay(cb,ms).unref(),
-    addEventListener:(type,cb)=>{(handlers[type]??=[]).push(cb)}
+    addEventListener:(type,cb)=>{(handlers[type]??=[]).push(cb)},
+    removeEventListener:(type,cb)=>{handlers[type]=handlers[type]?.filter(f=>f!==cb)}
   };
   for(const [key,value] of Object.entries(globals)){
     const old=Object.getOwnPropertyDescriptor(globalThis,key);
@@ -92,7 +92,7 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
     return next(name,context);
   }});
   t.after(()=>hooks.deregister());
-  await import('../public/js/fly.js');
+  await import(standalone?'../web/skyport/fly.js':'../public/js/fly.js');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal($('fault').hidden,true,$('fault').textContent);
   assert.equal($('launch').disabled,false);
@@ -113,11 +113,11 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
   }
   const key=code=>{for(const evt of ['keydown','keyup'])for(const cb of handlers[evt])cb({code,preventDefault(){}})};
   const choices=document.querySelectorAll('[data-mission]');
-  function launch(id){
+  function launch(id,submitter=$('launch')){
     const choice=choices.find(el=>el.dataset.mission===id);
     choice.click();
     assert.equal(choice.getAttribute('aria-pressed'),'true');
-    $('flightForm').onsubmit({preventDefault(){}});
+    $('flightForm').onsubmit({submitter,preventDefault(){}});
     step();
     assert.equal($('hangar').hidden,true);
     assert.equal($('hud').hidden,false);
@@ -129,14 +129,17 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
     assert.equal($('toast').hidden,true,'flight messages must close on return to the hangar');
     assert.ok(connections.every(c=>c.readyState===3));
   }
-  $('callsign').value='Kite 27';
+  if(!standalone)$('callsign').value='Kite 27';
   launch('explore');
-  assert.equal($('identity').textContent,'Kite 27');
+  assert.equal($('identity').textContent,standalone?'Pilot':'Kite 27');
   assert.match($('objective').textContent,/ArtScience/);
-  const socket=connections.at(-1);
-  socket.onopen();
-  assert.equal(socket.message.room,'TEST27');
-  assert.equal(socket.message.mission,'explore');
+  if(standalone)assert.equal(connections.length,0);
+  else{
+    const socket=connections.at(-1);
+    socket.onopen();
+    assert.equal(socket.message.room,'TEST27');
+    assert.equal(socket.message.mission,'explore');
+  }
   const mode=()=>$('view').querySelector('span').textContent;
   assert.equal(mode(),'Chase');
   $('view').click();step();
@@ -189,8 +192,19 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
   assert.match($('objective').textContent,/practice drone/i);
   $('exit').click();landed();
   const before=connections.length;
-  $('startTable').click();
-  launch('sprint');
+  assert.equal(mediaRequests,0,'normal flight and tabletop do not open a camera');
+  if(standalone){
+    assert.equal(before,0,'the static app must never join the relay');
+    assert.equal($('launchAR').disabled,false);
+    launch('sprint',$('launchAR'));
+    assert.equal(mediaRequests,1,'Start AR requests the camera in the submit gesture');
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match($('toast').textContent,/Allow camera/);
+    assert.equal($('cameraToggle').getAttribute('aria-pressed'),'false');
+  }else{
+    $('startTable').click();
+    launch('sprint');
+  }
   assert.equal($('tableTools').hidden,false);
   assert.match($('mode').textContent,/Sprint/i);
   assert.equal($('countdown').hidden,false);
@@ -231,5 +245,5 @@ test('pilot flies the bay, orbits the tabletop without camera access and complet
   assert.equal(connections.length,before,'a solo sprint must stay off the relay');
   $('exit').click();landed();
   assert.equal(ghost.parent,null);
-  assert.equal(mediaRequests,0);
+  assert.equal(mediaRequests,standalone?1:0,'a replay does not silently re-request the camera');
 });

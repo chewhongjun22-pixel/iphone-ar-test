@@ -1,0 +1,545 @@
+* { box-sizing: border-box; }
+@font-face { font-family: "DM Sans"; src: url(../assets/fonts/dm-sans-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url(../assets/fonts/space-grotesk-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --ink: #071120; --paper: #fff9ee; --light: #c7d7e8; --aqua: #8fe7f9;
+  --orange: #ff8f53; --line: rgba(203,225,255,.24); --glass: rgba(8,20,35,.78);
+  --edge: clamp(24px,5.5vw,112px);
+  --top: max(16px,env(safe-area-inset-top)); --bottom: max(18px,env(safe-area-inset-bottom));
+  --left: max(18px,env(safe-area-inset-left)); --right: max(18px,env(safe-area-inset-right));
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+body { margin: 0; color: var(--paper); background: var(--ink); font: 16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+p, h1, h2 { margin: 0; }
+button, input { font: inherit; color: inherit; border: 1px solid var(--line); border-radius: 12px; background: var(--glass); }
+button, a { touch-action: manipulation; color: inherit; }
+button { cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; transition: background .16s, color .16s, transform .16s, border-color .16s; }
+button:disabled { opacity: .58; cursor: wait; }
+button:enabled:active { transform: scale(.972); }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--aqua); outline-offset: 3px; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.symbols { width: 0; height: 0; position: absolute; }
+[hidden] { display: none !important; }
+#sky, #hangar, #hud { position: fixed; inset: 0; width: 100%; height: 100%; }
+#sky { display: block; }
+#hangar {
+  display: grid; grid-template-rows: auto 1fr auto; overflow: auto;
+  background: linear-gradient(90deg,#060e1bf5 0%,#061222d9 22%,#09132275 43%,transparent 66%), linear-gradient(0deg,#05101dda 0%,transparent 18%,transparent 81%,#0611239e);
+  padding: max(28px,var(--top)) max(var(--right),var(--edge)) var(--bottom) max(var(--left),var(--edge));
+}
+header, .brand, #command, .eyebrow, .model, .flightbar, .mode { display: flex; align-items: center; }
+header { gap: 18px; }
+.brand { font-size: 18px; font-weight: 800; letter-spacing: .15em; gap: 10px; }
+.brand svg { color: var(--orange); width: 33px; height: 33px; }
+.event, .model span, .eyebrow, label, .mode, #signal, #heading, .metrics span, .stick b, .stick small {
+  font: 600 11px/1.3 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+}
+.event { color: var(--light); border-left: 1px solid var(--line); padding-left: 18px; }
+#command { margin-left: auto; gap: 7px; font-size: 14px; font-weight: 600; text-shadow: 0 1px 6px #071224; }
+#command svg { color: var(--orange); transform: rotate(-38deg); }
+#flightForm { align-self: center; width: clamp(352px,30vw,454px); padding: 36px 0; }
+.eyebrow { color: var(--aqua); gap: 9px; }
+.dot, #signal::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 12px currentColor; }
+h1 { font-size: clamp(56px,5.5vw,83px); line-height: 1.07; font-weight: 650; letter-spacing: -.065em; margin: 10px 0 28px; white-space: nowrap; }
+.choose { color: #d7e3ec; font-weight: 500; font-size: 16px; margin-bottom: 14px; }
+#missions { display: grid; gap: 9px; }
+#missions button, .flightbar button, #banner, .metrics, #face { -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+#missions button { padding: 14px 18px; gap: 17px; text-align: left; font-size: 18px; letter-spacing: -.02em; justify-content: flex-start; background: #0d1c328f; }
+#missions svg { color: var(--light); height: 26px; width: 26px; }
+#missions small { display: block; color: var(--light); font-size: 13px; margin-top: 2px; font-weight: 400; letter-spacing: 0; }
+#missions i { border: 1px solid #a0b2c582; border-radius: 50%; width: 17px; height: 17px; margin-left: auto; }
+#missions button[aria-pressed=true] { background: linear-gradient(105deg,#5a332ae8,#271f22ce); border-color: var(--orange); }
+#missions button[aria-pressed=true] svg { color: var(--orange); }
+#missions button[aria-pressed=true] i { border: 1px solid var(--orange); background: var(--orange); box-shadow: inset 0 0 0 4px #2a2021; }
+#missionHint { display: none; color: var(--light); margin-top: 8px; font-size: 14px; }
+.fields { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; margin: 22px 0 18px; }
+label { color: var(--light); min-width: 0; }
+input { display: block; width: 100%; margin-top: 7px; font: 500 16px/1.25 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; height: 47px; padding: 0 14px; color: var(--paper); border-radius: 10px; }
+#room { font-family: var(--mono); text-transform: uppercase; letter-spacing: .055em; }
+#launch, #again, #ack { width: 100%; background: var(--orange); color: #1d1411; border-color: transparent; padding: 0 20px; height: 56px; justify-content: space-between; font-size: 17px; font-weight: 700; letter-spacing: -.015em; }
+#launch svg { width: 25px; height: 25px; }
+#fault { color: #ffbc93; margin-top: 10px; }
+.model { position: absolute; bottom: calc(26px + var(--bottom)); right: var(--edge); gap: 14px; text-shadow: 1px 1px 6px #031126; }
+.model b { font-weight: 600; font-size: 19px; }
+.model span { border-left: 1px solid #fff6; padding-left: 14px; color: #d9e8fa; }
+footer, .attribution { color: #c7d7e8b3; font-size: 11px; text-shadow: 0 1px 3px #031126; }
+footer a, .attribution a { text-decoration: underline; text-underline-offset: 2px; }
+.attribution { position: absolute; font-size: 10px; right: var(--right); bottom: max(4px,env(safe-area-inset-bottom)); }
+#hud { pointer-events: none; background: linear-gradient(0deg,#061325ab,transparent 27%,transparent 79%,#061325b0); user-select: none; -webkit-user-select: none; touch-action: none; }
+#hud :is(button,.stick,a) { pointer-events: auto; }
+.flightbar { position: absolute; top: var(--top); left: var(--left); right: var(--right); gap: 8px; }
+.flightbar button, #face { min-width: 44px; height: 44px; padding: 0 13px; font-size: 14px; border-radius: 11px; }
+.flightbar #view { margin-left: auto; min-width: 111px; }
+#sound, #light, #exit { padding: 0; }
+#assist:disabled { cursor: default; }
+.pilot, #hint, #guide, #heading, .stick, .peer { text-shadow: 0 2px 4px #031126, 0 0 8px #031126; }
+.pilot { padding-left: 5px; }
+#identity { display: block; font-weight: 600; max-width: 18vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#signal { color: var(--orange); letter-spacing: .05em; white-space: nowrap; }
+#signal::before { margin-right: 6px; width: 6px; height: 6px; }
+#signal.live { color: var(--aqua); }
+#banner { position: absolute; top: calc(var(--top) + 65px); left: var(--left); padding: 16px 20px; width: 304px; border-radius: 14px; border: 1px solid var(--line); }
+.mode { gap: 10px; color: var(--aqua); letter-spacing: .07em; }
+#round { margin-left: auto; color: var(--orange); letter-spacing: .02em; }
+h2 { font-size: 21px; letter-spacing: -.035em; margin: 5px 0; line-height: 1.12; overflow-wrap: anywhere; }
+#action { font-size: 14px; line-height: 1.35; color: #d8e7ef; }
+#progress { height: 3px; background: #deedf342; overflow: hidden; margin-top: 12px; }
+#progress div { height: 100%; transform-origin: 0; background: var(--orange); transform: scaleX(0); }
+#ack, #again { margin-top: 16px; height: 42px; font-size: 15px; justify-content: center; }
+#compass { position: absolute; top: calc(var(--top) + 1px); left: 50%; transform: translateX(-50%); width: 218px; text-align: center; mask-image: linear-gradient(90deg,transparent,#000 22% 78%,transparent); }
+#compass div { height: 7px; background: repeating-linear-gradient(to right, #fff9 0 1px,transparent 1px 10px); }
+#heading { display: inline-block; color: var(--paper); margin-top: 6px; font-size: 15px; }
+#heading::before { content: ""; position: absolute; left: 50%; top: 0; transform: translateX(-50%); border: 6px solid transparent; border-top: 8px solid var(--orange); }
+#guide, .peer { position: absolute; left: 0; top: 0; font: 600 12px var(--mono); white-space: nowrap; padding: 6px 10px; background: #07152edb; border-radius: 8px; display: flex; gap: 5px; align-items: center; border: 1px solid #ffc693aa; color: #ffe8d1; }
+#guide svg { width: 16px; height: 16px; color: var(--orange); }
+.peer { font-size: 11px; color: var(--aqua); padding: 4px 7px; border-color: #93e4ff55; }
+.peer.it { color: var(--orange); border-color: #ff955377; }
+#toast { position: absolute; top: 26%; left: 50%; max-width: 72vw; transform: translateX(-50%); background: #0b1d32f0; border: 1px solid var(--line); border-radius: 9px; color: var(--paper); padding: 9px 14px; font-size: 15px; text-align: center; }
+#sticks { --size: clamp(115px,17vmin,175px); }
+.stick { position: absolute; bottom: calc(var(--bottom) + 48px); height: var(--size); width: var(--size); border: 1.5px solid #ffffff8c; background: radial-gradient(closest-side, transparent 97%,#ffffff16 98%), #0a192d63; border-radius: 50%; display: grid; place-items: center; touch-action: none; cursor: grab; }
+.stick::before, .stick::after { content: ""; position: absolute; background: #ffffff70; }
+.stick::before { width: 1px; height: 85%; }
+.stick::after { width: 85%; height: 1px; }
+.stick i { position: relative; z-index: 1; width: 36%; height: 36%; background: radial-gradient(closest-side,#ffb586,#ff8f53) no-repeat 50%/28% 28%,#152337df; border: 2px solid #fff9ee; border-radius: 50%; box-shadow: 0 3px 12px #08172860; }
+.stick b, .stick small { position: absolute; bottom: -23px; color: #fff9ee; font-size: 12px; white-space: nowrap; }
+.stick small { bottom: -44px; font-size: 15px; color: var(--aqua); }
+#left { left: max(var(--left),6vw); }
+#right { right: max(var(--right),6vw); }
+.bottom, #hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 30px); }
+#face { margin: 0 auto 10px; border-radius: 40px; min-width: 122px; }
+#face svg { color: var(--orange); }
+.metrics { display: flex; gap: 1px; background: var(--glass); border-radius: 14px; padding: 13px 0; border: 1px solid var(--line); }
+.metrics span { width: 100px; text-align: center; color: var(--light); letter-spacing: .06em; }
+.metrics span+span { border-left: 1px solid var(--line); }
+.metrics b { display: block; color: var(--paper); font: 600 28px/1.15 var(--mono); letter-spacing: -.03em; }
+.metrics #score { color: var(--orange); }
+#hint { bottom: var(--bottom); white-space: nowrap; font-size: 13px; opacity: .85; }
+#complete { color: var(--paper); background: #091a2df5; border: 1px solid var(--line); padding: 28px; border-radius: 18px; width: min(392px,90vw); }
+#complete::backdrop { background: #0006; backdrop-filter: blur(5px); }
+#complete h2 { font-size: 32px; margin: 12px 0; }
+#summary { color: var(--light); }
+#change { margin-top: 10px; width: 100%; height: 42px; font-size: 15px; }
+@media (hover:hover) {
+  button:enabled:hover, #missions button:hover { background-color: #213651ec; border-color: #c9e2f593; }
+  #launch:enabled:hover, #again:hover, #ack:hover { background: #ffad82; }
+}
+@media (max-height:770px), (max-width:820px) {
+  #hangar { padding-top: var(--top); }
+  #flightForm { padding: 20px 0; }
+  h1 { font-size: 50px; margin: 7px 0 18px; }
+  #missions { gap: 6px; }
+  #missions button { padding: 10px 14px; font-size: 16px; }
+  .fields { margin: 14px 0; }
+  #launch { height: 50px; }
+  .choose { margin-bottom: 9px; }
+}
+@media (max-width:930px) {
+  #compass { display: none; }
+  #banner { top: calc(var(--top) + 56px); padding: 12px 14px; width: min(296px,88vw); }
+  #hint { display: none; }
+  .bottom { bottom: var(--bottom); }
+}
+@media (max-width:680px) and (orientation:portrait) {
+  :root { --edge: 20px; }
+  #hangar { background: linear-gradient(180deg,#061120ad,transparent 20%,#0511213b 32%,#071224d4 54%,#071224 82%); grid-template-rows: auto minmax(180px,1fr) auto auto; }
+  header { gap: 10px; }
+  .brand { font-size: 15px; gap: 6px; }
+  .brand svg { width: 26px; height: 26px; }
+  .event, .model, .choose, #missions i, #missions small { display: none; }
+  #command { font-size: 13px; gap: 3px; }
+  #flightForm { grid-row: 3; width: 100%; padding: 6px 0 15px; }
+  h1 { margin: 5px 0 17px; font-size: clamp(40px,11vw,56px); }
+  #missions { display: flex; gap: 7px; }
+  #missions button { flex: 1; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px; font-size: 15px; }
+  #missions svg { width: 23px; height: 23px; }
+  #missionHint { display: block; }
+  footer { grid-row: 4; font-size: 10px; }
+}
+@media (max-width:760px), (max-height:540px) {
+  .flightbar { gap: 5px; }
+  .flightbar button, #face { min-width: 38px; height: 40px; padding: 0 8px; font-size: 12px; gap: 4px; }
+  .flightbar #view { min-width: 40px; }
+  #assist span { display: none; }
+  .pilot { padding-left: 2px; }
+  #identity { max-width: 23vw; font-size: 14px; }
+  #signal { font-size: 10px; letter-spacing: 0; }
+  .metrics { padding: 8px 0; }
+  .metrics span { width: 68px; font-size: 10px; }
+  .metrics b { font-size: 21px; }
+  .stick { bottom: calc(var(--bottom) + 26px); }
+  .stick small { display: none; }
+  #guide { font-size: 11px; padding: 4px 6px; }
+  #toast { top: 51%; font-size: 13px; }
+  #face { min-width: 99px; margin-bottom: 7px; }
+  #banner { width: min(265px,88vw); top: calc(var(--top) + 50px); }
+  #action { font-size: 12px; }
+  h2 { font-size: 18px; }
+  .mode { font-size: 10px; }
+  #progress { margin-top: 7px; }
+  #ack { margin-top: 8px; }
+}
+@media (max-width:550px) {
+  #view span { display: none; }
+  #sticks { --size: min(31vw,134px); }
+  #left { left: var(--left); }
+  #right { right: var(--right); }
+  .stick { bottom: calc(var(--bottom) + 92px); }
+  .metrics span { width: min(24vw,92px); }
+  #face { margin-bottom: 26px; }
+  .bottom { bottom: calc(var(--bottom) + 5px); }
+  #identity { max-width: 28vw; }
+  .attribution { bottom: 4px; }
+}
+@media (max-height:540px) and (orientation:landscape) {
+  :root { --edge: 25px; --top: max(8px,env(safe-area-inset-top)); --bottom: max(10px,env(safe-area-inset-bottom)); }
+  #hangar { grid-template-rows: auto auto auto; }
+  #flightForm { width: min(430px,68vw); padding: 8px 0; }
+  h1 { font-size: 32px; margin: 0 0 8px; }
+  .eyebrow, .choose, .model, #missions i, #missions small { display: none; }
+  #missions { display: flex; }
+  #missions button { flex: 1; justify-content: center; gap: 7px; font-size: 14px; padding: 9px 4px; }
+  #missions svg { width: 21px; height: 21px; }
+  #missionHint { display: block; margin-top: 4px; font-size: 13px; }
+  .fields { margin: 7px 0 9px; }
+  input { height: 38px; margin-top: 3px; }
+  #launch { height: 43px; font-size: 15px; }
+  #sticks { --size: clamp(78px,25vh,115px); }
+  #left { left: max(var(--left),4vw); }
+  #right { right: max(var(--right),4vw); }
+  #banner { padding: 8px 11px; width: 226px; }
+  .stick b { bottom: -18px; }
+  .stick { bottom: calc(var(--bottom) + 21px); }
+  #ack { height: 32px; font-size: 13px; }
+  .metrics { padding: 5px 0; }
+  #face { margin-bottom: 3px; }
+  #hint, #compass { display: none; }
+  #toast { top: 20%; left: 65%; max-width: 50vw; }
+}
+@media (prefers-reduced-motion:reduce) { * { transition: none !important; } }
+
+.training { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: -9px 0 10px; }
+.training button { background: transparent; border: none; padding: 0; min-height: 40px; color: var(--light); border-radius: 6px; font-size: 14px; }
+.training #lesson { color: var(--aqua); }
+.training svg { width: 17px; height: 17px; }
+#gentle i { width: 28px; height: 17px; border: 1px solid var(--line); border-radius: 10px; background: var(--ink); padding: 2px; }
+#gentle i::after { content: ""; display: block; width: 11px; height: 11px; border-radius: 100%; background: var(--light); transition: transform .15s; }
+#gentle[aria-pressed=true] i { background: var(--aqua); }
+#gentle[aria-pressed=true] i::after { background: var(--ink); transform: translateX(11px); }
+#detail { font: 600 12px/1.25 var(--mono); color: var(--aqua); margin-top: 7px; }
+#detail.chaser { color: var(--orange); }
+#skip { margin-top: 8px; background: transparent; color: var(--aqua); width: 100%; min-height: 38px; }
+.stick.teaching { border-color: var(--orange); box-shadow: 0 0 0 4px #ff8f532d,0 0 30px #ff8f5359; }
+.stick.teaching b { color: #ffb18a; }
+@media (max-height:770px) {
+  #flightForm { padding: 11px 0; }
+  .training { margin: -9px 0 6px; }
+}
+@media (max-width:380px) {
+  .training button { font-size: 12px; gap: 4px; }
+}
+@media (max-height:540px) and (orientation:landscape) {
+  #flightForm { padding: 3px 0; }
+  .training { margin: -6px 0 3px; }
+  .training button { min-height: 32px; font-size: 13px; }
+  #skip { min-height: 30px; margin-top: 4px; }
+  #detail { font-size: 11px; }
+}
+@media (max-height:390px) and (orientation:landscape) {
+  #banner { padding: 6px 9px; width: 222px; }
+  .stick { bottom: calc(var(--bottom) + 15px); }
+  h2 { margin: 3px 0; font-size: 16px; }
+}
+
+/* Pilot setup. Keep the four missions in reach on touch screens. */
+body, input { font-family: "DM Sans", sans-serif; }
+h1, h2, .brand, .model b { font-family: "Space Grotesk", sans-serif; }
+h1 { font-weight: 600; letter-spacing: -.07em; margin-bottom: 20px; }
+#flightForm { width: clamp(366px,32vw,454px); }
+#missions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#missions button { flex-direction: row; gap: 10px; height: 56px; font-size: 16px; padding: 0 13px; }
+#missions svg { width: 22px; height: 22px; }
+#missions i { width: 14px; height: 14px; }
+#missions small { display: none; }
+#missionHint, #tableNote { display: block; min-height: 19px; margin-top: 9px; font-size: 14px; color: #d5e5f3; }
+#tableNote { color: var(--aqua); font-size: 13px; margin: 5px 0 -6px; }
+#startView { display: flex; margin-top: 19px; padding: 3px; border: 1px solid var(--line); background: #051123cf; border-radius: 12px; }
+#startView button { flex: 1; height: 40px; font-size: 14px; color: var(--light); background: transparent; border-radius: 9px; border: 0; }
+#startView button[aria-pressed=true] { background: #304761; color: #fff; box-shadow: 0 2px 5px #02081760; }
+#startView button[aria-pressed=true] svg { color: var(--aqua); }
+.fields { margin: 16px 0; }
+.solo .fields { grid-template-columns: 1fr; }
+.solo label:has(#room) { display: none; }
+#banner { background: #081629e8; }
+.flightbar #table { padding: 0 12px; }
+#table[aria-pressed=true], #tableTools [aria-pressed=true] { background: var(--aqua); border-color: var(--aqua); color: var(--ink); }
+#tableTools { position: absolute; right: var(--right); top: calc(var(--top) + 65px); display: flex; gap: 6px; }
+#tableTools button { height: 42px; min-width: 42px; padding: 0 12px; font-size: 14px; background: #081629e8; }
+#tableTools .attention { border-color: var(--orange); color: #ffb790; }
+#lens { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+.cameraOn #lens { opacity: 1; }
+.tableMode { background: radial-gradient(ellipse at 50% 38%,#23405c 0%,#102035 50%,#030b18 100%); }
+.tableMode::before { content: ""; position: fixed; inset: 0; background-image: radial-gradient(#86d2ed35 .9px,transparent 1px); background-size: 22px 22px; }
+.tableMode #sky { cursor: grab; touch-action: none; }
+.tableMode #sky:active { cursor: grabbing; }
+#plot { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 1px 3px #0009); }
+#plotPilot circle, #plotGoal circle { fill: #061222d9; stroke: #ffd29a; stroke-width: 1.5; }
+#plotPilot path { stroke: none; fill: var(--orange); }
+#plotGoal circle+circle { stroke: none; fill: #ffe9ca; }
+#routeLine { stroke: #ffe2c0; stroke-width: 2; stroke-dasharray: 4 6; }
+#countdown { position: absolute; inset: 0; display: grid; place-items: center; font: 700 min(22vmin,154px)/1 "Space Grotesk",sans-serif; letter-spacing: -.06em; color: #fff6e8; text-shadow: 0 4px 18px #051124bd; }
+#countdown.ready { inset: auto 50% calc(var(--bottom) + 158px) auto; transform: translateX(50%); width: max-content; padding: 8px 14px; font: 600 14px/1.25 "DM Sans",sans-serif; letter-spacing: 0; color: var(--aqua); background: var(--ink); border: 1px solid var(--aqua); border-radius: 24px; }
+#splits { list-style: none; display: grid; grid-template-columns: 1fr 1fr; padding: 0; margin: 15px 0; gap: 5px 18px; }
+#splits li { color: var(--light); padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+#splits strong { float: right; color: var(--aqua); font: 600 13px/1.35 var(--mono); }
+#complete { max-height: 92dvh; overflow: auto; }
+@media (min-width: 681px) and (max-height: 780px) {
+  .choose { display: none; }
+  h1 { margin-bottom: 14px; }
+  #missions button { height: 47px; }
+  #startView { margin-top: 12px; }
+  #startView button { height: 35px; }
+}
+@media (max-width: 1170px) {
+  #compass { display: none; }
+}
+@media (max-width: 940px) {
+  #tableTools { top: calc(var(--top) + 56px); }
+  #tableTools button { padding: 0 10px; font-size: 13px; }
+  .flightbar #table span, #centerTable span, #followTable span { display: none; }
+}
+@media (max-width: 680px) and (orientation: portrait) {
+  #hangar { grid-template-rows: auto minmax(106px,1fr) auto auto; }
+  #flightForm { width: 100%; }
+  h1 { margin-bottom: 12px; }
+  #missions button { height: 46px; justify-content: flex-start; font-size: 15px; }
+  #startView { margin-top: 11px; }
+  #startView button { height: 35px; }
+  #missionHint { margin-top: 7px; font-size: 13px; }
+  .fields { margin: 11px 0; }
+  input { height: 40px; }
+  #tableNote { margin-bottom: 0; font-size: 12px; }
+  #launch { height: 48px; }
+}
+@media (max-width: 760px), (max-height: 540px) {
+  .flightbar #table { padding: 0 8px; }
+  #tableTools { top: calc(var(--top) + 50px); }
+  #tableTools button { padding: 0 8px; min-width: 39px; height: 39px; }
+  #identity, #signal { max-width: min(18vw,110px); overflow: hidden; text-overflow: ellipsis; }
+  .pilot { min-width: 0; }
+}
+@media (max-width: 562px) and (orientation: portrait) {
+  #countdown.ready { bottom: calc(var(--bottom) + 38vw + 100px); }
+  .tableMode #banner { left: var(--left); width: calc(100% - var(--left) - var(--right)); top: calc(var(--top) + 98px); padding: 9px 13px; }
+  #tableTools { left: var(--left); right: auto; width: calc(100% - var(--left) - var(--right)); }
+  #tableTools button { flex: 1; font-size: 12px; gap: 4px; white-space: nowrap; padding: 0 4px; }
+  #tableTools button svg { height: 17px; width: 17px; }
+  #centerTable span, #followTable span { display: inline; }
+  .tableMode #toast { top: 35%; }
+  #face { min-width: 84px; font-size: 12px; padding: 0 8px; }
+}
+@media (max-width: 380px) {
+  :root { --left: max(10px,env(safe-area-inset-left)); --right: max(10px,env(safe-area-inset-right)); }
+  .flightbar { gap: 4px; }
+  #centerTable span, #followTable span { display: none; }
+  #tableTools #cameraToggle { flex: 2; }
+  .stick { width: 29vw; height: 29vw; }
+  #missions button { font-size: 14px; padding: 0 8px; gap: 6px; }
+  #face svg { display: none; }
+  #face { min-width: 75px; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  #flightForm { width: min(510px,72vw); }
+  #countdown.ready { display: none; }
+  #missions { grid-template-columns: repeat(4, minmax(0,1fr)); gap: 5px; }
+  #missions button { height: 39px; font-size: 13px; justify-content: center; padding: 0 3px; gap: 4px; white-space: nowrap; }
+  #missions svg { width: 17px; height: 17px; }
+  #missionHint { margin-top: 4px; font-size: 12px; }
+  #startView { margin-top: 4px; padding: 2px; }
+  #startView button { height: 30px; font-size: 13px; }
+  #tableNote, footer { display: none; }
+  #tableTools { gap: 5px; }
+  #centerTable span,#followTable span,#table span { display: none; }
+  #banner { max-height: calc(100dvh - 2 * var(--top) - 94px - 25vh); overflow: auto; pointer-events: auto; touch-action: pan-y; }
+  #banner h2 { font-size: 16px; }
+  .tableMode #toast { top: 36%; }
+}
+@media (max-height: 400px) and (orientation: landscape) {
+  header { height: 25px; }
+  h1 { font-size: 26px; margin-bottom: 5px; }
+  .fields { margin: 5px 0 8px; }
+  input { height: 33px; }
+  #missions button, #launch { height: 36px; }
+  .training button { font-size: 12px; }
+}
+@media (max-width: 620px) and (orientation: landscape) {
+  #missions svg, #view span, #assist span { display: none; }
+}
+
+/* Hangar lighting, aircraft turntable and director view */
+:root{--aqua:#a9e9ff;--orange:#ff9d64;--glass:#111a2cdc;--ink:#090f1e;--paper:#fffdf8;--light:#dee5ef}
+#hangar{
+  background:linear-gradient(90deg,#080f1ef5,#0b1425ce 22%,#0c152777 38%,transparent 60%),
+             linear-gradient(0deg,#070e1cc9,transparent 24%,transparent 80%,#090f222e);
+  padding-top:max(24px,var(--top));padding-bottom:max(22px,var(--bottom));isolation:isolate;
+}
+#hangar header,#flightForm,.model,#hangar footer{position:relative;z-index:1}
+#hangar header{gap:16px}
+#hangar header .brand{font:700 17px "Space Grotesk",sans-serif;letter-spacing:.115em}
+.skyTools,.livery,.swatches,.tourDock,.tourHeading{display:flex;align-items:center}
+.skyTools{gap:7px;margin-left:auto}
+#hangar #command{margin-left:0}
+#fidelity,.skyTools button,#command,#tour button{
+  padding:0 13px;height:39px;white-space:nowrap;color:#fffaf6;background:#0a1122b8;
+  border:1px solid #eef4ff47;border-radius:10px;font:600 14px "DM Sans",sans-serif;
+  box-shadow:0 2px 7px #0b0b2013;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+}
+#fidelity{cursor:pointer;font-size:13px;padding:0 7px}
+#fidelity option{background:#141f31}
+#watch svg{fill:var(--orange);stroke:none;width:18px}
+#hangarTime{width:39px;padding:0;color:#ffd09b}
+#command svg{height:16px;width:16px}
+#turntable{position:absolute;inset:14% 2% 15% 43%;touch-action:none;user-select:none;cursor:grab;border-radius:40%}
+#turntable:active{cursor:grabbing}
+#turntable:focus-visible{outline:1px dashed #ffddd490;outline-offset:-10px}
+#flightForm{width:clamp(366px,31vw,440px);padding:clamp(15px,3vh,38px) 0}
+.eyebrow{color:#ffd4b4;letter-spacing:.165em;font-weight:500}
+.eyebrow .dot{color:#ff995d;width:6px;height:6px}
+h1{font-size:clamp(51px,5.4vw,80px);margin:12px 0 24px;line-height:1.06;letter-spacing:-.067em}
+.choose{display:none}
+#missions{gap:8px}
+#missions button{height:54px;transition:background .18s,border .18s;letter-spacing:-.01em;
+ border-radius:11px;background:#101b2ddc;border-color:#b5d0ff3d;box-shadow:0 4px 18px #080d1a18}
+#missions button[aria-pressed=true]{border-color:#ffb37f;background:linear-gradient(115deg,#754129ee,#352534ef)}
+#missions i{border-color:#c5dbff56}
+#missions button[aria-pressed=true] i{box-shadow:inset 0 0 0 3px #422b27}
+#missionHint{margin:10px 0 0;color:#e7eaf0;text-shadow:0 1px 5px #050a18}
+#startView{background:#060e1bc7;border-color:#bccce73b}
+#startView button[aria-pressed=true]{background:#2a3a53}
+#launch{background:linear-gradient(100deg,#ffac75,#ff935c);box-shadow:inset 0 1px 1px #fff5,0 6px 30px #ea7c3918;border-radius:12px}
+#launch span{font-family:"Space Grotesk",sans-serif;font-weight:700}
+.training button{min-height:37px}
+.training #lesson{color:#c5eeff}
+.training #gentle i{border-color:#adbed2a1}
+#hangar .model{position:absolute;right:var(--edge);bottom:calc(12px + var(--bottom));display:flex;
+ background:#0a1120ad;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+ padding:6px 10px 6px 19px;border-radius:14px;border:1px solid #e2edff35;gap:14px}
+.livery{gap:12px}
+.livery b{font-size:16px;letter-spacing:-.005em}
+#finish{color:#e2e8ef;padding-left:11px;min-width:59px;font-size:10px}
+.swatches{gap:1px}
+.swatches button{box-sizing:border-box;position:relative;min-width:34px;height:36px;background:none;border:0;padding:0}
+.swatches button::before{content:'';position:absolute;width:18px;height:18px;
+ border-radius:99px;background:linear-gradient(155deg,#fff5,transparent 55%,#0002),var(--chip);
+ box-shadow:inset 0 1px 2px #fff4,0 1px 3px #0005}
+.swatches button[aria-pressed=true]::before{outline:2px solid #fff;outline-offset:3px}
+#ember{--chip:#ff8b46}#lagoon{--chip:#35deda}#orchid{--chip:#df84ff}#pearl{--chip:#fff}
+#tour{position:fixed;inset:0;z-index:5;outline:0;padding:calc(10px + var(--top)) var(--edge) calc(9px + var(--bottom));
+ display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+ background:linear-gradient(180deg,#04091cb8,transparent 26%,transparent 73%,#04091699)}
+.tourHeading{width:100%;justify-content:space-between;text-shadow:0 1px 8px #07101d99}
+#counter{font:500 12px var(--mono);letter-spacing:.15em;color:#ffd4b4}
+#locationName{margin:5px 0;font-size:clamp(24px,3.4vw,52px);letter-spacing:-.055em;line-height:1.07}
+.tourDock{padding:5px;gap:3px;border:1px solid #eff7ff31;border-radius:17px;background:#080f20c9;backdrop-filter:blur(14px)}
+#tour .tourDock button{width:44px;height:42px;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+#tour #playback{color:var(--orange);background:#fff1}
+#prevSite svg{transform:rotate(180deg)}
+#tourTime svg{color:#ffd9aa}
+#tourMusic[aria-pressed=true] svg{color:#ffad71}
+@media(max-width:380px){#tour .tourDock button{width:39px}}
+.tourProgress{position:absolute;bottom:0;left:0;right:0;height:3px;background:#0d1927b0}
+#tourLine{background:#ffb77c;display:block;height:100%;transform-origin:left}
+#tour.clean{background:none;cursor:pointer}
+#tour.clean>*{visibility:hidden}
+@media(hover:hover){
+ .skyTools button:enabled:hover,#tour button:hover,#tour .tourDock button:hover,#command:hover{background:#26344e}
+ #missions button:hover{border-color:#d5e1f4}
+ #launch:enabled:hover{filter:brightness(1.07)}
+ .swatches button:hover::before{transform:scale(1.15)}
+}
+@media(max-height:785px),(max-width:920px){
+ #hangar{padding-top:var(--top);padding-bottom:var(--bottom)}
+ #missions button{height:47px;font-size:15px}
+ #flightForm{padding:11px 0}
+ h1{font-size:clamp(46px,5vw,62px);margin:6px 0 17px}
+ #startView{margin-top:12px}
+ #launch{height:49px}
+}
+@media(max-width:960px){
+ #hangar{--edge:clamp(16px,3.4vw,32px)}
+ #hangar header{gap:8px}
+ .event{display:none}
+ #flightForm{width:clamp(310px,42vw,372px)}
+ .skyTools button,#command{font-size:13px}
+ #missions button{padding:0 11px}
+ #hangar .model{gap:6px}
+ .livery span{display:none}
+}
+@media(max-width:680px) and (orientation:portrait){
+ #hangar{background:linear-gradient(180deg,#07112373 0%,transparent 15%,transparent 27%,#080f21ae 46%,#090f1dfa 69%);padding:var(--top) var(--left) var(--bottom)}
+ #hangar .model{top:calc(36% - 7px);right:var(--right);bottom:auto;padding:1px 5px;height:38px}
+ #turntable{inset:10% 3% 58%}
+ .livery{display:none}
+ .swatches button{height:34px;min-width:31px}
+ .swatches button::before{width:16px;height:16px}
+ .skyTools{gap:5px}
+ #hangar header .brand{font-size:0;gap:0}
+ .skyTools button,#command,#fidelity{height:35px;padding:0 9px;font-size:12px;gap:3px}
+ #hangarTime{width:34px}
+ #command svg{display:none}
+ #fidelity{max-width:63px;padding:0 5px}
+ #flightForm{width:100%;max-width:510px;justify-self:center;padding:10px 0}
+ h1{font-size:clamp(36px,10vw,54px);margin:5px 0 13px}
+ #missions button{height:46px}
+ #missionHint{font-size:13px;margin-top:6px}
+ .training button{min-height:35px;font-size:13px}
+ #startView{margin-top:10px}
+ #counter{font-size:10px}
+ #tour{padding-left:var(--left);padding-right:var(--right)}
+}
+@media(max-width:680px) and (orientation:portrait) and (max-height:740px){
+ #hangar{grid-template-rows:auto minmax(136px,1fr) auto auto}
+ #hangar .model{top:calc(35% - 6px)}
+ h1{font-size:34px;margin:3px 0 11px}
+ #missions button,#launch{height:42px}
+ #startView button{height:32px}
+ .fields{margin:7px 0}
+ #hangar header{gap:4px}
+ .training button{font-size:12px;min-height:32px}
+ .eyebrow{display:none}
+}
+@media(max-width:680px) and (orientation:portrait) and (max-height:625px){
+ #hangar .model{display:none}
+ #hangar{grid-template-rows:auto minmax(110px,1fr) auto auto}
+}
+@media(max-width:370px){
+ #hangar header .brand{display:none}
+ #missions button{padding:0 6px;font-size:14px}
+}
+@media(max-height:540px) and (orientation:landscape){
+ #hangar{padding:8px var(--left);grid-template-rows:auto 1fr auto}
+ #hangar .model{right:12px;bottom:12px;padding:1px 5px}
+ #flightForm{width:min(465px,66vw);padding:4px 0}
+ h1{font-size:30px;margin:0 0 9px}
+ #turntable{left:67%}
+ #missions button{height:39px;padding:0 3px;font-size:13px}
+ #missionHint{margin-top:5px}
+ #startView{margin-top:6px}
+ #launch{height:40px}
+ .livery{display:none}
+ #fidelity,#command,.skyTools button{height:33px}
+ .training button{min-height:28px;font-size:12px}
+}
+@media(max-height:410px) and (orientation:landscape){
+ h1{font-size:24px;margin:0 0 5px}
+ #missions button,#launch{height:34px}
+ #hangar header .brand{font-size:14px}
+}
+@media(max-width:620px) and (orientation:landscape){
+ #hangar .model,.event{display:none}
+ #flightForm{width:71vw}
+ #hangar header .brand{font-size:0;gap:0}
+ #missions button{font-size:12px;padding:0}
+}

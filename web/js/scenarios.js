@@ -365,7 +365,6 @@ export class Pilot extends Scenario {
   }
   onStart() {
     this.applyView();
-    this.ctx.toast('Left stick: throttle and yaw. Right stick: pitch and roll. Beat ACE and BOLT round the bay.', 5600);
   }
   // AR was started after this scenario was chosen: take the seat now
   onLive() { this.applyView(); }
@@ -697,6 +696,8 @@ export class Pilot extends Scenario {
     );
     c.hud.rows([
       { k: 'Position', v: `${ORDINAL[this.place - 1]} of 3`, cls: this.place === 1 ? 'ok' : '' },
+      { k: 'Left stick', v: 'Climb and turn' },
+      { k: 'Right stick', v: 'Move and strafe' },
       { k: 'Ring', v: this.finished ? 'Finished' : `${this.gate + 1} / ${this.gates.length} · ${next?.name || ''}` },
       { k: 'Speed', v: `${kmh} km/h${boosting ? ' · boost' : ''}` },
       { k: 'Altitude', v: `${Math.round(d.pos.y)} m` },

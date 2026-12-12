@@ -1,167 +1,182 @@
 <!doctype html>
-<html lang="en" mode="ios">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Bay AR" />
   <meta name="theme-color" content="#0b1220" />
-  <title>Marina Bay AR</title>
+  <title>Skyport · Marina Bay AR</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
-  <!-- Ionic: iOS-style UI components (web components, no build step) -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/ionic.bundle.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/palettes/dark.always.css" />
-  <link rel="stylesheet" href="css/app.css" />
-  <script type="module" src="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/dist/ionic/ionic.esm.js"></script>
+  <link rel="stylesheet" href="skyport/fly.css" />
+  <link rel="stylesheet" href="css/skyport.css" />
   <script type="importmap">
-    {
-      "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
-      }
-    }
+    {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
   </script>
 </head>
 <body>
-  <video id="camera" playsinline muted autoplay></video>
-  <canvas id="scene"></canvas>
-  <div id="labels" aria-hidden="true"></div>
-  <div id="pointers" aria-hidden="true"></div>
-  <div id="flash"></div>
-  <div id="reticle" aria-hidden="true"></div>
-
-  <!-- Start screen: AR needs a tap before iOS grants camera and motion access -->
-  <div id="loader">
-    <div class="loader-card">
-      <img class="hero-drone" src="assets/dl01.svg" alt="" />
-      <p class="kicker">Singapore · Camera AR</p>
-      <h1>Marina Bay AR</h1>
-      <p id="loader-status">Loading city…</p>
-      <ion-progress-bar id="loader-bar" value="0"></ion-progress-bar>
-      <div id="start-actions" hidden>
-        <ion-button id="btn-start-ar" expand="block" size="large" shape="round">
-          <ion-icon slot="start" name="camera"></ion-icon>
-          Start AR
-        </ion-button>
-        <p class="hint">Uses your camera and motion sensors. Nothing is recorded or uploaded.</p>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="logo" viewBox="0 0 32 32"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="board" viewBox="0 0 24 24"><path d="m2 12 10-6 10 6-10 6zM2 16l10 6 10-6M12 2v10M8 4l4-2 4 2"/></symbol>
+    <symbol id="sprint" viewBox="0 0 24 24"><path d="M4 21V4c5-4 10 4 16 0v10c-6 4-11-4-16 0M4 9c5-4 10 4 16 0M9 3v10m6-8v10"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="m16 8-2.3 5.7L8 16l2.3-5.7L16 8z"/></symbol>
+    <symbol id="delivery" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V14"/></symbol>
+    <symbol id="tag" viewBox="0 0 24 24"><path d="m2 14 8-11 3 6-11 5zM22 10l-8 11-3-6 11-5zM17 3c2 0 4 2 4 4M7 21c-2 0-4-2-4-4"/></symbol>
+    <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></symbol>
+    <symbol id="sound-off" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 0 8 10 7 7 0 0 1-8-10z"/></symbol>
+    <symbol id="align" viewBox="0 0 24 24"><path d="m3 12 18-9-9 18-1-8z"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4"/><path d="m5.5 5.5 3.7 3.7m5.6 5.6 3.7 3.7m-13 0 3.7-3.7m5.6-5.6 3.7-3.7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="settingsIcon" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+  </svg>
+  <video id="lens" muted playsinline aria-hidden="true"></video>
+  <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
+  <main id="hangar">
+    <header>
+      <strong class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>SKYPORT</strong>
+      <div class="skyTools">
+        <button id="watch" type="button" disabled><svg><use href="#play"/></svg>Flyover</button>
+        <button id="openOptions" type="button" aria-label="Flight settings" aria-haspopup="dialog" aria-controls="options"><svg><use href="#settingsIcon"/></svg></button>
+      </div>
+    </header>
+    <div id="turntable" role="slider" aria-label="Rotate drone" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0"></div>
+    <form id="flightForm">
+      <p class="eyebrow"><span class="dot"></span> Singapore</p>
+      <h1>Marina Bay</h1>
+      <div id="missions" role="group" aria-label="Mission">
+        <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
+          <span>Explore<small>Scan five landmarks around the bay.</small></span></button>
+        <button type="button" data-mission="delivery" aria-pressed="false"><svg><use href="#delivery"/></svg>
+          <span>Delivery<small>Carry parcels between rooftops.</small></span></button>
+        <button type="button" data-mission="tag" aria-pressed="false"><svg><use href="#tag"/></svg>
+          <span>Air tag<small>Catch the practice drone, then fly clear.</small></span></button>
+        <button type="button" data-mission="sprint" aria-pressed="false"><svg><use href="#sprint"/></svg>
+          <span>Sprint<small>Race through eight gates against the clock.</small></span></button>
+      </div>
+      <p id="missionHint" aria-live="polite">Scan five landmarks around the bay.</p>
+      <div class="launches">
+        <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Loading city…</span></button>
+        <button type="submit" id="launch" disabled><span>Fly in 3D</span><svg><use href="#arrow"/></svg></button>
+      </div>
+      <p id="privacy">AR uses your camera and motion. Video stays on your device.</p>
+      <p id="fault" hidden role="alert"></p>
+    </form>
+    <footer>
+      <a id="classic" href="classic.html">Classic AR <svg><use href="#arrow"/></svg></a>
+      <span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span>
+    </footer>
+  </main>
+  <dialog id="options" aria-labelledby="optionsTitle">
+    <div class="optionsHead"><h2 id="optionsTitle">Flight settings</h2>
+      <button id="closeOptions" type="button" aria-label="Close settings" autofocus><svg><use href="#close"/></svg></button>
+    </div>
+    <div class="optionRow">
+      <div class="livery"><b>DL-01</b><span id="finish">Ember</span></div>
+      <div class="swatches" role="group" aria-label="Drone finish">
+        <button id="ember" type="button" aria-label="Ember orange" aria-pressed="true"></button>
+        <button id="lagoon" type="button" aria-label="Lagoon blue" aria-pressed="false"></button>
+        <button id="orchid" type="button" aria-label="Orchid purple" aria-pressed="false"></button>
+        <button id="pearl" type="button" aria-label="Pearl white" aria-pressed="false"></button>
       </div>
     </div>
-  </div>
-
-  <!-- Top bar -->
-  <header id="topbar" hidden>
-    <ion-chip id="place-chip" class="glass">
-      <ion-icon name="location"></ion-icon>
-      <ion-label id="place-label">Tabletop</ion-label>
-    </ion-chip>
-    <div class="top-actions">
-      <ion-button id="btn-capture" class="round glass" fill="clear" aria-label="Take a photo">
-        <ion-icon slot="icon-only" name="camera-outline"></ion-icon>
-      </ion-button>
-      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Switch between daylight and night hologram">
-        <ion-icon slot="icon-only" name="moon-outline"></ion-icon>
-      </ion-button>
-      <ion-button id="btn-settings" class="round glass" fill="clear" aria-label="Settings">
-        <ion-icon slot="icon-only" name="options-outline"></ion-icon>
-      </ion-button>
+    <div class="optionRow"><label for="fidelity">Graphics</label>
+      <select id="fidelity"><option value="auto">Auto</option><option value="high">Ultra</option><option value="low">Eco</option></select>
     </div>
-  </header>
-
-  <!-- Shown only while the phone's motion sensors are blocked -->
-  <button id="motion-fix" class="glass" type="button" hidden>
-    <ion-icon name="phone-portrait-outline"></ion-icon>
-    <span>Sensors off, tracking by camera</span>
-    <b>Turn on</b>
-  </button>
-
-  <!-- Scenario HUD -->
-  <ion-card id="hud" class="glass" hidden>
-    <ion-card-header>
-      <div class="hud-head">
-        <ion-card-title id="hud-title">Scenario</ion-card-title>
-        <span id="hud-summary"></span>
-        <ion-note id="hud-clock">00:00</ion-note>
-        <ion-icon id="hud-chevron" name="chevron-down"></ion-icon>
+    <div class="optionRow"><span>Lighting</span>
+      <button type="button" id="hangarTime" aria-label="Switch to daylight" disabled><svg><use href="#sun"/></svg><span>Daylight</span></button>
+    </div>
+    <div class="training">
+      <button id="gentle" type="button" aria-pressed="false"><i></i>Gentle controls</button>
+      <button id="lesson" type="button" disabled><svg><use href="#explore"/></svg><span>First flight lesson</span></button>
+    </div>
+  </dialog>
+  <section id="tour" tabindex="-1" hidden aria-label="Marina Bay flyover">
+    <div class="tourHeading">
+      <div><p id="counter">01 / 11</p><h2 id="locationName">Kite 27</h2></div>
+      <button type="button" id="endTour" aria-label="Return to hangar"><svg><use href="#close"/></svg>Exit</button>
+    </div>
+    <div class="tourDock">
+      <button type="button" id="prevSite" aria-label="Previous view"><svg><use href="#next"/></svg></button>
+      <button type="button" id="playback" aria-label="Pause"><svg><use href="#pause"/></svg></button>
+      <button type="button" id="nextSite" aria-label="Next view"><svg><use href="#next"/></svg></button>
+      <button type="button" id="tourMusic" aria-label="Play music" aria-pressed="false"><svg><use href="#sound-off"/></svg></button>
+      <button type="button" id="tourTime" aria-label="Switch to daylight"><svg><use href="#sun"/></svg></button>
+      <button type="button" id="clean" aria-label="Hide controls" title="Hide controls"><svg><use href="#focus"/></svg></button>
+    </div>
+    <div class="tourProgress"><i id="tourLine"></i></div>
+  </section>
+  <section id="hud" hidden aria-label="Flight controls">
+    <svg id="plot" hidden aria-hidden="true">
+      <path id="routeLine"/>
+      <g id="plotGoal"><circle r="11"/><circle r="5"/></g>
+      <g id="plotPilot"><circle r="14"/><path d="M0 -10 8 8 0 4 -8 8Z"/></g>
+    </svg>
+    <div class="flightbar">
+      <button id="exit" title="Return to hangar (Esc)" aria-label="Return to hangar"><svg><use href="#close"/></svg></button>
+      <div class="pilot" hidden><b id="identity"></b><div id="signal"></div></div>
+      <button id="view" title="Cycle camera (C)"><svg><use href="#camera"/></svg><span>Chase</span></button>
+      <div id="tableTools" hidden>
+        <button id="cameraToggle" title="Use or stop camera" aria-pressed="false"><svg><use href="#camera"/></svg><span>Use camera</span></button>
+        <button id="centerTable" title="Recenter model (R)" aria-label="Recenter model"><svg><use href="#focus"/></svg><span>Recenter</span></button>
+        <button id="followTable" title="Follow your drone" aria-label="Follow your drone" aria-pressed="false"><svg><use href="#align"/></svg><span>Follow</span></button>
       </div>
-    </ion-card-header>
-    <ion-card-content>
-      <div id="hud-body"></div>
-      <div id="hud-actions"></div>
-    </ion-card-content>
-  </ion-card>
-
-  <!-- Fly: two gimbals laid out like a real transmitter (mode 2) -->
-  <div id="sticks" hidden>
-    <div class="gimbal" id="stick-left">
-      <div class="gimbal-well"></div>
-      <div class="gimbal-shaft"></div>
-      <div class="gimbal-knob"></div>
-      <span class="stick-hint">throttle · yaw</span>
+      <button id="table" title="Toggle tabletop (T)" aria-pressed="false"><svg><use href="#board"/></svg><span>Tabletop</span><span class="chaseLabel">3D</span></button>
+      <button id="light" aria-label="Switch day or night" title="Switch day or night"><svg><use href="#sun"/></svg></button>
+      <button id="sound" aria-label="Toggle sound" title="Toggle sound"><svg><use href="#sound-off"/></svg></button>
+      <button id="assist" hidden title="Ask command for help" aria-label="Ask command for help" disabled><svg><use href="#help"/></svg><span>Help</span></button>
     </div>
-    <div class="gimbal" id="stick-right">
-      <div class="gimbal-well"></div>
-      <div class="gimbal-shaft"></div>
-      <div class="gimbal-knob"></div>
-      <span class="stick-hint">pitch · roll</span>
+    <div id="countdown" hidden></div>
+    <div id="banner">
+      <div class="mode">
+        <span id="mode"></span><span id="round"></span>
+        <div id="guide" hidden><svg><use href="#align"/></svg><span id="range"></span></div>
+      </div>
+      <h2 id="objective" aria-live="polite"></h2>
+      <p id="action"></p>
+      <div id="toast" hidden role="status"></div>
+      <p id="detail" hidden></p>
+      <div id="progress"><div></div></div>
+      <button id="ack" hidden>Acknowledge</button>
+      <button id="skip" hidden>Skip lesson</button>
     </div>
-  </div>
-  <ion-button id="btn-view" class="glass" fill="clear" shape="round" size="small" hidden>
-    <ion-icon slot="start" name="videocam-outline"></ion-icon>
-    <span id="view-label">Chase</span>
-  </ion-button>
-  <div id="bigtext" aria-live="polite"></div>
-
-  <!-- Bottom dock: row 1 where you are, row 2 what the drones are doing -->
-  <nav id="dock" hidden>
-    <div id="viewpoints" class="chips" role="group" aria-label="View"></div>
-    <div id="scenarios" class="scenario-row glass" role="group" aria-label="Scenario">
-      <ion-button data-scenario="delivery" fill="clear">
-        <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Deliver</span></div>
-      </ion-button>
-      <ion-button data-scenario="pilot" fill="clear">
-        <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly</span></div>
-      </ion-button>
-      <ion-button data-scenario="intercept" fill="clear">
-        <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
-      </ion-button>
+    <div id="compass" aria-label="Heading"><div></div><b id="heading"></b></div>
+    <div id="peers"></div>
+    <div id="sticks">
+      <div class="stick" id="left" aria-label="Yaw and lift"><i></i><b>Yaw / Lift</b><small>← ↑ ↓ →</small></div>
+      <div class="stick" id="right" aria-label="Move"><i></i><b>Move</b><small>W A S D</small></div>
     </div>
-  </nav>
-
-  <!-- Settings sheet -->
-  <ion-modal id="settings" trigger="btn-settings" initial-breakpoint="0.6" handle="true">
-    <ion-header>
-      <ion-toolbar>
-        <ion-title>Settings</ion-title>
-      </ion-toolbar>
-    </ion-header>
-    <ion-content>
-      <ion-list inset="true">
-        <ion-item><ion-toggle id="opt-sound">Sound effects</ion-toggle></ion-item>
-        <ion-item><ion-toggle id="opt-night">Night hologram</ion-toggle></ion-item>
-        <ion-item><ion-toggle id="opt-shadows" checked>Shadows</ion-toggle></ion-item>
-        <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
-      </ion-list>
-      <ion-list inset="true">
-        <ion-item>
-          <ion-icon slot="start" name="compass-outline"></ion-icon>
-          <ion-label>Tracking</ion-label>
-          <ion-note slot="end" id="motion-status">Not started</ion-note>
-        </ion-item>
-        <ion-item button id="opt-recenter" detail="false">
-          <ion-icon slot="start" name="scan-outline"></ion-icon>
-          <ion-label>Recenter the city in front of me</ion-label>
-        </ion-item>
-      </ion-list>
-      <ion-note class="credits">Map data © OpenStreetMap contributors (ODbL). Drone: DL-01 from the BrainHack 27 Drone Lab.</ion-note>
-    </ion-content>
-  </ion-modal>
-
-  <div id="stats" hidden></div>
-
-  <script type="module" src="js/main.js"></script>
+    <div class="bottom">
+      <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg>Face goal</button>
+      <div class="metrics">
+        <span><b id="speed">0</b>km/h</span>
+        <span><b id="alt">125</b>m alt</span>
+        <span><b id="score">0</b>pts</span>
+      </div>
+    </div>
+    <div id="hint">Use the sticks or keyboard. Release to hover.</div>
+    <div class="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
+  </section>
+  <dialog id="complete">
+    <p class="eyebrow">MISSION COMPLETE</p>
+    <h2 id="result"></h2>
+    <p id="summary"></p>
+    <ol id="splits" hidden aria-label="Gate times"></ol>
+    <button id="again">Fly again <svg><use href="#arrow"/></svg></button>
+    <button id="change">Change mission</button>
+  </dialog>
+  <script type="module" src="js/home.js"></script>
 </body>
 </html>

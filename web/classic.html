@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" mode="ios">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Bay AR" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>Marina Bay · Classic AR</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <!-- Ionic: iOS-style UI components (web components, no build step) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/ionic.bundle.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/css/palettes/dark.always.css" />
+  <link rel="stylesheet" href="css/app.css" />
+  <script type="module" src="https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/dist/ionic/ionic.esm.js"></script>
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
+  </script>
+</head>
+<body>
+  <video id="camera" playsinline muted autoplay></video>
+  <canvas id="scene"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+  <div id="pointers" aria-hidden="true"></div>
+  <div id="flash"></div>
+  <div id="reticle" aria-hidden="true"></div>
+
+  <!-- Start screen: AR needs a tap before iOS grants camera and motion access -->
+  <div id="loader">
+    <a class="back-to-skyport" href="./">← Skyport</a>
+    <div class="loader-card">
+      <img class="hero-drone" src="assets/dl01.svg" alt="" />
+      <p class="kicker">Singapore · Camera AR</p>
+      <h1>Marina Bay AR</h1>
+      <p id="loader-status">Loading city…</p>
+      <ion-progress-bar id="loader-bar" value="0"></ion-progress-bar>
+      <div id="start-actions" hidden>
+        <ion-button id="btn-start-ar" expand="block" size="large" shape="round">
+          <ion-icon slot="start" name="camera"></ion-icon>
+          Start AR
+        </ion-button>
+        <p class="hint">Uses your camera and motion sensors. Nothing is recorded or uploaded.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top bar -->
+  <header id="topbar" hidden>
+    <ion-chip id="place-chip" class="glass">
+      <ion-icon name="location"></ion-icon>
+      <ion-label id="place-label">Tabletop</ion-label>
+    </ion-chip>
+    <div class="top-actions">
+      <ion-button id="btn-capture" class="round glass" fill="clear" aria-label="Take a photo">
+        <ion-icon slot="icon-only" name="camera-outline"></ion-icon>
+      </ion-button>
+      <ion-button id="btn-time" class="round glass" fill="clear" aria-label="Switch between daylight and night hologram">
+        <ion-icon slot="icon-only" name="moon-outline"></ion-icon>
+      </ion-button>
+      <ion-button id="btn-settings" class="round glass" fill="clear" aria-label="Settings">
+        <ion-icon slot="icon-only" name="options-outline"></ion-icon>
+      </ion-button>
+    </div>
+  </header>
+
+  <!-- Shown only while the phone's motion sensors are blocked -->
+  <button id="motion-fix" class="glass" type="button" hidden>
+    <ion-icon name="phone-portrait-outline"></ion-icon>
+    <span>Sensors off, tracking by camera</span>
+    <b>Turn on</b>
+  </button>
+
+  <!-- Scenario HUD -->
+  <ion-card id="hud" class="glass" hidden>
+    <ion-card-header>
+      <div class="hud-head">
+        <ion-card-title id="hud-title">Scenario</ion-card-title>
+        <span id="hud-summary"></span>
+        <ion-note id="hud-clock">00:00</ion-note>
+        <ion-icon id="hud-chevron" name="chevron-down"></ion-icon>
+      </div>
+    </ion-card-header>
+    <ion-card-content>
+      <div id="hud-body"></div>
+      <div id="hud-actions"></div>
+    </ion-card-content>
+  </ion-card>
+
+  <!-- Fly: two gimbals laid out like a real transmitter (mode 2) -->
+  <div id="sticks" hidden>
+    <div class="gimbal" id="stick-left">
+      <div class="gimbal-well"></div>
+      <div class="gimbal-shaft"></div>
+      <div class="gimbal-knob"></div>
+      <span class="stick-hint">throttle · yaw</span>
+    </div>
+    <div class="gimbal" id="stick-right">
+      <div class="gimbal-well"></div>
+      <div class="gimbal-shaft"></div>
+      <div class="gimbal-knob"></div>
+      <span class="stick-hint">pitch · roll</span>
+    </div>
+  </div>
+  <ion-button id="btn-view" class="glass" fill="clear" shape="round" size="small" hidden>
+    <ion-icon slot="start" name="videocam-outline"></ion-icon>
+    <span id="view-label">Chase</span>
+  </ion-button>
+  <div id="bigtext" aria-live="polite"></div>
+
+  <!-- Bottom dock: row 1 where you are, row 2 what the drones are doing -->
+  <nav id="dock" hidden>
+    <div id="viewpoints" class="chips" role="group" aria-label="View"></div>
+    <div id="scenarios" class="scenario-row glass" role="group" aria-label="Scenario">
+      <ion-button data-scenario="delivery" fill="clear">
+        <div class="sc"><ion-icon name="cube-outline"></ion-icon><span>Deliver</span></div>
+      </ion-button>
+      <ion-button data-scenario="pilot" fill="clear">
+        <div class="sc"><ion-icon name="game-controller-outline"></ion-icon><span>Fly</span></div>
+      </ion-button>
+      <ion-button data-scenario="intercept" fill="clear">
+        <div class="sc"><ion-icon name="shield-checkmark-outline"></ion-icon><span>Counter-drone</span></div>
+      </ion-button>
+    </div>
+  </nav>
+
+  <!-- Settings sheet -->
+  <ion-modal id="settings" trigger="btn-settings" initial-breakpoint="0.6" handle="true">
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Settings</ion-title>
+      </ion-toolbar>
+    </ion-header>
+    <ion-content>
+      <ion-list inset="true">
+        <ion-item><ion-toggle id="opt-sound">Sound effects</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-night">Night hologram</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-shadows" checked>Shadows</ion-toggle></ion-item>
+        <ion-item><ion-toggle id="opt-stats">Frame rate</ion-toggle></ion-item>
+      </ion-list>
+      <ion-list inset="true">
+        <ion-item>
+          <ion-icon slot="start" name="compass-outline"></ion-icon>
+          <ion-label>Tracking</ion-label>
+          <ion-note slot="end" id="motion-status">Not started</ion-note>
+        </ion-item>
+        <ion-item button id="opt-recenter" detail="false">
+          <ion-icon slot="start" name="scan-outline"></ion-icon>
+          <ion-label>Recenter the city in front of me</ion-label>
+        </ion-item>
+      </ion-list>
+      <ion-item href="./" detail="true">Back to Skyport</ion-item>
+      <ion-note class="credits">Map data © OpenStreetMap contributors (ODbL). Drone: DL-01 from the BrainHack 27 Drone Lab.</ion-note>
+    </ion-content>
+  </ion-modal>
+
+  <div id="stats" hidden></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

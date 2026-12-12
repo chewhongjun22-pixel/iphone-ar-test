@@ -6,6 +6,7 @@ import { dirname, resolve, posix, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strict as assert } from 'node:assert';
 import vm from 'node:vm';
+import { soloPilot } from './solo.mjs';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const source = resolve(root, '../public');
@@ -24,13 +25,6 @@ const entries = {};
 const visiting = new Set();
 const key = name => 'skyport' + name;
 
-function soloPilot(code) {
-  // Do not offer operator actions or attempt a WebSocket handshake from disk.
-  assert.match(code, /function connect\(\)/);
-  return code.replace(/function connect\(\)\s*\{[\s\S]*?\n\}/,
-    "function connect(){disconnect();put('signal','Solo practice')}")
-    .replace(/byId\('command'\)\.href=[^;\n}]+/, "byId('command').href='#console'");
-}
 function demoConsole(code) {
   assert.match(code, /demo=qs\.has\('demo'\)/);
   return code.replace("demo=qs.has('demo')", "demo=true")

@@ -11,6 +11,7 @@
     "ios:assets": "node scripts/bake.mjs && node scripts/postcard.mjs && node scripts/preflight.mjs",
     "ios:check": "node scripts/preflight.mjs",
     "test": "node --experimental-vm-modules --test --test-concurrency=3 tests/*.mjs",
-    "build": "node scripts/preflight.mjs && node --experimental-vm-modules scripts/preview.mjs preview && node --experimental-vm-modules scripts/desk.mjs preview"
+    "build:web": "node --experimental-vm-modules scripts/web.mjs",
+    "build": "node scripts/preflight.mjs && npm run build:web && node --experimental-vm-modules scripts/preview.mjs preview && node --experimental-vm-modules scripts/desk.mjs preview"
   }
 }

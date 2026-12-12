@@ -12,3 +12,9 @@ ios/**/*.swift text eol=lf
 *.bin binary
 *.woff2 binary
 preview/Skyport-*.html text eol=lf -diff linguist-generated=true
+web/skyport/* text eol=lf linguist-generated=true
+web/vendor/three.module.js text eol=lf -diff linguist-vendored=true
+web/vendor/BufferGeometryUtils.js text eol=lf linguist-vendored=true
+web/assets/fonts/*.txt text eol=lf
+web/vendor/three-LICENSE.txt text eol=lf
+web/data/missions.json text eol=lf

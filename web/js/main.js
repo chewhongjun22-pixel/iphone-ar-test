@@ -17,7 +17,10 @@ const loader = {
     $('#loader-status').textContent = text;
     if (frac != null) $('#loader-bar').value = frac;
   },
-  done() { $('#loader').classList.add('done'); },
+  done() {
+    $('#loader').classList.add('done');
+    $('#loader').inert = true;
+  },
   ready() {
     $('#loader-status').textContent = 'Marina Bay, floating in your room.';
     $('#loader-bar').hidden = true;
@@ -25,7 +28,7 @@ const loader = {
   },
 };
 
-let currentToast = null;
+let currentToast = null, launchTip;
 const toast = async (message, duration = 2800, buttons) => {
   currentToast?.dismiss();
   const t = document.createElement('ion-toast');
@@ -423,7 +426,9 @@ const startAR = async () => {
       state.scenario?.onLive?.();
       // the first gyro reading lands a moment later: aim again once it has
       setTimeout(() => { if (state.live) { recenter(); fitTable(); layoutAR(); } }, 400);
-      toast('Drag to spin or push away, pinch to resize. Recenter brings the city to where you point.', 5000);
+      if (launchTip) toast(...launchTip);
+      else if (state.scenarioKey !== 'pilot') toast('Drag to spin the city. Pinch to resize. Tap Recenter to bring it back.', 4500);
+      launchTip = null;
     } else {
       applyBackground();
     }
@@ -620,7 +625,12 @@ const ctx = {
   get anchors() { return landmarks.anchors; },
   get data() { return data; },
   get bounds() { return city.bounds; },
-  hud, toast, labels, sfx,
+  hud, labels, sfx,
+  toast(...args) {
+    // A scenario bookmark can prepare the game before the camera is running.
+    if (!state.live) { launchTip = args; return; }
+    return toast(...args);
+  },
   // jump onto the scenario's current drone ("Drone FPV")
   ride: () => { if (state.live && viewpoints.find((v) => v.fpv)?.drone()) selectViewpoint('fpv'); },
   leaveRide: () => { if (riding()) selectViewpoint('table'); },
@@ -645,6 +655,7 @@ const ctx = {
 const riding = () => state.live && state.ar.mode === 'stand' && !!state.ar.viewpoint?.fpv;
 
 const setScenario = (key) => {
+  if (state.live) currentToast?.dismiss();
   if (state.scenario) {
     state.scenario.stop();
     state.scenario = null;
@@ -652,7 +663,7 @@ const setScenario = (key) => {
   const same = state.scenarioKey === key;
   state.scenarioKey = null;
   document.querySelectorAll('#scenarios ion-button').forEach((b) => b.classList.remove('active'));
-  if (same || !key || !SCENARIOS[key]) {
+  if (same || !key || !Object.hasOwn(SCENARIOS, key)) {
     hud.close();
     state.scenario = new SCENARIOS.ambient(ctx); // a few drones always keep the city alive
   } else {

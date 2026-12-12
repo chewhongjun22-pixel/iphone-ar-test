@@ -1,0 +1,318 @@
+// Simulation mirrors Flight.swift. The map, waypoints and relay coordinates
+// use metres east, up, south. Positive yaw turns the nose toward the west.
+import { Sprint } from './sprint.js';
+
+const standard = { dead:.05, linear:.64, speed:68, climb:32, yaw:2.1, yawGain:11, accel:7, brake:8 };
+const gentle = { dead:.10, linear:.55, speed:42, climb:21, yaw:1.24, yawGain:9, accel:4.8, brake:10 };
+const axis = (v, preset) => {
+  const t = Math.min(1, Math.max(0, (Math.abs(v) - preset.dead) / (1-preset.dead)));
+  return Math.sign(v) * t * (preset.linear + t * (1-preset.linear));
+};
+const wrap = a => Math.atan2(Math.sin(a),Math.cos(a));
+export const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+
+// Camera state stays outside the pilot pose sent to C3. Collapse the boom
+// immediately at walls, then use a damped return as the airframe clears them.
+export class ChaseRig {
+  constructor() {
+    this.space={};
+    this.reset();
+  }
+  reset() {
+    this.fraction=1;
+    this.leadX=this.leadY=this.leadZ=this.fovKick=0;
+  }
+  sample(game,dt,angle,arm,rise,reduced) {
+    const {p,v,field}=game;
+    const s=Math.sin(angle),c=Math.cos(angle);
+    let free=1;
+    // The city height grid is spaced every four metres. Include the end of
+    // the boom and a narrow shoulder on both sides of the near plane.
+    const steps=Math.ceil(arm/2);
+    sweep: for(let i=1;i<=steps;i++) {
+      const f=i/steps;
+      const x=p.x+s*arm*f,y=p.y+rise*f,z=p.z+c*arm*f;
+      for(let side=-1.5;side<=1.5;side+=1.5) {
+        const cell=field.around(x+side*c,z-side*s,y,this.space);
+        if(y<=cell.floor+2||y>=cell.ceiling-2) {
+          free=Math.max(0,(i-2)/steps);break sweep;
+        }
+      }
+    }
+    this.fraction=Math.min(free,this.fraction+(free-this.fraction)*(1-Math.exp(-4*dt)));
+    const k=1-Math.exp(-5*dt);
+    this.fovKick=reduced?0:this.fovKick+(Math.min(4.5,game.speed*.066)-this.fovKick)*k;
+    this.leadX=reduced?0:this.leadX+(v.x*.135-this.leadX)*k;
+    this.leadY=reduced?0:this.leadY+(v.y*.16-this.leadY)*k;
+    this.leadZ=reduced?0:this.leadZ+(v.z*.135-this.leadZ)*k;
+    return this.fraction;
+  }
+}
+
+export class Flight {
+  constructor(mission, routes, field, options={}) {
+    this.mission = mission;
+    this.route = routes[mission] || [];
+    this.field = field;
+    this.p = { x:-245, y:125, z:80 };
+    this.v = { x:0, y:0, z:0 };
+    this.yaw = this.turn = this.pitch = this.roll = this.elapsed = 0;
+    this.dwell = this.stage = this.points = this.blockedUntil = 0;
+    this.practiceScore = this.practiceTime = this.nextCatch = 0;
+    this.separated = true;
+    this.peers = [];
+    this.me = this.order = this.bot = null;
+    this.response = options.gentle || mission==='lesson' ? gentle : standard;
+    this.ratings = [];
+    this.resetApproach();
+    this.space = {};
+    if (mission==='sprint') {
+      this.sprint = new Sprint(options);
+      this.route = this.sprint.route;
+    }
+    this.checkpoint = this.route[0];
+    if (mission==='lesson') {
+      this.route=[
+        {name:'Lift buoy',x:-245,y:150,z:-12,radius:22},
+        {name:'Turn buoy',x:-140,y:150,z:-60,radius:32},
+        {name:'Hover buoy',x:-140,y:150,z:-60,radius:43}
+      ];
+      this.checkpoint=this.route[0];
+    }
+    if (this.checkpoint) this.yaw = this.bearing(this.checkpoint);
+    this.sprint?.start(this.p,this.yaw);
+    if (mission === 'tag') this.tag(0);
+  }
+
+  get score() { return this.bot ? this.practiceScore : this.points; }
+  get speed() { return Math.hypot(this.v.x,this.v.y,this.v.z); }
+  get cargo() { return this.mission==='delivery' && this.stage%2===1; }
+  get complete() { return this.mission!=='tag' && this.stage===this.route.length; }
+  get goal() { return this.order || this.checkpoint; }
+  get chasing() { return this.mission==='tag' && !!(this.bot || this.me?.it); }
+  get cooldown() {
+    if(this.bot) return Math.max(0,Math.ceil(this.nextCatch-this.practiceTime));
+    return Math.max(this.me?.cooldown||0,this.checkpoint?.cooldown||0);
+  }
+  get rating() {
+    return this.ratings.length?Math.round(this.ratings.reduce((a,b)=>a+b,0)/this.ratings.length):0;
+  }
+  get limit() { return this.mission==='explore' ? 25 : 12; }
+  bearing(to) { return Math.atan2(this.p.x-to.x,this.p.z-to.z); }
+  face() { if(this.mission!=='lesson') this.align = true; }
+
+  // Test the airframe footprint on both sides of elevated decks.
+  clearance(x,z) {
+    let floor=10, ceiling=380;
+    for(let dx=-4;dx<=4;dx+=4) for(let dz=-4;dz<=4;dz+=4) {
+      const c = this.field.around(x+dx,z+dz,this.p.y,this.space);
+      floor = Math.max(floor,c.floor+6);
+      ceiling = Math.min(ceiling,c.ceiling-6);
+    }
+    this.space.floor=floor;
+    this.space.ceiling=ceiling;
+    return this.space;
+  }
+  integrate(dt,stick) {
+    const r=this.response;
+    const yaw=axis(stick.yaw,r), forward=axis(stick.forward,r), strafe=axis(stick.strafe,r), lift=axis(stick.lift,r);
+    const blend=1-Math.exp(-r.yawGain*dt);
+    if (yaw || !this.goal) this.align=false;
+    if (this.align) {
+      const delta = wrap(this.bearing(this.goal)-this.yaw);
+      this.turn = Math.min(r.yaw,Math.max(-r.yaw,delta*9));
+      if (Math.abs(delta)<.015) { this.turn=0; this.align=false; }
+    } else this.turn+=(-r.yaw*yaw-this.turn)*blend;
+    this.yaw=wrap(this.yaw+this.turn*dt);
+    const ratio=r.speed/Math.max(1,Math.hypot(forward,strafe)), c=Math.cos(this.yaw), s=Math.sin(this.yaw);
+    const gain=1-Math.exp(-(forward||strafe||lift?r.accel:r.brake)*dt);
+    const {p,v}=this;
+    v.x+=((strafe*c-forward*s)*ratio-v.x)*gain;
+    v.y+=(r.climb*lift-v.y)*gain;
+    v.z+=((-strafe*s-forward*c)*ratio-v.z)*gain;
+    this.roll+=(.38*strafe-.09*this.turn*forward-this.roll)*blend;
+    this.pitch+=(.29*forward-this.pitch)*blend;
+    // Slide along walls and let the player climb clear of obstacles.
+    for(const dir of ['x','z']) {
+      if (!v[dir]) continue;
+      const next=p[dir]+v[dir]*dt;
+      const cell=this.clearance(dir==='x'?next:p.x,dir==='z'?next:p.z);
+      if (Math.abs(next)<=(dir==='x'?1520:1350) && p.y>=cell.floor && p.y<=cell.ceiling) p[dir]=next;
+      else {
+        if (Math.abs(v[dir])>2) this.blockedUntil=this.elapsed+.75;
+        v[dir]=0;
+      }
+    }
+    const cell=this.clearance(p.x,p.z), y=p.y+v.y*dt;
+    p.y=Math.min(cell.ceiling,Math.max(cell.floor,y));
+    if(y!==p.y) v.y=0;
+  }
+  step(dt,stick) {
+    if (this.complete) return;
+    dt=Math.min(.1,Math.max(0,dt));
+    if(this.sprint) {
+      dt=this.sprint.racingTime(dt);
+      if(!dt) return;
+    }
+    const subdivisions=Math.max(1,Math.ceil(dt*90));
+    if(this.sprint) {
+      for(let i=0;i<subdivisions&&!this.complete;i++) {
+        this.integrate(dt/subdivisions,stick);
+        this.sprint.advance(this,dt/subdivisions);
+      }
+      return;
+    }
+    this.elapsed+=dt;
+    if(this.mission==='lesson') {
+      for(let i=0;i<subdivisions&&!this.complete;i++) this.lesson(dt/subdivisions,stick);
+      return;
+    }
+    for(let i=0;i<subdivisions;i++) this.integrate(dt/subdivisions,stick);
+    if(this.mission==='tag') this.tag(dt);
+    else {
+      const target=this.checkpoint;
+      const range=distance(this.p,target);
+      const hovering=!this.order && range<=target.radius && this.speed<=this.limit;
+      if(this.mission==='delivery') this.approach(dt,range,hovering);
+      if(hovering) this.dwell+=dt;
+      else this.dwell=0;
+      if(this.dwell>=target.hold) {
+        if(this.mission==='delivery') {
+          // Skill ratings are feedback only. The shared mission points stay
+          // identical to iOS, and no student loses a delivery for flying fast.
+          const landing=Math.max(0,1-this.entrySpeed/68);
+          const hover=Math.max(0,1-this.motion/(this.dwell*this.limit));
+          this.ratings.push(Math.round(Math.max(0,40*landing+60*hover-this.breaks*8)));
+          this.resetApproach();
+        }
+        this.points+=target.points;
+        this.checkpoint=this.route[++this.stage];
+        this.dwell=0;
+      }
+    }
+  }
+  resetApproach() {
+    this.entrySpeed=null;
+    this.motion=0;
+    this.breaks=0;
+  }
+  approach(dt,range,hovering) {
+    if(this.order) { this.resetApproach();return; }
+    const r=this.checkpoint.radius;
+    if(range>1.5*r) this.entrySpeed=null;
+    if(range<=r && this.entrySpeed===null) this.entrySpeed=this.speed;
+    if(hovering) this.motion+=dt*this.speed;
+    else {
+      if(this.dwell>.1) this.breaks++;
+      this.motion=0;
+    }
+  }
+  // Isolate the axis being learnt. An axis already held on entry to the
+  // next exercise must return to neutral before it can advance that step.
+  lesson(dt,stick) {
+    const controls={lift:0,yaw:0,forward:0,strafe:0};
+    const key=['lift','yaw','forward'][this.stage];
+    if(Math.abs(stick[key])<=.1) this.waitNeutral=false;
+    if(!this.waitNeutral) controls[key]=Math.max(0,stick[key]);
+    this.integrate(dt,controls);
+    const buoy=this.checkpoint;
+    let passed=false;
+    if(this.stage===0 && this.p.y>=buoy.y) {
+      this.p.y=buoy.y;this.v.y=0;
+      passed=true;
+    } else if(this.stage===1 && this.yaw<=this.bearing(buoy)) {
+      this.yaw=this.bearing(buoy);this.turn=0;
+      passed=true;
+    } else if(this.stage===2) {
+      // Keep the first approach inside the bay. Releasing the stick and
+      // holding still is required even if the pilot reaches the soft stop.
+      if(this.p.z<=buoy.z) {
+        this.p.z=buoy.z;this.p.x=buoy.x;
+        this.v.x=this.v.z=0;
+      }
+      const braking=distance(this.p,buoy)<=buoy.radius && this.speed<2;
+      const neutral=Object.values(stick).every(v=>Math.abs(v)<=.1);
+      this.dwell=braking&&neutral?this.dwell+dt:0;
+      passed=this.dwell>=.65;
+    }
+    if(passed) {
+      this.checkpoint=this.route[++this.stage];
+      this.waitNeutral=true;
+    }
+  }
+  lessonGuidance() {
+    const stage=this.stage, mode='First flight · '+Math.min(3,stage+1)+' / 3';
+    let title,hint,progress;
+    if(stage===0) {
+      title='Climb to 150 m';
+      hint='Push the left stick up or hold ↑.';
+      progress=(this.p.y-125)/25;
+    } else if(stage===1) {
+      title='Turn right to the buoy';
+      hint='Move the left stick right or hold →.';
+      progress=this.yaw/this.bearing(this.goal);
+    } else if(stage===2) {
+      const close=distance(this.p,this.goal)<=this.goal.radius;
+      title=close?'Brake and hover':'Fly toward the buoy';
+      hint=close?'Release both sticks and hold still.':'Push the right stick up or hold W.';
+      progress=close?this.dwell/.65:1-distance(this.p,this.goal)/175;
+    } else return {title:'Flight ready',mode,hint:'Launching your mission…',progress:1};
+    if(this.waitNeutral) hint='Centre the stick, then try again.';
+    return {title,mode,hint,progress:Math.min(1,Math.max(0,progress))};
+  }
+  tag(dt) {
+    const peers=this.peers.filter(q=>q.mission==='tag');
+    if(!this.me || peers.length===0) {
+      this.practiceTime+=dt;
+      const t=this.practiceTime;
+      this.bot={x:-245+184*Math.sin(t*.16),y:125+28*Math.sin(t*.29),z:-110-140*Math.cos(t*.16),
+        yaw:Math.atan2(-184*Math.cos(t*.16),-140*Math.sin(t*.16)),id:'practice',name:'Practice drone'};
+      const d=distance(this.p,this.bot);
+      if(d>45) this.separated=true;
+      if(!this.order && this.separated && d<=45 && t>=this.nextCatch) {
+        this.practiceScore+=100;
+        this.nextCatch=t+4;
+        this.separated=false;
+      }
+      this.checkpoint=this.bot;
+    } else {
+      this.bot=null;
+      this.points=this.me.score;
+      this.checkpoint=this.me.it ? peers.reduce((best,q)=>distance(this.p,best)<distance(this.p,q)?best:q) : peers.find(q=>q.it);
+    }
+  }
+  guidance() {
+    if(this.mission==='lesson') return this.lessonGuidance();
+    if(this.sprint) return this.sprint.guidance(this);
+    const goal=this.goal, d=goal ? distance(this.p,goal) : Infinity;
+    let title='', mode='', hint='', progress=0;
+    if(this.order) {
+      mode='C3 assignment';
+      title=this.order.text;
+      hint=d>45?'Reach the marker within 45 m':'At the marker · hold position';
+    } else if(this.mission==='tag') {
+      mode=this.bot?'Air tag · Practice':'Air tag · Live';
+      if(this.bot) {
+        title='Tag the practice drone';
+        if(this.practiceTime<this.nextCatch) hint='Tagged! Cooldown '+Math.ceil(this.nextCatch-this.practiceTime)+' s';
+        else if(!this.separated) hint='Move 45 m away to rearm';
+        else hint='Get within 45 m to score';
+      } else {
+        title=goal?(this.me.it?'Tag ':'Evade ')+goal.name:'Waiting for a chaser';
+        hint=d<=45?'Separate by 45 m before tagging':this.me.it?'Get within 45 m to tag':'Stay more than 45 m away';
+      }
+      progress=Math.min(1,45/Math.max(d,1));
+    } else if(goal) {
+      const scan=this.mission==='explore';
+      mode=(scan?'Explore':'Delivery')+' · '+(this.stage+1)+' / '+this.route.length;
+      title=(scan?'Scan ':this.cargo?'Deliver to ':'Collect at ')+goal.name;
+      progress=this.dwell/goal.hold;
+      if(!scan && d<2*goal.radius && d>goal.radius && this.speed>this.limit) hint='Ease off for a smoother approach';
+      else if(d>goal.radius) hint='Fly within '+goal.radius+' m and hover';
+      else if(this.speed>this.limit) hint='Release the sticks to hover';
+      else hint=scan?'Scanning landmark…':this.cargo?'Unloading parcel…':'Loading parcel…';
+    }
+    if(this.elapsed<this.blockedUntil) hint='Path blocked · climb or turn';
+    return {mode,title,hint,progress};
+  }
+}
