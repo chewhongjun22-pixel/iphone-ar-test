@@ -111,6 +111,40 @@ test('the low preset projects each hotel tower, reuses the strip for turns, and 
   assert.deepEqual(uStripEye.value,camera.position);
 });
 
+test('dark and pale reflected buildings cover the sky equally, including a stationary change to dusk',()=>{
+  const camera=new T.PerspectiveCamera();
+  camera.position.set(-247,83,-94);
+  camera.updateMatrixWorld();
+  city.setStyle('holo');
+  const {uStrip}=water.material.uniforms;
+  city.setStyle('day');
+  water.onBeforeRender(null,scene,camera);
+  const texture=uStrip.value, version=texture.version, day=texture.image.data.slice();
+  city.setStyle('holo');
+  sea.onBeforeRender(null,scene,camera);
+  const dusk=texture.image.data;
+  assert.equal(uStrip.value,texture);
+  assert.equal(texture.version,version+1);
+  let changed=0,sky=0,occupied=0;
+  for(let i=0;i<day.length;i+=2){
+    assert.equal(day[i],dusk[i]);
+    if(!day[i]){
+      sky++;
+      assert.equal(day[i+1]+dusk[i+1],0);
+    }else{
+      occupied++;
+      assert.equal(day[i],255);
+      if(day[i+1]!==dusk[i+1])changed++;
+    }
+  }
+  assert.ok(sky>0 && occupied>1000 && changed>occupied*.8);
+  water.onBeforeRender(null,scene,camera);
+  assert.equal(texture.version,version+1,'second water surface reuses the new strip');
+  city.setStyle('day');
+  water.onBeforeRender(null,scene,camera);
+  assert.deepEqual(texture.image.data,day);
+});
+
 test('six launches animate on shared water materials and switch their lights with the city',()=>{
   const traffic=createWaterfront(scene,city,data);
   const wakes=scene.getObjectByName('Launch wakes'),pier=scene.getObjectByName('Pier reflections');

@@ -57,19 +57,20 @@ export function makeHarbourMap(data) {
 
 // A compact panoramic reflection for the camera tabletop and small devices.
 // Project real tower footprints from below water onto a strip of azimuth and
-// elevation. Turning or zooming reuses the strip. Only movement requires an
-// update. RG holds facade shading and lit windows in 192 KiB.
+// elevation. Turning or zooming reuses the strip. RG holds coverage and
+// premultiplied brightness in 192 KiB. A dark tower covers as much sky as a
+// pale one, even when a filtered sample straddles the edge of its roof.
 export function reflectionStrip({buildings}) {
   const tones={sail:173,quay:115,centre:138,oue:62,tung:57,ocean:160,
     maybank:146,bank:158,union:84,republic:97,raffles:199,land:174,uob:185};
   const width=1024, height=96, angle=width/(2*Math.PI), rise=height*2/Math.PI;
   const eye=new THREE.Vector3(), camera=new THREE.Vector3();
-  const uniforms={uStrip:{value:null}, uStripEye:{value:eye}};
+  const uniforms={uStrip:{value:null}, uStripEye:{value:eye}, uNight:{value:0}};
   const blocks=[], visible=[];
-  let previous=-Infinity;
+  let previous=-Infinity,previousNight=-1;
   function draw(renderer,scene,view) {
     camera.setFromMatrixPosition(view.matrixWorld);
-    const shift=camera.distanceToSquared(eye), now=performance.now();
+    const shift=camera.distanceToSquared(eye), now=performance.now(), night=uniforms.uNight.value;
     if(!uniforms.uStrip.value) {
       const map=new THREE.DataTexture(new Uint8Array(width*height*2),width,height,THREE.RGFormat);
       map.magFilter=THREE.LinearFilter;
@@ -88,8 +89,8 @@ export function reflectionStrip({buildings}) {
         blocks.push({x:2*x/p.length,z:2*z/p.length,p,h,m,d:0,caps,
           seed:blocks.length+1,hotel,tone:hotel?211:tones[site]??(h<20?188:89+blocks.length%87)});
       }
-    } else if(shift<1 || (shift<900 && now-previous<132))return;
-    previous=now;
+    } else if(night===previousNight&&(shift<1 || (shift<900 && now-previous<132)))return;
+    previous=now;previousNight=night;
     eye.copy(camera);
     const map=uniforms.uStrip.value, pixels=map.image.data;
     pixels.fill(0);
@@ -127,8 +128,10 @@ export function reflectionStrip({buildings}) {
           const crown=row===hi-1 && h>60;
           const offset=2*(row*width+(col&(width-1)));
           const cell=Math.imul(Math.imul(row-lo+seed,393241)^(col-a),1597334677)>>>24;
-          pixels[offset]=Math.min(255,shade*(.93+.00079*cell)+(crown?21:0));
-          pixels[offset+1]=crown?180:cell>132?glow:cell>>2;
+          const lit=crown?180:cell>132?glow:cell>>2;
+          const pane=shade*(.93+.00079*cell)+(crown?21:0);
+          pixels[offset]=255;
+          pixels[offset+1]=night?lit:Math.min(255,pane*pane/255+.117*lit);
         }
       }
     }
@@ -194,18 +197,19 @@ export const waterFragment=/* glsl */ `
   uniform vec3 uStripEye;
   uniform vec2 uSweep;
 
-  vec3 skyline(vec2 wobble, vec3 sky, float night, float footprint) {
+  vec3 skyline(vec2 wobble, vec3 sky, float night, float footprint, float sweep) {
     vec3 ray=vPos-uStripEye;
     vec2 uv=vec2(atan(ray.x,ray.z+.00001)*.15915494,atan(-ray.y,length(ray.xz))*.63661977);
-    uv+=wobble*vec2(.0031,.038);
+    uv+=wobble*vec2(.0031,.038)*(1.-.38*smoothstep(.04,.88,footprint));
     // Resolve reflected panes in groups. A tiny wave can otherwise swap
     // one bright office for a dark window every frame on the same pixel.
-    float lod=.48+.91*smoothstep(.04,1.42,footprint);
+    // A fast turn can move the reflection farther than the width of a
+    // glass panel in one frame. Keep this extra filter off while hovering.
+    float lod=.75+1.37*smoothstep(.04,1.12,footprint)+1.2*smoothstep(.54,1.25,sweep);
     vec2 facade=textureLod(uStrip,uv,lod).rg;
-    vec3 stone=vec3(.343,.421,.428)*facade.r*facade.r;
-    vec3 glass=mix(stone,facade.r*vec3(.018,.041,.094),night);
-    glass+=facade.g*mix(vec3(.038,.05,.053),vec3(.65,.331,.126),night);
-    return mix(sky,glass,smoothstep(0.,.205,facade.r));
+    vec3 stone=vec3(.343,.421,.428)*facade.g;
+    vec3 lights=facade.r*vec3(.009,.021,.047)+facade.g*vec3(.65,.331,.126);
+    return sky*(1.-facade.r)+mix(stone,lights,night);
   }
 
   void main() {
@@ -282,7 +286,7 @@ export const waterFragment=/* glsl */ `
                          texture2D(uMirror,clamp(st-blur,0.,1.)).rgb);
       reflected=mix(sky,city,smoothstep(0.,.045,inside)*step(.001,q.w));
     } else {
-      reflected=skyline(wobble,sky,night,footprint);
+      reflected=skyline(wobble,sky,night,footprint,sweep);
     }
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.

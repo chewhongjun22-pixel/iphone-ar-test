@@ -562,7 +562,7 @@ export const buildCity = (data) => {
   const strip = reflectionStrip(data);
   const wash=new THREE.Vector4(0,0,0,0);
   const mirror = {...strip.uniforms, uSweep:{value:new THREE.Vector2()}, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
-    uTime:HOLO.uTime, uNight:{value:0}, uRipples:{value:makeWindField()}};
+    uTime:HOLO.uTime, uRipples:{value:makeWindField()}};
   HOLO.uLightMap.value = makeSurfaceMap(data);
   HOLO.uShore.value = makeHarbourMap(data);
   HOLO.uBounds.value.set(bx0, -by1, bx1, -by0);
