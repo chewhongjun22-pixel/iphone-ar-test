@@ -28,21 +28,21 @@ export function groundEffect(scene,city) {
   shadow.visible=false;shadow.renderOrder=1;
   shadow.name='Ground contact';scene.add(shadow);
   const uniforms=shadow.material.uniforms;
-  function update(game,table,reduced) {
+  function update(game,table,reduced,modelScale=0) {
     wash.set(0,0,0,0);shadow.visible=false;
-    if(!game||table)return;
+    if(!game||(table&&!modelScale))return;
     const p=game.p;
     const ground=city.field.around(p.x,p.z,p.y,floor).floor;
     const height=Math.max(0,p.y-ground);
-    if(height>66)return;
-    const haze=T.MathUtils.smoothstep(height,4,66);
+    if(height>(table?330:66))return;
+    const haze=T.MathUtils.smoothstep(height,4,table?330:66);
     const drift=Math.min(1,game.speed/65);
     shadow.visible=true;
     shadow.rotation.set(-Math.PI/2,game.yaw,0,'YXZ');
     shadow.position.set(p.x+height*.093,ground+(ground>.1?.28:.79),p.z+height*.06);
-    shadow.scale.setScalar(10.5+height*.159);
-    uniforms.spread.value=haze;
-    uniforms.alpha.value=.51*(1-haze);
+    shadow.scale.setScalar(table?11*modelScale+height*.06:10.5+height*.159);
+    uniforms.spread.value=table?.55+.45*haze:haze;
+    uniforms.alpha.value=(table?.55:.51)*(1-haze);
     if(!reduced&&ground<.45&&p.y<38){
       wash.set(p.x-game.v.x*.065,p.z-game.v.z*.065,7.3+p.y*.23,
         (1-T.MathUtils.smoothstep(p.y,9,38))*(1-drift*.46));

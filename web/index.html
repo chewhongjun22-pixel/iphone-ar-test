@@ -136,7 +136,8 @@
     <svg id="plot" hidden aria-hidden="true">
       <path id="routeLine"/>
       <g id="plotGoal"><circle r="11"/><circle r="5"/></g>
-      <g id="plotPilot"><path d="M0 -8 8 4 0 1 -8 4Z"/></g>
+      <g id="plotChase" style="display:none"><path d="M-12 -4V-7Q-12 -10 -9 -10H-6M6 -10H9Q12 -10 12 -7V-4M12 4V7Q12 10 9 10H6M-6 10H-9Q-12 10 -12 7V4"/></g>
+      <g id="plotPilot"><path d="M0 -8 8 4 0 1 -8 4Z"/><circle r="11"/></g>
     </svg>
     <button id="findDrone" hidden><svg><use href="#focus"/></svg>Find drone</button>
     <div class="flightbar">
@@ -180,11 +181,11 @@
       </div>
       <div class="stick" id="right" role="group" aria-label="Right stick. Move with W A S D.">
         <div class="socket"><span></span></div><div class="shaft"></div><i></i>
-        <b>Pitch / Roll</b><small>W A S D</small>
+        <b id="stickAxis">Pitch / Roll</b><small>W A S D</small>
       </div>
     </div>
     <div class="bottom">
-      <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg>Face goal</button>
+      <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg><span id="faceLabel">Face goal</span></button>
       <div class="metrics">
         <span><b id="speed">0</b>km/h</span>
         <span><b id="alt">125</b>m alt</span>

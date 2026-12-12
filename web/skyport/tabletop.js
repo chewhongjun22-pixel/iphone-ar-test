@@ -1,6 +1,9 @@
-import { Euler, Quaternion, Vector3, MathUtils, NormalBlending } from '../vendor/three.module.js';
+import { Euler, Quaternion, Vector3, MathUtils } from '../vendor/three.module.js';
 
 const {clamp}=MathUtils;
+const fieldOfView=aspect=>aspect<1?58:44;
+const slopeFor=aspect=>Math.tan(fieldOfView(aspect)*Math.PI/360);
+const bayDistance=aspect=>Math.max(1190,450/(slopeFor(aspect)*aspect));
 
 // Keep the flight, collision grid, heading and network snapshot in city metres.
 // All tabletop gestures move the spectator camera, never the aircraft.
@@ -11,10 +14,13 @@ export class Tabletop {
     this.orbit=new Euler();
     this.motion=new Quaternion();
     this.pivot=new Vector3();
+    this.focus=new Vector3();
+    this.centre=new Vector3();
     this.home();
     const points=this.pointers;
     canvas.onpointerdown=e=>{
       if(!this.active || points.size>=2) return;
+      this.alignment=null;
       canvas.setPointerCapture(e.pointerId);
       points.set(e.pointerId,[e.clientX,e.clientY]);
     };
@@ -39,20 +45,65 @@ export class Tabletop {
       this.zoomBy(Math.exp(-e.deltaY*.0015));
     };
   }
-  home(bay=false){
-    this.elevation=bay?.68:.88;
-    this.azimuth=bay?-1.88:-.39;
-    this.zoom=bay?2.35:1;
+  home(bay=false,p,heading=-1.88){
+    this.bay=bay;
+    this.elevation=bay?.81:.88;
+    this.azimuth=bay?heading:-.39;
+    this.zoom=bay?4:1;
+    this.detailAt=2.35;
     this.follow=false;
+    this.alignment=null;
+    this.tracking=false;
+    if(bay&&p)this.aim(p,heading,true);
+    else this.focus.set(-164,38,-120);
     this.pointers.clear();
   }
-  zoomBy(factor){this.zoom=clamp(this.zoom*factor,.7,4.5)}
-  pose(camera,bounds,p,width,height,attitude) {
+  // Explicit "Line up" moves the view too. A drag always takes over.
+  // No continuous camera yaw when turning the aircraft or chasing a target.
+  aim(p,heading,instant,goal,aspect) {
+    let lead=this.follow?0:120,zoom=this.zoom;
+    if(goal&&!this.follow){
+      // Leave room below for the sticks and above for the objective. Solve
+      // the perspective projection for the distance to both ends of the leg.
+      const flat=Math.hypot(goal.x-p.x,goal.z-p.z);
+      lead=flat*.25;
+      const rise=Math.max(0,goal.y-p.y),s=Math.sin(this.elevation),c=Math.cos(this.elevation);
+      const focal=.5/slopeFor(aspect);
+      const player=lead*(s*focal/.12+c);
+      const target=(flat-lead)*(s*focal/.23-c)+rise*(c*focal/.23+s);
+      zoom=clamp(4*bayDistance(aspect)/Math.max(player,target,1),1.35,4);
+      this.detailAt=Math.min(2.35,zoom);
+    }
+    const x=p.x-lead*Math.sin(heading),z=p.z-lead*Math.cos(heading);
+    const arc=Math.atan2(Math.sin(heading-this.azimuth),Math.cos(heading-this.azimuth));
+    if(instant){
+      this.azimuth=heading;
+      this.zoom=zoom;
+      this.focus.set(x,p.y,z);
+      this.alignment=null;
+    }else{
+      this.alignment={start:this.azimuth,arc,x,y:p.y,z,from:this.focus.clone(),fromZoom:this.zoom,zoom,t:0};
+    }
+  }
+  zoomBy(factor){
+    this.alignment=null;
+    this.zoom=clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
+  }
+  pose(camera,bounds,p,width,height,attitude,dt=0) {
+    const turn=this.alignment;
+    if(turn){
+      turn.t=Math.min(1,turn.t+dt/(.22+Math.abs(turn.arc)*.13));
+      const amount=turn.t*turn.t*(3-2*turn.t);
+      this.azimuth=turn.start+turn.arc*amount;
+      this.zoom=MathUtils.lerp(turn.fromZoom,turn.zoom,amount);
+      this.focus.lerpVectors(turn.from,turn,amount);
+      if(turn.t===1)this.alignment=null;
+    }
     const a=this.azimuth,b=this.elevation;
     const sin=Math.sin(a), cos=Math.cos(a);
     const aspect=width/height;
-    camera.fov=aspect<1?58:44;
-    const slope=Math.tan(camera.fov*Math.PI/360);
+    camera.fov=fieldOfView(aspect);
+    const slope=slopeFor(aspect);
     const compact=aspect<1;
     // Fit all four corners of the bay, even in a narrow portrait pane.
     let range=0;
@@ -64,13 +115,19 @@ export class Tabletop {
       range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*aspect*.90),dy/(slope*.78)));
     }
     if(this.follow){
-      range=Math.max(1080,820/aspect);
-      this.pivot.copy(p);
+      range=this.bay?Math.max(830,570/aspect):Math.max(1080,820/aspect);
+      if(this.bay&&this.tracking&&dt>0&&this.pivot.distanceToSquared(p)<180*180)
+        this.pivot.lerp(p,1-Math.exp(-4.8*dt));
+      else this.pivot.copy(p);
+      this.tracking=true;
     } else {
-      // Bring the basin into the centre when inspecting it. Zooming out
-      // restores the exact full-map framing, including the four corners.
-      const detail=clamp((this.zoom-1)/1.35,0,1);
-      this.pivot.set(bounds.cx-164*detail,38*detail,bounds.cz-120*detail);
+      this.tracking=false;
+      // Close views use a constant orbit radius. Re-fitting the four
+      // corners on every drag made the city zoom in and out as it turned.
+      const detail=clamp((this.zoom-1)/(this.detailAt-1),0,1);
+      this.centre.set(bounds.cx,0,bounds.cz);
+      this.pivot.lerpVectors(this.centre,this.focus,detail);
+      if(this.bay)range=MathUtils.lerp(range,4*bayDistance(aspect),detail);
     }
     range=clamp(range/this.zoom,620,17300);
     camera.position.set(sin*Math.cos(b),Math.sin(b),cos*Math.cos(b)).multiplyScalar(range).add(this.pivot);
@@ -87,36 +144,58 @@ export class Tabletop {
 const point=new Vector3();
 const nose=new Vector3();
 const goal=new Vector3();
-const inverse=new Quaternion();
+const eye=new Vector3();
 
-// A kilometre-wide tabletop would reduce the rotors to just a few pixels.
-// Draw only the airframe closer along the same camera ray. Its projected
-// centre, bank and yaw are unchanged, even in a tilted or off-axis view. The
-// parent, flight physics and targets stay in city metres.
-const practiceScale=.52;
+// Invert the local projection of the horizontal flight plane. This includes
+// perspective away from the centre of the board and the phone's roll. The
+// left stick changes altitude and yaw independently of the right thumb.
+export function tableTravel(camera,p,right,up,out={}) {
+  const amount=Math.min(1,Math.hypot(right,up));
+  if(!amount){out.x=out.z=0;return out}
+  const m=camera.matrixWorldInverse;
+  const e=m.elements;
+  eye.copy(p).applyMatrix4(m);
+  const depth=Math.max(camera.near,-eye.z);
+  const dx=eye.x/depth,dy=eye.y/depth;
+  const ax=e[0]+dx*e[2],az=e[8]+dx*e[10];
+  const bx=e[1]+dy*e[2],bz=e[9]+dy*e[10];
+  let x=az*up-bz*right,z=bx*right-ax*up;
+  // Stay well conditioned when the phone is looking along the horizon.
+  if(eye.z>=-camera.near || az*bx-ax*bz<.05){
+    x=e[0]*right+e[8]*up;
+    z=e[8]*right-e[0]*up;
+  }
+  const k=amount/Math.max(.00001,Math.hypot(x,z));
+  out.x=x*k;out.z=z*k;
+  return out;
+}
+
+// Screen direction for a horizontal move to the target. The guide shows
+// which way to push the stick. Its height arrow handles the vertical leg.
+export function tableBearing(camera,p,target){
+  const m=camera.matrixWorldInverse,e=m.elements;
+  eye.copy(p).applyMatrix4(m);
+  const dx=target.x-p.x,dz=target.z-p.z;
+  if(Math.abs(dx)+Math.abs(dz)<.01)return 0;
+  const t=(dx*e[2]+dz*e[10])/Math.max(camera.near,-eye.z);
+  return Math.atan2(dx*e[0]+dz*e[8]+eye.x*t,dx*e[1]+dz*e[9]+eye.y*t);
+}
+
+// Keep the aircraft at its actual depth, so roofs can occlude it. Ease
+// toward a readable minimum on a wide view of the three-kilometre board.
+// The two airframes use the same perspective and nearly the same size.
+const practiceScale=.86;
 export function framePilot(camera,mesh,w,h,practice=false) {
-  const {frame,beacons,tablePilot,halo}=mesh.userData;
+  const {frame,beacons,tablePilot}=mesh.userData;
   const depth=-point.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
   tablePilot.value=true;
   if(beacons)beacons.visible=false;
-  frame.position.set(0,0,0);
   if(depth<=camera.near)return 0;
-  const radius=clamp(Math.min(w,h)*.11,37,54)*(practice?practiceScale:1);
-  const front=Math.min(depth,camera.near*(practice?8:4));
   const focal=h*.5*camera.projectionMatrix.elements[5];
-  point.copy(camera.position).sub(mesh.position).applyQuaternion(inverse.copy(mesh.quaternion).invert());
-  frame.position.copy(point).multiplyScalar(1-front/depth);
-  frame.scale.setScalar(radius*front/(frame.userData.radius*focal));
-  // Reuse the aircraft's tracking glow as a soft shadow just behind it.
-  // Compress it at shallow viewing angles to keep the skyline clear.
-  const span=2.75*radius/focal;
-  const tilt=clamp(Math.abs(camera.matrixWorld.elements[9])+.16,.44,1);
-  halo.position.copy(point).multiplyScalar(1-front*1.4/depth);
-  halo.scale.set(span,span*tilt,1);
-  halo.material.blending=NormalBlending;
-  halo.material.color.setHex(0x051226);
-  halo.material.opacity=.78;
-  halo.visible=true;
+  const native=frame.userData.radius*focal/depth;
+  const unit=clamp(Math.min(w,h)/420,.92,1.42);
+  const radius=Math.min(27*unit,Math.sqrt(native*native+48*unit*native+88*unit*unit))*(practice?practiceScale:1);
+  frame.scale.setScalar(radius/native);
   return radius;
 }
 
@@ -126,7 +205,21 @@ function project(v,camera,width,height) {
   v.y=(1-v.y)*height*.5;
   return v.z>=-1 && v.z<=1 && v.x>=0 && v.x<=width && v.y>=0 && v.y<=height;
 }
-export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
+const clearance={};
+// Use the same solid volumes as flight, including the space below a deck.
+// This only selects the locator. WebGL resolves actual per-pixel visibility.
+export function behindRoof(camera,p,field) {
+  const dx=camera.position.x-p.x,dz=camera.position.z-p.z,dy=camera.position.y-p.y;
+  const steps=Math.ceil(Math.hypot(dx,dz)/4);
+  for(let i=1;i<steps;i++){
+    const u=i/steps,y=p.y+dy*u;
+    if(y>400)break;
+    const c=field.around(p.x+dx*u,p.z+dz*u,y,clearance);
+    if(y<c.floor||y>c.ceiling)return true;
+  }
+  return false;
+}
+export function plotFlight(camera,game,w,h,marker,destination,line,radius=0,chase,otherRadius=0,covered) {
   const p=game.p;
   const here=project(point.copy(p),camera,w,h);
   const there=!!game.goal && project(goal.copy(game.goal),camera,w,h);
@@ -135,7 +228,9 @@ export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
     nose.set(p.x-12*Math.sin(game.yaw),p.y,p.z-12*Math.cos(game.yaw));
     project(nose,camera,w,h);
     const angle=Math.atan2(nose.x-point.x,point.y-nose.y)*180/Math.PI;
-    const heading=radius?' translate(0 '+(-radius)+')':'';
+    const hidden=radius&&game.field&&behindRoof(camera,p,game.field);
+    if(radius)marker.setAttribute('data-hidden',hidden?'true':'false');
+    const heading=!radius?'':hidden?'':' translate(0 '+(-radius*.79-2)+') scale(.68)';
     marker.setAttribute('transform','translate('+point.x+' '+point.y+') rotate('+angle+')'+heading);
   }
   // At full-map zoom a waypoint can project inside the rotors. Show a
@@ -143,6 +238,15 @@ export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
   // In Air tag the second aircraft is itself the destination.
   const practice=radius&&game.bot&&game.goal===game.bot;
   const gap=here&&there?Math.hypot(point.x-goal.x,point.y-goal.y):Infinity;
+  if(chase){
+    const show=there&&practice&&gap>radius*.65;
+    line.setAttribute('data-tag',practice?'true':'false');
+    chase.style.display=show?'':'none';
+    if(show){
+      const size=Math.max(10,otherRadius+2);
+      chase.setAttribute('transform','translate('+goal.x+' '+goal.y+') scale('+size/12+')');
+    }
+  }
   const near=radius&&gap<radius+22;
   const range=game.range??(game.goal?Math.hypot(p.x-game.goal.x,p.y-game.goal.y,p.z-game.goal.z):Infinity);
   const bearing=near&&gap>2&&range>(game.goal.radius||45);
@@ -152,10 +256,10 @@ export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
     const x=point.x+(goal.x-point.x)*k,y=point.y+(goal.y-point.y)*k;
     destination.setAttribute('transform','translate('+x+' '+y+') scale(.65)');
   } else if(there&&!practice)destination.setAttribute('transform','translate('+goal.x+' '+goal.y+')');
-  const start=radius?radius+9:14,end=practice?radius*practiceScale:11;
+  const start=radius?radius+6:14,end=practice?(otherRadius||radius*practiceScale)+5:11;
   if(here&&there&&gap>start+end+3){
     const dx=(goal.x-point.x)/gap,dy=(goal.y-point.y)/gap;
     line.setAttribute('d','M'+(point.x+dx*start)+' '+(point.y+dy*start)+'L'+(goal.x-dx*end)+' '+(goal.y-dy*end));
   } else line.setAttribute('d','');
-  return here;
+  return here&&(!covered||!covered(point.x,point.y,radius));
 }

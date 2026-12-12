@@ -4,7 +4,7 @@ import { createWorld } from './world.js';
 import { Drone,droneView } from './drone.js';
 import { sfx } from './sfx.js';
 import { ChaseRig,Flight,distance } from './flight.js';
-import { Tabletop,framePilot,plotFlight } from './tabletop.js';
+import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing } from './tabletop.js';
 import { TableLens } from './lens.js';
 import { createScore } from './score.js';
 import { groundEffect } from './ground-effect.js';
@@ -128,7 +128,7 @@ byId('cameraToggle').onclick=async()=>{
   try{
     if(await lens.start() && id===requestId){
       lens.recenter();
-      flash('Camera on. Drag to turn the model. Pinch to zoom.',3200);
+      flash(standalone?'Right stick moves across the screen. Pinch to zoom.':'Camera on. Drag to turn the model. Pinch to zoom.',3200);
     }
   }catch(error){
     if(id===requestId)flash(error.message,4800);
@@ -140,12 +140,35 @@ function updateFollow(){
   byId('followTable').setAttribute('aria-pressed',String(table.follow));
 }
 function recenter(){
-  table.home(standalone);lens.recenter();updateFollow();
+  const heading=game?.goal?game.bearing(game.goal):game?.yaw;
+  table.home(standalone,game?.p,heading);lens.recenter();updateFollow();
 }
 byId('centerTable').onclick=recenter;
 const findDrone=byId('findDrone');
+// The canvas extends behind the HUD. Cache its obstacles on layout changes
+// so finding a drone under a thumb never forces layout on animation frames.
+let controlBounds=[];
+if(standalone&&globalThis.ResizeObserver){
+  const controls=[...document.querySelectorAll('#banner, .flightbar button, .stick, #face, .metrics')];
+  const observer=new ResizeObserver(()=>{
+    controlBounds=controls.map(el=>({box:el.getBoundingClientRect(),round:el.classList.contains('stick')}))
+      .filter(({box})=>box.width&&box.height);
+  });
+  for(const el of [...controls,byId('hud')])observer.observe(el);
+}
+function underControls(x,y,radius){
+  const pad=findDrone?.hidden?radius*.4:radius*.8;
+  if(x<pad||y<pad||x>innerWidth-pad||y>innerHeight-pad)return true;
+  for(const {box,round} of controlBounds){
+    if(round){
+      if(Math.hypot(x-box.x-box.width/2,y-box.y-box.height/2)<box.width/2+pad)return true;
+    }else if(x>=box.left-pad&&x<=box.right+pad&&y>=box.top-pad&&y<=box.bottom+pad)return true;
+  }
+  return false;
+}
 function followDrone(){
   table.pointers.clear();
+  table.alignment=null;
   table.follow=true;table.zoom=1;lens.recenter();updateFollow();
 }
 if(findDrone)findDrone.onclick=followDrone;
@@ -170,6 +193,15 @@ function showTable(active){
   if(findDrone)findDrone.hidden=true;
   byId('plot').toggleAttribute('hidden',!active);
   byId('hint').textContent=active?'Drag to rotate. Pinch or scroll to zoom. The arrow shows your heading.':'Use the sticks or keyboard. Release to hover.';
+  if(standalone){
+    if(active)put('hint','Right stick moves on screen. Drag to rotate. Pinch to zoom.');
+    put('stickAxis',active?'Move':'Pitch / Roll');
+    byId('right').setAttribute('aria-label',active?'Right stick. Move in the direction you see on screen.':'Right stick. Move with W A S D.');
+    put('faceLabel',active?'Line up':'Face goal');
+    const label=active?'Line up the view and drone with the goal (F)':'Turn to destination (F)';
+    byId('face').setAttribute('aria-label',label);
+    byId('face').title=label;
+  }
   byId('view').querySelector('span').textContent=active?'Exit table':cameraModes[view];
   byId('view').setAttribute('aria-label',active?'Exit tabletop':'Change camera view');
   droneView.scale=1;
@@ -368,7 +400,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyC') cycle();
   if(e.code==='KeyH') toggleDetails();
   if(e.code==='KeyM'&&switchMode&&!switchMode.hidden)switchMode.click();
-  if(e.code==='KeyF') game.face();
+  if(e.code==='KeyF') faceGoal();
   if(e.code==='Escape') exit();
 });
 addEventListener('keyup',e=>keys.delete(e.code));
@@ -392,7 +424,13 @@ function cycle() {
   flash(cameraModes[view],950);
 }
 byId('view').onclick=cycle;
-byId('face').onclick=()=>game.face();
+function faceGoal(){
+  game.face();
+  if(!standalone||!table.active||!game.goal||game.mission==='lesson')return;
+  lens.recenter();
+  table.aim(game.p,game.bearing(game.goal),reduceMotion,game.goal,innerWidth/innerHeight);
+}
+byId('face').onclick=faceGoal;
 function lightingControls(){
   if(standalone){
     document.body.classList.toggle('daylight',!night);
@@ -477,7 +515,11 @@ byId('flightForm').onsubmit=e=>{
   if(byId('launchAR'))setStartView(camera || query.get('view')==='table');
   enter();
   // iOS needs both permission requests in the original tap, before any await.
-  if(camera)byId('cameraToggle').click();
+  if(camera){
+    // Leave a border of the real camera view around the model on entry.
+    table.zoom=3;
+    byId('cameraToggle').click();
+  }
 };
 // A round owns its targets, other aircraft and timers. The view and the
 // camera stream belong to the flight session and survive a mode change.
@@ -723,8 +765,8 @@ function positionCamera(t,dt) {
   const {p,yaw,pitch}=game;
   if(table.active){
     drone.mesh.visible=true;
-    const range=table.pose(camera,world.city.bounds,p,innerWidth,innerHeight,lens.sample(dt));
-    droneView.scale=clamp(range/580,1,7);
+    const range=table.pose(camera,world.city.bounds,p,innerWidth,innerHeight,lens.sample(dt),reduceMotion?0:dt);
+    droneView.scale=standalone?1:clamp(range/580,1,7);
     return;
   }
   camera.aspect=innerWidth/innerHeight;
@@ -751,7 +793,9 @@ function positionCamera(t,dt) {
   camera.updateMatrixWorld();
 }
 
+let practiceRadius=0;
 function updatePeers(t,dt) {
+  practiceRadius=0;
   const active=new Set();
   const nearby=game.peers.slice();
   if(game.bot) nearby.push(game.bot);
@@ -770,14 +814,17 @@ function updatePeers(t,dt) {
       peers.set(q.id,{model,badge});
     }
     const {model,badge}=peers.get(q.id);
-    const k=1-Math.exp(-14*dt);
-    model.vel.copy(q).sub(model.pos).multiplyScalar(8).clampLength(0,70);
+    const local=standalone&&table.active&&q===game.bot;
+    // The local practice aircraft already has a continuous simulation. Keep
+    // its mesh, brackets and scoring point aligned even on a slow frame.
+    const k=local?1:1-Math.exp(-14*dt);
+    if(!local||dt>0)model.vel.copy(q).sub(model.pos).multiplyScalar(local?1/dt:8).clampLength(0,70);
     model.pos.lerp(q,k);
     model.heading+=wrap(q.yaw-model.heading)*k;
     const color=q.it?0xff8b46:peerColor;
     if(color!==model.color) model.setColor(color);
     model.orient(dt,t);
-    if(standalone&&table.active&&q===game.bot)framePilot(world.camera,model.mesh,innerWidth,innerHeight,true);
+    if(local)practiceRadius=framePilot(world.camera,model.mesh,innerWidth,innerHeight,true);
     model.trail.push(model.pos,dt);
     const projected=tmp.copy(model.pos).project(world.camera);
     badge.hidden=active.size>6 || q.id===goal?.id || projected.z>1 || projected.z<0 || Math.abs(projected.x)>.9 || Math.abs(projected.y)>.8;
@@ -803,17 +850,27 @@ function guidance(t) {
     put('mode',label);
     put('modeStage',switchMode.hidden?mode:stage||'');
   } else put('mode',mode);
-  put('objective',title);
+  const tabletopTag=standalone&&table.active&&game.bot&&game.goal===game.bot;
+  const blocked=game.elapsed<game.blockedUntil||game.elapsed<game.verticalUntil;
+  let objective=title;
+  if(tabletopTag&&!game.cooldown&&game.separated){
+    const {p,bot}=game;
+    // Aircraft can appear to touch in plan view while far apart in height.
+    if(!blocked&&Math.abs(bot.y-p.y)>45&&Math.hypot(bot.x-p.x,bot.z-p.z)<90)
+      objective=bot.y>p.y?'Left stick up to climb':'Left stick down to descend';
+    else if(compact)objective='Tag the blue drone within 45 m';
+  }
+  put('objective',objective);
   put('action',staging?'Push forward to start the race.':hint);
   if(hudToggle){
     const approach=game.mission==='delivery'?2:1.55;
     const close=!game.sprint && game.goal && game.range<(game.goal.radius??45)*approach;
-    const blocked=game.elapsed<game.blockedUntil||game.elapsed<game.verticalUntil;
     if(rewardNotice&&(blocked||game.dwell)){
       byId('toast').hidden=true;
       rewardNotice=false;
     }
-    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||close));
+    const approachHint=tabletopTag?!game.separated:close;
+    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||approachHint));
   }
   const training=game.mission==='lesson';
   byId('left').classList.toggle('teaching',training && game.stage<2);
@@ -848,7 +905,8 @@ function guidance(t) {
   const goal=game.goal;
   if(table.active){
     const radius=standalone?framePilot(camera,drone.mesh,innerWidth,innerHeight):0;
-    const visible=plotFlight(camera,game,innerWidth,innerHeight,byId('plotPilot'),byId('plotGoal'),byId('routeLine'),radius);
+    const visible=plotFlight(camera,game,innerWidth,innerHeight,byId('plotPilot'),byId('plotGoal'),
+      byId('routeLine'),radius,byId('plotChase'),practiceRadius,standalone?underControls:null)||!!table.alignment;
     byId('centerTable').classList.toggle('attention',!visible);
     if(findDrone&&findDrone.hidden!==visible)findDrone.hidden=visible;
   }
@@ -888,8 +946,7 @@ function guidance(t) {
   const guide=byId('guide');
   const turn=wrap(game.yaw-game.bearing(goal));
   if(standalone){
-    // In the web HUD the arrow lives next to the range. It is a bearing
-    // relative to the drone's nose, independent of camera orbit or zoom.
+    // The range arrow and the right stick share the same reference frame.
     const lift=scan?game.scanLift:Math.abs(dy)>10?dy:0;
     const inside=scan && d<=goal.radius && !lift;
     if(pin&&!pin.hidden){
@@ -901,7 +958,8 @@ function guidance(t) {
         pin.style.opacity=THREE.MathUtils.smoothstep(d,goal.radius,goal.radius*1.5);
       }
     }
-    guide.querySelector('svg').style.transform='rotate('+((inside?0:turn*180/Math.PI)-45)+'deg)';
+    const direction=table.active?tableBearing(camera,game.p,goal):turn;
+    guide.querySelector('svg').style.transform='rotate('+((inside?0:direction*180/Math.PI)-45)+'deg)';
     put('range',(inside?'In range':Math.ceil(d)+' m')+(lift?' · '+(lift>0?'↑':'↓')+Math.ceil(Math.abs(lift))+' m':''));
     return;
   }
@@ -924,9 +982,13 @@ function guidance(t) {
   put('range',Math.round(d)+' m'+(Math.abs(dy)>10?' · '+(dy>0?'↑':'↓')+Math.abs(dy)+' m':''));
 }
 
+const travel={};
 function flying(t,dt) {
   const before=game.score, wasDone=game.complete, stage=game.stage, practice=!!game.bot;
   const stick=input();
+  if(standalone&&table.active&&game.mission!=='lesson'){
+    stick.travel=tableTravel(world.camera,game.p,stick.strafe,stick.forward,travel);
+  }
   if(automatic&&littleScreen.matches&&!requesting&&
      (Math.abs(stick.yaw)+Math.abs(stick.lift)+Math.abs(stick.strafe)+Math.abs(stick.forward)>.18)){
     automatic=false;
@@ -934,7 +996,7 @@ function flying(t,dt) {
   }
   const count=game.sprint?Math.ceil(game.sprint.countdown):0;
   if(staging && stick.forward>.2 && !requesting)staging=false;
-  if(!staging && !(requesting && count>0))game.step(dt,stick);
+  if(!staging && !(requesting && (standalone||count>0)))game.step(dt,stick);
   if(game.sprint){
     const left=Math.ceil(game.sprint.countdown);
     if(count!==left){if(left)sfx.tap();else sfx.whoosh()}
@@ -980,7 +1042,7 @@ function flying(t,dt) {
   if(drone.color!==color) drone.setColor(color);
   drone.pos.copy(game.p);drone.vel.copy(game.v);drone.heading=game.yaw;
   drone.tilt.pitch=game.pitch;drone.tilt.roll=game.roll;
-  drone.mix={pitch:stick.forward*.6,roll:stick.strafe*.6,yaw:stick.yaw,
+  drone.mix={pitch:stick.travel?game.pitch*1.8:stick.forward*.6,roll:stick.travel?game.roll*1.6:stick.strafe*.6,yaw:stick.yaw,
     throttle:.53+.24*stick.lift+game.speed*.003};
   drone.orient(dt,t);
   updateParcel(dt);
@@ -1036,7 +1098,7 @@ async function start(){
     previous=now;
     if(!game)hangar(t,dt);
     else if(!modePicker?.open)flying(t,dt);
-    effect.update(game,table.active,reduceMotion);
+    effect.update(game,table.active,reduceMotion,standalone&&table.active?drone.mesh.userData.frame.scale.x:0);
     world.render(tour?tour.time+11:t);
     requestAnimationFrame(tick);
   }

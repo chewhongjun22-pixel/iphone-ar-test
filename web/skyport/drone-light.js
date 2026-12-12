@@ -112,11 +112,13 @@ export const bodyFragment = /* glsl */ `
       float pulse=.5+.5*sin(uTime*3.2);
       shade=base*(1.+.35*uPower+.15*pulse)+vec3(.04,.035,.025);
     }
-    // A bright top coat separates the pilot from rooftops at map scale.
+    // A coloured canopy and white shoulders keep the small model legible
+    // against both a pale roof and a dark reflection in the bay.
     if(uTablePilot){
       float panel=(1.-step(1.5,kind))*smoothstep(.2,.8,N.y);
-      shade+=panel*vec3(.58,.66,.76)+trim*uAccent*.8;
-      shade+=rim*vec3(.32,.41,.48);
+      vec3 livery=mix(uAccent*1.32,vec3(.88,.94,1.),step(.5,kind));
+      shade=mix(shade*.63,livery,panel*.93);
+      shade+=trim*uAccent*.9+rim*vec3(.14,.19,.23);
     }
     // Soft shoulder retains the colour of reflected light on hot metal.
     shade/=1.+max(shade-.65,vec3(0.))*.66;
@@ -186,11 +188,12 @@ export const discFragment = /* glsl */ `
     ink+=line*vec3(.37,.48,.61);
     float alpha=body*(.063+.082*speed+arc*.32)+tip*(.125+glint*.34)+line*(.18+arc*.27);
     if(uTablePilot){
-      // Keep the rotor sweep and its moving tip visible over textured water.
-      float band=smoothstep(.81-edge,.86+edge,r);
-      vec3 rim=mix(uAccent,vec3(1.),.035+.96*glint*glint);
-      ink=mix(blurred, rim, band);
-      alpha=mix(.49+.32*arc,.98,band);
+      // Keep the motor and two moving tips readable at miniature scale.
+      // The bay remains visible through most of the spinning disc.
+      float band=smoothstep(.67-edge,.92+edge,r);
+      vec3 rim=mix(uAccent,vec3(1.),.04+.61*glint*glint);
+      ink=mix(vec3(.006,.015,.029),rim,band);
+      alpha=mix(.35+.20*arc,.72+.22*glint,band);
     }
     gl_FragColor=vec4(ink,alpha*smoothstep(.09,.47,uSpeed));
     #include <colorspace_fragment>

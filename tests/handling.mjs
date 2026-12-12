@@ -17,6 +17,41 @@ function hold(flight, hz, seconds, input = {}) {
   for (let i = 0; i < Math.round(seconds * hz); i++) flight.step(1 / hz, sticks);
 }
 
+test('tabletop translation stays on course during yaw and comes to a short, level hover',()=>{
+  for(const gentle of [false,true]){
+    let reference;
+    for(const hz of rates){
+      const f=create(gentle),origin={...f.p},travel={x:.6,z:-.8};
+      hold(f,hz,2,{travel,yaw:1,lift:1});
+      assert.ok(Math.abs(f.yaw)>1);
+      close(f.v.x/(-f.v.z),.75,1e-6,'travel direction');
+      close(Math.hypot(f.v.x,f.v.z),gentle?36:48,.2,'cruise');
+      close(f.v.y,gentle?15:21,.1,'climb');
+      assert.ok(Math.abs(f.pitch)+Math.abs(f.roll)>.06);
+      const moving={...f.p};
+      hold(f,hz,1.5,{travel:{x:0,z:0}});
+      assert.ok(f.speed<.02&&Math.abs(f.roll)+Math.abs(f.pitch)<.001);
+      const stop=distance(moving,f.p);
+      assert.ok(stop>5&&stop<10,'braking distance '+stop);
+      close((f.p.x-origin.x)/(origin.z-f.p.z),.75,1e-6,'course');
+      if(reference)assert.ok(distance(reference,f.p)<.15);
+      reference=f.p;
+    }
+  }
+});
+
+test('the tabletop banks to accelerate, levels out and leans back to brake',()=>{
+  const f=create(false),travel={x:0,z:-1};
+  hold(f,60,.15,{travel});
+  const tilt=f.pitch;
+  hold(f,60,1.3,{travel});
+  assert.ok(tilt>f.pitch&&f.pitch>0);
+  hold(f,60,.15,{travel:{x:0,z:0}});
+  assert.ok(f.pitch<0);
+  hold(f,60,2,{travel:{x:0,z:0}});
+  close(f.pitch,0,.0001,'level');
+});
+
 test('Blocked altitude controls explain the roof, overhead deck and flight limits',()=>{
   for(const [floor,ceiling,alt,lift,hint] of [
     [65,Infinity,71,-1,/roof/],

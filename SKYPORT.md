@@ -10,7 +10,7 @@ Open [Raffles Place](https://chewhongjun.com/ar/?tour=skyline) to look across th
 
 ## Race the bay
 
-In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Hold forward and tap **Face goal** or F after each gate to fly an accessible racing line. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
+In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Tap **Line up** in standalone tabletop or **Face goal** in chase, or press F, then fly forward after each gate. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
 
 | Controls | Gold | Silver | Bronze |
 | --- | ---: | ---: | ---: |
@@ -21,7 +21,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. Choose **Start AR** for a closer view of the waterfront or **Fly in 3D** to launch without opening the camera. With the tabletop open, pinch inward for the entire map. **Recenter** returns to the waterfront. Use the moon icon or open settings to switch to dusk.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. Choose **Start AR** to put the model over the camera view or **Fly in 3D** to launch without opening the camera. For a quick tabletop round without the camera, open [Air tag](https://chewhongjun.com/ar/?mission=tag&view=table) and tap **Tabletop**. Use the moon icon or open settings to switch to dusk.
+
+In standalone tabletop, push the right stick in the direction you want to move on screen. That still works after you drag the map around or tilt the phone. Release to brake and hover. The left stick turns the nose and changes altitude. The small orange arrow marks the nose. The arrow beside the distance shows which way to push the right stick. In Air tag, get within 45 m of the blue drone in the cyan brackets. Match its height using the up or down cue.
+
+Tap **Line up** or press F to point the drone and view toward the current goal. Drag to take over the view, pinch inward to see the whole bay, or use **Follow** to keep the drone centred. **Find drone** brings it back if it flies off screen or behind a control. **Recenter** returns to a view of the current flight. Buildings can hide the drone, leaving a dashed locator. The model gets smaller with distance and keeps a minimum visible size at map scale.
 
 When you steer on a phone the extra controls collapse. The thumbsticks fade when released and keep their full touch area. Tap the top-left corner icon or press **H** to bring the controls back. During the lesson all prompts stay visible. You can stop the camera with the red square even when details are hidden.
 

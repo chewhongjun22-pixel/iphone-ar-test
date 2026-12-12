@@ -368,14 +368,8 @@ export class Drone {
     u.bodyMat.uniforms.uPower.value = this.throttle;
     u.strobe.visible = THREE.MathUtils.euclideanModulo(t * 1.1 + this.pos.x * .01,1)<.065;
 
-    // A map pose is presentation-only and lasts for a single frame.
-    if(u.tablePilot.value){
-      u.frame.position.set(0,0,0);
-      u.halo.position.set(0,0,0);
-      u.halo.material.blending=THREE.AdditiveBlending;
-      u.halo.material.color.copy(u.accent);
-      u.tablePilot.value=false;
-    }
+    // The map selects a brighter finish and its own detail scale each frame.
+    u.tablePilot.value=false;
     u.frame.scale.setScalar(droneView.scale);
     if(u.beacons)u.beacons.visible=droneView.scale<1.5;
     const blink = Math.max(0, Math.sin(t * 6 + this.pos.x));

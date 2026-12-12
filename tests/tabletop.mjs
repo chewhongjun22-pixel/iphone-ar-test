@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { Tabletop,framePilot,plotFlight } from '../public/js/tabletop.js';
+import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing,behindRoof } from '../public/js/tabletop.js';
+import { Flight } from '../public/js/flight.js';
 import { Sprint } from '../public/js/sprint.js';
-import { Group,PerspectiveCamera,Sprite,Vector3,Scene } from '../public/vendor/three.module.js';
+import { Group,PerspectiveCamera,Sprite,Vector3,Vector4,Scene } from '../public/vendor/three.module.js';
 
 const camera=()=>new PerspectiveCamera(48,1,1,24000);
 const bounds={width:3116.2,depth:2764.4,cx:0,cz:0};
@@ -72,7 +73,7 @@ test('two pointers zoom without yaw and a recenter ends all gestures',()=>{
   almost(board.azimuth,initial);
 });
 
-test('the tabletop airframe keeps its screen size and centre across zoom, bank and phone tilt',()=>{
+test('tabletop aircraft keep their city depth and respond to zoom, bank and phone tilt',()=>{
   const board=new Tabletop({}),cam=camera(),mesh=new Group(),frame=new Group();
   cam.near=24;
   mesh.add(frame);
@@ -81,7 +82,7 @@ test('the tabletop airframe keeps its screen size and centre across zoom, bank a
   frame.userData.radius=9.1;
   mesh.userData={frame,tablePilot:{value:false},beacons:{visible:true},halo:new Sprite()};
   for(const [w,h] of [[320,480],[440,795],[568,320],[1366,768]]){
-    for(const follow of [false,true])for(const zoom of [.7,1,2.35,4.5]){
+    for(const follow of [false,true])for(const zoom of [.7,1,2.35,4,8]){
       board.home(true);
       board.follow=follow;
       board.zoom=zoom;
@@ -93,13 +94,124 @@ test('the tabletop airframe keeps its screen size and centre across zoom, bank a
         const offset=centre.clone().add(new Vector3(frame.userData.radius*frame.scale.x,0,0).applyQuaternion(cam.quaternion));
         const visible=centre.project(cam);
         almost(visible.x,expected.x);almost(visible.y,expected.y);
-        assert.ok(visible.z>-1&&visible.z<expected.z);
+        almost(visible.z,expected.z);
+        assert.equal(frame.position.length(),0);
         almost((offset.project(cam).x-visible.x)*w/2,r);
-        assert.ok(practice?r>=19&&r<=29:r>=37&&r<=54);
+        assert.ok(r>=7&&r<=Math.min(w,h)*.082);
+        assert.equal(mesh.userData.beacons.visible,false);
         assert.deepEqual(mesh.position.toArray(),[pilot.x,pilot.y,pilot.z]);
       }
     }
   }
+});
+
+test('the Air Tag aircraft are distinct at the submitted 237 m separation',()=>{
+  const b=new Tabletop({}),cam=camera(),mesh=new Group(),frame=new Group();
+  mesh.add(frame);frame.userData.radius=9.14;
+  mesh.userData={frame,tablePilot:{value:false}};
+  cam.near=24;
+  const g=new Flight('tag',{},{around:()=>({floor:0,ceiling:Infinity})});
+  g.practiceTime=11.45;g.tag(0);
+  g.p={x:g.bot.x-Math.sqrt(236.65**2-(146-g.bot.y)**2-(101-g.bot.z)**2),y:146,z:101};
+  assert.equal(Math.ceil(g.range),237);
+  const pixels=pos=>{
+    const v=mesh.position.copy(pos);
+    const r=framePilot(cam,mesh,440,795,pos===g.bot);
+    const coords=v.clone().project(cam);
+    return {x:coords.x*220,y:coords.y*397.5,r};
+  };
+  b.home(true);b.zoom=2.35;b.elevation=.68;
+  b.pose(cam,bounds,g.p,440,795,level);
+  const me=pixels(g.p),other=pixels(g.bot);
+  assert.ok(me.r>10&&me.r<18&&other.r>8&&other.r<me.r);
+  assert.ok(Math.hypot(me.x-other.x,me.y-other.y)>me.r+other.r+13);
+  b.zoom=1;b.pose(cam,bounds,g.p,440,795,level);
+  const far=pixels(g.p);
+  b.zoom=7;b.pose(cam,bounds,g.p,440,795,level);
+  const near=pixels(g.p);
+  assert.ok(far.r<me.r&&near.r>me.r*1.32);
+});
+
+test('steering, range arrow and projected movement agree through rotation, zoom and phone roll',()=>{
+  const b=new Tabletop({}),cam=camera();
+  const project=(v,w,h)=>{
+    const p=new Vector3().copy(v).project(cam);
+    return [p.x*w/2,p.y*h/2];
+  };
+  const p={x:-240,y:135,z:90};
+  for(const [w,h] of [[440,795],[844,390],[320,480]]){
+    for(const pitch of [.38,.82,1.32])for(const angle of [-3,-1.88,0,.51,1.63,3.09]){
+      b.home(true);b.azimuth=angle;b.elevation=pitch;
+      b.pose(cam,bounds,p,w,h,{yaw:.06,pitch:-.04,roll:.45});
+      const [x,y]=project(p,w,h);
+      for(const [right,up] of [[1,0],[0,-.45],[.6,.8],[-.33,.54],[-1,0],[0,1],[0,0]]){
+        const d=tableTravel(cam,p,right,up);
+        almost(Math.hypot(d.x,d.z),Math.hypot(right,up));
+        if(!right&&!up)continue;
+        const aim={x:p.x+d.x*75,y:p.y,z:p.z+d.z*75};
+        const [sx,sy]=project(aim,w,h);
+        almost((sx-x)*up-(sy-y)*right,0);
+        assert.ok((sx-x)*right+(sy-y)*up>0);
+        aim.y+=180;
+        const guide=tableBearing(cam,p,aim);
+        almost(Math.sin(guide),right/Math.hypot(right,up));
+        almost(Math.cos(guide),up/Math.hypot(right,up));
+      }
+    }
+  }
+});
+
+test('Line up fits both ends of the longest delivery, with room for the controls',()=>{
+  const board=new Tabletop({}),cam=camera();
+  const [,,from,to]=JSON.parse(readFileSync('public/data/missions.json')).delivery;
+  const heading=Math.atan2(from.x-to.x,from.z-to.z);
+  for(const [w,h] of [[320,568],[440,795],[844,390],[1366,768]]){
+    for(const instant of [false,true]){
+      board.home(true,from,heading+3.4);
+      board.zoomBy(2);
+      board.aim(from,heading,instant,to,w/h);
+      if(instant)assert.equal(board.alignment,null);
+      for(let i=0;i<50;i++)board.pose(cam,bounds,from,w,h,level,1/60);
+      assert.equal(board.alignment,null);
+      const start=new Vector3().copy(from).project(cam);
+      const end=new Vector3().copy(to).project(cam);
+      almost(start.x,0);almost(end.x,0);
+      assert.ok(start.y>-.33&&end.y<.5&&end.y>start.y+.3);
+      const range=cam.position.distanceTo(board.pivot);
+      board.azimuth+=.83;
+      almost(board.pose(cam,bounds,from,w,h,level,1/60),range);
+      board.aim(from,heading,false,to,w/h);
+      board.zoomBy(.95);
+      assert.equal(board.alignment,null);
+      board.zoomBy(1/board.zoom);
+      board.pose(cam,bounds,from,w,h,level);
+      almost(board.pivot.length(),0);
+    }
+  }
+});
+
+test('follow eases small movements but recentres immediately after a restart',()=>{
+  const b=new Tabletop({}),cam=camera();
+  b.home(true,pilot,0);b.follow=true;b.zoom=1;
+  const at=(dx,dt)=>b.pose(cam,bounds,{...pilot,x:pilot.x+dx},390,780,level,dt);
+  at(0,.016);almost(b.pivot.x,pilot.x);
+  at(15,.016);
+  assert.ok(b.pivot.x>pilot.x&&b.pivot.x<pilot.x+4);
+  at(20,0);almost(b.pivot.x,pilot.x+20);
+  at(430,.016);almost(b.pivot.x,pilot.x+430);
+});
+
+test('the pilot locator respects roofs and elevated decks',()=>{
+  const cam=camera();cam.position.set(0,240,200);
+  const p={x:0,y:40,z:0};
+  const field={around:(x,z,y)=>({floor:z<30?0:60,ceiling:Infinity})};
+  assert.equal(behindRoof(cam,p,field),false);
+  field.around=(x,z,y)=>({floor:z<30?0:90,ceiling:Infinity});
+  assert.equal(behindRoof(cam,p,field),true);
+  field.around=(x,z,y)=>({floor:0,ceiling:z<30?90:Infinity});
+  assert.equal(behindRoof(cam,p,field),false);
+  field.around=(x,z,y)=>({floor:0,ceiling:z<55?90:Infinity});
+  assert.equal(behindRoof(cam,p,field),true);
 });
 
 test('route and waypoint leave room for the rotors, even with the whole map in view',()=>{
@@ -158,6 +270,35 @@ test('Swift and browser agree on every gate, the hit radius and both sets of med
   for(const medal of ['Gold','Silver','Bronze']){
     assert.ok(swift.includes('gentle ? '+gentle.targets[medal]+' : '+race.targets[medal]+') { return "'+medal+'"'));
   }
+});
+
+test('tabletop contact shadow follows the receiving surface and disappears when leaving flight',async t=>{
+  const hooks=registerHooks({resolve(name,context,next){
+    if(name==='three')return {shortCircuit:true,url:new URL('../public/vendor/three.module.js',import.meta.url).href};
+    return next(name,context);
+  }});
+  t.after(()=>hooks.deregister());
+  const {groundEffect}=await import('../public/js/ground-effect.js');
+  const scene=new Scene(),wash=new Vector4(),city={wash,field:{around:(x,z,y)=>({floor:y>100?95:0})}};
+  const game={p:{x:0,y:110,z:20},yaw:.23,speed:0,v:{x:0,y:0,z:0}};
+  const effect=groundEffect(scene,city),shadow=scene.getObjectByName('Ground contact');
+  effect.update(game,true,false,4);
+  assert.ok(shadow.visible&&shadow.position.y>95&&shadow.position.y<96);
+  assert.equal(wash.w,0);
+  const small=shadow.scale.x;
+  effect.update(game,true,false,6);
+  assert.ok(shadow.scale.x>small);
+  game.p.y=18;
+  effect.update(game,true,false,6);
+  assert.ok(shadow.position.y<1&&wash.w>0);
+  effect.update(game,true,true,6);
+  assert.ok(shadow.visible&&wash.w===0);
+  effect.update(game,true,false);
+  assert.equal(shadow.visible,false);
+  effect.update(null,false,false);
+  assert.ok(!shadow.visible&&wash.w===0);
+  effect.dispose();
+  assert.equal(scene.children.length,0);
 });
 
 test('the visible race hoops stay on the simulated crossing planes at every gate',async t=>{

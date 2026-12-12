@@ -9,6 +9,7 @@ const axis = (v, preset) => {
   return Math.sign(v) * t * (preset.linear + t * (1-preset.linear));
 };
 const wrap = a => Math.atan2(Math.sin(a),Math.cos(a));
+const lean = a => Math.max(-.38,Math.min(.38,a));
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 
 // Camera state stays outside the pilot pose sent to C3. Collapse the boom
@@ -133,7 +134,7 @@ export class Flight {
   }
   integrate(dt,stick) {
     const r=this.response;
-    const yaw=axis(stick.yaw,r), forward=axis(stick.forward,r), strafe=axis(stick.strafe,r), lift=axis(stick.lift,r);
+    const yaw=axis(stick.yaw,r),lift=axis(stick.lift,r);
     const blend=1-Math.exp(-r.yawGain*dt);
     if (yaw || !this.goal) this.align=false;
     if (this.align) {
@@ -142,14 +143,42 @@ export class Flight {
       if (Math.abs(delta)<.015) { this.turn=0; this.align=false; }
     } else this.turn+=(-r.yaw*yaw-this.turn)*blend;
     this.yaw=wrap(this.yaw+this.turn*dt);
-    const ratio=r.speed/Math.max(1,Math.hypot(forward,strafe)), c=Math.cos(this.yaw), s=Math.sin(this.yaw);
-    const gain=1-Math.exp(-(forward||strafe||lift?r.accel:r.brake)*dt);
+    const c=Math.cos(this.yaw),s=Math.sin(this.yaw);
+    let forward,strafe;
+    if(stick.travel){
+      // A single radial response preserves the direction under the thumb.
+      // Resolve it against the new heading on every substep, including yaw.
+      const {x,z}=stick.travel;
+      const magnitude=Math.hypot(x,z);
+      const k=magnitude?axis(magnitude,r)/magnitude:0;
+      strafe=(x*c-z*s)*k;
+      forward=-(x*s+z*c)*k;
+    }else{
+      forward=axis(stick.forward,r);strafe=axis(stick.strafe,r);
+    }
     const {p,v}=this;
-    v.x+=((strafe*c-forward*s)*ratio-v.x)*gain;
-    v.y+=(r.climb*lift-v.y)*gain;
-    v.z+=((-strafe*s-forward*c)*ratio-v.z)*gain;
-    this.roll+=(.38*strafe-.09*this.turn*forward-this.roll)*blend;
-    this.pitch+=(.29*forward-this.pitch)*blend;
+    if(stick.travel&&!this.sprint){
+      // A smaller model needs room to accelerate and a short, predictable
+      // braking distance. Bank into the change of velocity, then level out.
+      const speed=r===gentle?36:48;
+      const tilt=1-Math.exp(-9*dt);
+      const along=forward+(v.x*s+v.z*c)/speed;
+      const across=strafe-(v.x*c-v.z*s)/speed;
+      this.roll+=(lean(.13*strafe+.32*across)-this.roll)*tilt;
+      this.pitch+=(lean(.11*forward+.29*along)-this.pitch)*tilt;
+      const response=1-Math.exp(-(forward||strafe?(r===gentle?2.8:3.6):5.5)*dt);
+      v.x+=((strafe*c-forward*s)*speed-v.x)*response;
+      v.z+=((-strafe*s-forward*c)*speed-v.z)*response;
+      v.y+=((r===gentle?15:21)*lift-v.y)*(1-Math.exp(-(lift?4.5:7)*dt));
+    }else{
+      const ratio=r.speed/Math.max(1,Math.hypot(forward,strafe));
+      const gain=1-Math.exp(-(forward||strafe||lift?r.accel:r.brake)*dt);
+      v.x+=((strafe*c-forward*s)*ratio-v.x)*gain;
+      v.y+=(r.climb*lift-v.y)*gain;
+      v.z+=((-strafe*s-forward*c)*ratio-v.z)*gain;
+      this.roll+=(.38*strafe-.09*this.turn*forward-this.roll)*blend;
+      this.pitch+=(.29*forward-this.pitch)*blend;
+    }
     // Slide along walls and let the player climb clear of obstacles.
     for(const dir of ['x','z']) {
       if (!v[dir]) continue;

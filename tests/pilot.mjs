@@ -217,13 +217,16 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   if(standalone){
     const {frame,tablePilot}=drone.userData;
     assert.equal(tablePilot.value,true);
-    assert.ok(frame.position.length()>100,'the player airframe is drawn in front of the map');
+    assert.equal(frame.position.length(),0,'roofs and pilot share the same depth buffer');
+    assert.equal(drone.userData.halo.visible,false,'no separate halo in front of the city');
+    assert.equal($('stickAxis').textContent,'Move');
+    assert.equal($('faceLabel').textContent,'Line up');
     assert.doesNotMatch(html,/<g id="plotPilot"><circle/,'no badge covers the aircraft');
     const rotated=camera.position.clone();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
     assert.equal($('modeChoices').childNodes.length,4);
     $('hudToggle').click();
-    for(const [id,title] of [['delivery',/SkyPark/],['tag',/practice drone/i],['sprint',/Merlion/],['explore',/ArtScience/]]){
+    for(const [id,title] of [['delivery',/SkyPark/],['tag',/blue drone within 45 m/i],['sprint',/Merlion/],['explore',/ArtScience/]]){
       $('switchMode').click();
       assert.equal($('modePicker').open,true);
       assert.equal($('modeChoices').childNodes.filter(b=>b.getAttribute('aria-pressed')==='true').length,1);
@@ -253,6 +256,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.ok(!camera.view?.enabled);
   assert.equal(drone.userData.frame.position.length(),0);
   assert.equal(drone.userData.frame.scale.x,1);
+  if(standalone)assert.equal($('stickAxis').textContent,'Pitch / Roll');
   assert.equal(drone.userData.tablePilot.value,false);
   if(standalone){
     // Start another normal flight to test automatic compact mode on first input.
