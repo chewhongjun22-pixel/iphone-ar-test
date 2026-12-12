@@ -194,3 +194,107 @@ test('ghost interpolation matches the race, wraps yaw and rejects malformed or s
     assert.equal(rejected.ghost(),null);
   }
 });
+
+// Use the same built city, collision checks, inputs and clock as the player.
+// Only the heading assist is tapped after a gate. Never move either aircraft.
+const duel=(gentle=false)=>new Flight('race',{},field,{gentle,pilotControls:true});
+test('a side-by-side launch waits for the same countdown and flies a real opponent',()=>{
+  const player=duel(),{rival}=player.race;
+  const a={...player.p},b={...rival.p};
+  near(distance(a,b),21);
+  assert.equal(rival.field,player.field);
+  assert.equal(rival.response,player.response);
+  assert.equal(player.route,rival.route);
+  assert.equal(player.sprint,undefined);
+  for(let i=0;i<30;i++)player.step(.1,{...forward,lift:1,yaw:1});
+  assert.deepEqual(player.p,a);
+  assert.deepEqual(rival.p,b);
+  near(player.elapsed,0);
+  player.step(.1,forward);
+  near(player.elapsed,.1);
+  near(rival.elapsed,.1);
+  assert.ok(distance(rival.p,b)>.5&&distance(player.p,a)>.5);
+  assert.ok(Math.abs(player.race.gap)<.1);
+});
+
+test('seven fair gates with room for a human reaction at multiple frame rates',()=>{
+  for(const gentle of [false,true])for(const hz of [30,60,120]){
+    const f=duel(gentle),b=f.race.rival;
+    let turn=Infinity;
+    for(let i=0;i<hz*70&&!f.complete;i++){
+      if(i===turn)f.face();
+      const last=f.stage;
+      f.step(1/hz,forward);
+      assert.ok(f.race.playerProgress>=0&&f.race.playerProgress<=1);
+      assert.ok(f.race.rivalProgress>=0&&f.race.rivalProgress<=1);
+      assert.ok(Math.hypot(b.v.x,b.v.z)<=f.response.speed+.001);
+      assert.equal(f.blockedUntil,0);
+      assert.equal(b.blockedUntil,0);
+      if(f.stage!==last){
+        assert.equal(f.stage,last+1);
+        if(f.stage<=2)assert.ok(Math.abs(f.race.gap)<20);
+        turn=i+1+Math.round(.4*hz);
+      }
+    }
+    assert.equal(f.race.winner,'player');
+    assert.equal(f.stage,7);
+    assert.equal(f.score,700);
+    near(f.race.playerProgress,1);
+    assert.equal(b.stage,6);
+    assert.ok(f.race.gap>0&&f.race.gap<(gentle?170:65));
+    near(f.elapsed,gentle?50.77:31.7,.15);
+  }
+});
+
+test('Kite can win independently while an idle pilot stays at the start',()=>{
+  const f=duel(),b=f.race.rival;
+  for(let i=0;i<750&&!f.complete;i++)f.step(.1,neutral);
+  assert.equal(f.race.winner,'rival');
+  assert.equal(f.score,0);
+  assert.equal(b.score,700);
+  assert.equal(b.blockedUntil,0);
+  assert.ok(f.race.gap< -2000);
+  near(f.race.rivalProgress,1);
+  const clock=f.elapsed,final={...b.p};
+  f.step(.1,forward);
+  assert.equal(clock,f.elapsed);
+  assert.deepEqual(final,b.p);
+});
+
+test('missing a ring never credits the next gate and a return through it recovers',()=>{
+  const f=duel(),q=f.race;
+  q.countdown=0;
+  const gate=f.goal;
+  const side=(along,offset)=>({
+    x:gate.x+along*Math.sin(gate.yaw)+offset*Math.cos(gate.yaw),y:gate.y,
+    z:gate.z+along*Math.cos(gate.yaw)-offset*Math.sin(gate.yaw)
+  });
+  Object.assign(q.previous,side(1,50));
+  Object.assign(f.p,side(-1,50));
+  q.advance(f,.01);
+  assert.ok(q.missed&&f.stage===0&&f.score===0);
+  assert.match(f.guidance().hint,/Missed/);
+  Object.assign(f.p,side(-5,2));q.advance(f,.01);
+  Object.assign(f.p,side(1,2));q.advance(f,.01);
+  assert.ok(!q.missed&&f.stage===1&&f.score===100);
+});
+
+test('photo finishes interpolate both drones to the first crossing, including a draw',()=>{
+  for(const [a,b,winner] of [[.25,.75,'player'],[.75,.25,'rival'],[.5,.5,'draw']]){
+    const f=duel(),q=f.race;
+    const gate=f.route.at(-1);
+    const pose=t=>({x:gate.x+t*Math.sin(gate.yaw),y:gate.y,z:gate.z+t*Math.cos(gate.yaw)});
+    // Prescribe two segments inside the same 10 ms step.
+    q.steer=()=>{};
+    for(const [craft,previous,t] of [[f,q.previous,a],[q.rival,q.other,b]]){
+      craft.stage=f.route.length-1;craft.checkpoint=gate;
+      Object.assign(previous,pose(t));Object.assign(craft.p,pose(t-1));
+    }
+    q.advance(f,.01);
+    assert.equal(q.winner,winner);
+    near(f.elapsed,.01*Math.min(a,b));
+    near(distance(f.p,q.rival.p),Math.abs(a-b));
+    assert.equal(f.stage,a<=b?7:6);
+    assert.equal(q.rival.stage,b<=a?7:6);
+  }
+});

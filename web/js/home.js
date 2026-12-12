@@ -8,7 +8,7 @@ if (query.has('scenario') || query.has('style')) {
   const options = get('options');
   get('openOptions').onclick = () => options.showModal();
   get('closeOptions').onclick = () => options.close();
-  for (const dialog of [options, get('modePicker')]) dialog.addEventListener('click', event => {
+  for (const dialog of [options, get('modePicker'), get('flightPanel')]) dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right ||

@@ -84,6 +84,7 @@ test('offline paths work under /ar/ without claiming other portfolio requests or
     return response;
   }
   assert.equal(await resolve('?mission=sprint'), scope + 'index.html');
+  assert.equal(await resolve('?mission=race'), scope + 'index.html');
   assert.equal(await resolve('classic.html?scenario=pilot'), scope + 'classic.html');
   assert.equal(await resolve('skyport/fly.js'), scope + 'skyport/fly.js');
   assert.equal(resolve('index.html', 'POST'), undefined);

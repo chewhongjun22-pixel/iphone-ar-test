@@ -97,7 +97,7 @@ const raceTime=seconds=>{
   const ticks=Math.round(seconds*100);
   return clock(Math.floor(ticks/100))+'.'+String(ticks%100).padStart(2,'0');
 };
-let startOnTable=false,requesting=false,requestId=0,ghost,course,staging=false;
+let startOnTable=false,requesting=false,requestId=0,ghost,rivalModel,course,staging=false;
 const lens=new TableLens(byId('lens'),()=>{
   stopLens();
   if(game) flash('Camera paused. Tap Use camera to reconnect.');
@@ -121,7 +121,14 @@ function cameraStatus(){
   byId('cameraToggle').querySelector('span').textContent=label;
   byId('cameraToggle').setAttribute('aria-label',label);
   byId('cameraToggle').title=label;
-  if(standalone)symbol('cameraToggle',requesting?'close':lens.active?'stopCamera':'camera');
+  if(standalone){
+    symbol('cameraToggle',requesting?'close':lens.active?'stopCamera':'camera');
+    const stop=byId('stopLens');
+    stop.hidden=!requesting&&!lens.active;
+    stop.title=label;
+    stop.setAttribute('aria-label',label);
+    symbol('stopLens',requesting?'close':'stopCamera');
+  }
   document.body.classList.toggle('cameraPending',requesting);
   document.body.classList.toggle('cameraOn',lens.active);
 }
@@ -139,7 +146,7 @@ byId('cameraToggle').onclick=async()=>{
   try{
     if(await lens.start() && id===requestId){
       lens.recenter();
-      if(!guided)flash(standalone?'Right stick moves across the screen. Pinch to zoom.':'Camera on. Drag to turn the model. Pinch to zoom.',3200);
+      if(!guided&&!game.race)flash(standalone?'Right stick moves across the screen. Pinch to zoom.':'Camera on. Drag to turn the model. Pinch to zoom.',3200);
     }
   }catch(error){
     if(id===requestId)flash(error.message,4800);
@@ -147,8 +154,10 @@ byId('cameraToggle').onclick=async()=>{
     if(id===requestId){requesting=false;cameraStatus()}
   }
 };
+if(standalone)byId('stopLens').onclick=stopLens;
 function updateFollow(){
   byId('followTable').setAttribute('aria-pressed',String(table.follow));
+  if(standalone)byId('followTable').querySelector('span').textContent=table.follow?'Free view':'Follow drone';
 }
 function recenter(){
   if(guided){
@@ -187,13 +196,20 @@ function underControls(x,y,radius){
 function followDrone(){
   table.pointers.clear();
   table.alignment=null;
-  table.follow=true;table.zoom=1;lens.recenter();updateFollow();
+  table.follow=true;table.zoom=game?.race?1.53:1;lens.recenter();updateFollow();
 }
 if(findDrone)findDrone.onclick=followDrone;
 byId('followTable').onclick=()=>{
   if(table.follow)recenter();
   else followDrone();
 };
+function faceLabel(){
+  if(!standalone)return;
+  put('faceLabel',table.active||game?.race?'Line up':'Face goal');
+  const label=table.active?'Line up the view and drone with the goal (F)':game?.race?'Line up with the next gate (F)':'Turn to destination (F)';
+  byId('face').setAttribute('aria-label',label);
+  byId('face').title=label;
+}
 function showTable(active){
   if(!active&&guided)takeControl();
   if(table.active!==active){
@@ -201,8 +217,9 @@ function showTable(active){
     byId('toast').hidden=true;
   }
   table.active=active;
-  if(!active){stopLens();staging=false}
+  if(!active){stopLens();if(!game?.race)staging=false}
   recenter();
+  if(active&&game?.race)followDrone();
   world.setTable(active);
   if(guided)base(true,night);
   if(!active){world.camera.clearViewOffset();rig.reset()}
@@ -217,10 +234,7 @@ function showTable(active){
     if(active)put('hint','Right stick moves on screen. Drag to rotate. Pinch to zoom.');
     put('stickAxis',active?'Move':'Pitch / Roll');
     byId('right').setAttribute('aria-label',active?'Right stick. Move in the direction you see on screen.':'Right stick. Move with W A S D.');
-    put('faceLabel',active?'Line up':'Face goal');
-    const label=active?'Line up the view and drone with the goal (F)':'Turn to destination (F)';
-    byId('face').setAttribute('aria-label',label);
-    byId('face').title=label;
+    faceLabel();
   }
   byId('view').querySelector('span').textContent=active?'Exit table':cameraModes[view];
   byId('view').setAttribute('aria-label',active?'Exit tabletop':'Change camera view');
@@ -229,7 +243,7 @@ function showTable(active){
 function toggleTable(){
   if(!game||game.complete)return;
   showTable(!table.active);
-  if(table.active)flash('Drag to rotate. Pinch or scroll to zoom.');
+  if(table.active&&!game.race)flash('Drag to rotate. Pinch or scroll to zoom.');
 }
 byId('table').onclick=toggleTable;
 let rewardNotice=false;
@@ -278,6 +292,7 @@ byId('assist').onclick=()=>{
 // A deliberate choice to expand them lasts until the pilot leaves this flight.
 const hud=byId('hud'),hudToggle=byId('hudToggle');
 const modePicker=byId('modePicker'),switchMode=byId('switchMode');
+const flightPanel=byId('flightPanel');
 const littleScreen=matchMedia('(max-width: 760px), (max-height: 540px)');
 let compact=false,automatic=false;
 function flightDetails(hide) {
@@ -288,6 +303,7 @@ function flightDetails(hide) {
   hudToggle.setAttribute('aria-label',label);
   hudToggle.setAttribute('aria-expanded',String(!compact));
   hudToggle.title=label+' (H)';
+  if(standalone)hudToggle.querySelector('span').textContent=compact?'Show details':'Hide details';
   symbol('hudToggle',compact?'contract':'expand');
 }
 function toggleDetails() {
@@ -342,21 +358,52 @@ const makeStick=id=>{
 };
 const left=makeStick('left'),right=makeStick('right');
 const release=()=>{keys.clear();left.reset();right.reset()};
+if(flightPanel){
+  // A second thumb can release a button while the first is still steering.
+  // Mobile browsers do not reliably synthesize a click after that gesture.
+  // Consume just this button's touch end and leave the stick captured.
+  const touchButton=e=>{
+    const button=e.target.closest('button');
+    // Chrome can make the end event non-cancelable once two thumbs
+    // have moved. A joystick gesture still needs its second action.
+    if(!button||(!e.cancelable&&e.currentTarget!==hud))return;
+    if(e.cancelable)e.preventDefault();
+    for(const touch of e.changedTouches){
+      if(button.contains(document.elementFromPoint(touch.clientX,touch.clientY))){
+        button.click();
+        break;
+      }
+    }
+  };
+  for(const panel of [hud,flightPanel,modePicker,byId('complete')])
+    panel.addEventListener('touchend',touchButton,{passive:false});
+  byId('flightMenu').onclick=()=>{
+    if(!game||game.complete||flightPanel.open)return;
+    release();
+    table.pointers.clear();
+    sfx.hum(0);
+    flightPanel.showModal();
+  };
+  byId('closePanel').onclick=byId('resumePanel').onclick=()=>flightPanel.close();
+  byId('flightActions').addEventListener('click',event=>{
+    if(event.target.closest('button')&&flightPanel.open)flightPanel.close();
+  });
+}
 addEventListener('blur',release);
 addEventListener('orientationchange',release);
 document.addEventListener('visibilitychange',()=>{
   release();
   if(!game) return;
   if(document.hidden) sfx.hum(0);
-  else if(game.sprint||game.mission==='lesson') return;
+  else if(game.timed||game.mission==='lesson') return;
   else if(!socket || socket.readyState>1) connect();
 });
 addEventListener('pagehide',disconnect);
-addEventListener('pageshow',e=>{if(e.persisted && game && !game.sprint && game.mission!=='lesson')connect()});
+addEventListener('pageshow',e=>{if(e.persisted && game && !game.timed && game.mission!=='lesson')connect()});
 addEventListener('keydown',e=>{
   if(recovery?.open)return;
   if(tour)return tourKeys(e);
-  if(!game || game.complete || modePicker?.open || e.metaKey || e.altKey || e.ctrlKey) return;
+  if(!game || game.complete || modePicker?.open || flightPanel?.open || e.metaKey || e.altKey || e.ctrlKey) return;
   if(e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   if(e.repeat) return;
@@ -402,6 +449,7 @@ function lightingControls(){
   if(standalone){
     document.body.classList.toggle('daylight',!night);
     byId('chromeColor').content=night?'#0b1220':'#ecf6fc';
+    byId('light').querySelector('span').textContent=night?'Daylight':'Dusk';
   }
   for(const id of ['light','tourTime','hangarTime']){
     symbol(id,night?'sun':'moon');
@@ -420,6 +468,7 @@ byId('light').onclick=byId('tourTime').onclick=byId('hangarTime').onclick=()=>{
 };
 function soundIcon(){
   symbol('sound',sfx.muted?'sound-off':'sound-on');
+  if(standalone)byId('sound').querySelector('span').textContent=sfx.muted?'Sound on':'Mute sound';
   byId('sound').setAttribute('aria-pressed',String(!sfx.muted));
   byId('sound').setAttribute('aria-label',sfx.muted?'Turn sound on':'Mute sound');
 }
@@ -439,8 +488,21 @@ function enter(lesson=false,keepView=false,replay=false) {
   resume=undefined;phase=null;rig.reset();
   const sprint=!lesson && selected==='sprint';
   game=new Flight(lesson?'lesson':selected,routes,world.field,{
-    gentle,scanZone:standalone,ghost:sprint?storage.read(sprintKey()):null
+    gentle,pilotControls:standalone,scanZone:standalone,ghost:sprint?storage.read(sprintKey()):null
   });
+  if(standalone){
+    hud.classList.toggle('racing',!!game.race);
+    byId('raceTrack').hidden=!game.race;
+    put('round','');
+  }
+  if(game.race){
+    rivalModel=new Drone(world.scene,{color:peerColor,trail:true,name:'Kite'});
+    rivalModel.lockHeading=rivalModel.quiet=true;
+    rivalModel.trail.width=.66;
+    rivalModel.trail.mesh.material.opacity=reduceMotion?.25:.55;
+    rivalModel.tilt={pitch:0,roll:0};
+    rivalModel.pos.copy(game.race.rival.p);
+  }
   if(sprint && game.sprint.best){
     ghost=new Drone(world.scene,{color:peerColor,trail:true,name:'Personal best'});
     ghost.lockHeading=ghost.quiet=true;
@@ -456,14 +518,15 @@ function enter(lesson=false,keepView=false,replay=false) {
     }
   }
   byId('face').hidden=lesson;
-  byId('assist').hidden=lesson||sprint;
+  byId('assist').hidden=lesson||!!game.timed;
   byId('left').classList.toggle('teaching',lesson);
   byId('right').classList.remove('teaching');
   call?.blur();room?.blur();release();
   if(!keepView){view=0;showTable(!lesson && startOnTable)}
-  else if(guide)showTable(true);
+  else if(guide||game.race&&table.active)showTable(true);
+  else faceLabel();
   if(guide&&fromPreview)table.azimuth-=turn;
-  staging=!!(sprint && table.active);
+  staging=!!game.race||(sprint&&table.active);
   byId('countdown').classList.toggle('ready',staging);
   sfx.unlock();sfx.whoosh();
   put('identity',name);
@@ -473,8 +536,8 @@ function enter(lesson=false,keepView=false,replay=false) {
   if(lesson) {
     put('signal','Training');
     put('round','');
-  } else if(sprint){
-    put('signal','Solo time trial');put('round','');
+  } else if(game.timed){
+    put('signal',game.race?'Race against Kite':'Solo time trial');put('round','');
   } else connect();
 }
 byId('lesson').onclick=()=>{
@@ -492,7 +555,7 @@ byId('flightForm').onsubmit=e=>{
   // iOS needs both permission requests in the original tap, before any await.
   if(camera){
     // Leave a border of the real camera view around the model on entry.
-    if(!guided)table.zoom=3;
+    if(!guided&&!game.race)table.zoom=3;
     byId('cameraToggle').click();
   }
 };
@@ -504,6 +567,13 @@ function clearRound() {
   clearTimeout(toastTimer);
   byId('toast').hidden=true;
   if(ghost){ghost.dispose();ghost=null}
+  if(rivalModel){
+    rivalModel.dispose();rivalModel=null;
+    byId('rivalBadge').hidden=byId('raceTrack').hidden=true;
+    hud.classList.remove('racing');
+    byId('face').classList.remove('turnNow');
+    byId('face').querySelector('svg').style.transform='';
+  }
   course?.reset();
   byId('countdown').hidden=true;
   for(const {model,badge} of peers.values()) { model.dispose();badge.remove(); }
@@ -550,7 +620,11 @@ if(modePicker){
   byId('resumeFlight').onclick=()=>modePicker.close();
 }
 byId('exit').onclick=byId('change').onclick=exit;
-byId('again').onclick=()=>{exit();enter(false,false,true)};
+byId('again').onclick=()=>{
+  if(game.race){clearRound();enter(false,true,true);return}
+  exit();enter(false,false,true);
+};
+if(standalone)byId('nextRace').onclick=()=>{exit();choose('race');setStartView(false);enter()};
 byId('complete').oncancel=e=>{e.preventDefault();exit()};
 function finish() {
   release();pose();disconnect();sfx.ok();sfx.hum(0);
@@ -558,6 +632,20 @@ function finish() {
   const splits=byId('splits');
   splits.hidden=!game.sprint;
   splits.replaceChildren();
+  if(standalone){
+    byId('nextRace').hidden=!!game.race;
+    byId('again').querySelector('span').textContent=game.race?'Rematch':'Fly again';
+    put('finishLabel',game.race?'RACE FINISH':'MISSION COMPLETE');
+  }
+  if(game.race){
+    const {winner,gap}=game.race;
+    const margin=Math.abs(gap)<1?'Under 1 m':Math.round(Math.abs(gap))+' m';
+    put('result',winner==='player'?'You won!':winner==='rival'?'Kite wins':'Dead heat');
+    put('summary',raceTime(game.elapsed)+' · '+(winner==='draw'?'Both drones finished together':margin+(winner==='player'?' ahead':' behind'))+
+      (winner==='rival'?' · '+game.stage+'/'+game.route.length+' gates':''));
+    byId('complete').showModal();
+    return;
+  }
   if(game.sprint){
     const race=game.sprint,record=race.record();
     if(record)storage.save(sprintKey(),record);
@@ -875,8 +963,11 @@ function positionCamera(t,dt) {
   const orbit=view===2;
   const angle=orbit?yaw+(reduceMotion ? .72 : Math.sin(t*.3)*1.05):yaw;
   const portrait=innerWidth<innerHeight;
-  const arm=orbit?163:portrait?50:43;
-  const rise=orbit?124:portrait?33:26;
+  // Fit both starting lanes on a narrow phone. Keep the boom fixed during
+  // overtakes so the rival cannot yank the pilot's camera left and right.
+  const racing=game.race&&!orbit;
+  const arm=orbit?163:racing?clamp(38/camera.aspect,50,100):portrait?50:43;
+  const rise=orbit?124:racing?arm*.58:portrait?33:26;
   const x=Math.sin(angle),z=Math.cos(angle);
   const fraction=rig.sample(game,dt,angle,arm,rise,reduceMotion);
   camera.fov=(orbit?48:innerWidth<innerHeight?78:63)+rig.fovKick;
@@ -942,6 +1033,38 @@ function updatePeers(t,dt) {
   }
 }
 
+function plotPilotSize(model,other=false){
+  const {mesh}=model;
+  const radius=framePilot(world.camera,mesh,innerWidth,innerHeight,other);
+  if(!game.race)return radius;
+  // Running at map scale, a full-size pair of navigation markers can
+  // overlap both lanes. Keep the two meshes small and correctly placed.
+  const cap=clamp(Math.min(innerWidth,innerHeight)*.027,8,16);
+  if(radius>cap)mesh.userData.frame.scale.multiplyScalar(cap/radius);
+  return Math.min(radius,cap);
+}
+function pilotMix(flight,stick){
+  return {pitch:flight.pitch*1.8,roll:flight.roll*1.6,yaw:-flight.turn/flight.response.yaw,
+    throttle:.53+.24*stick.lift+flight.speed*.003};
+}
+
+function drawRival(t,dt){
+  const {camera}=world,{rival,stick}=game.race;
+  const model=rivalModel,badge=byId('rivalBadge');
+  model.pos.copy(rival.p);model.vel.copy(rival.v);model.heading=rival.yaw;
+  model.tilt.pitch=rival.pitch;model.tilt.roll=rival.roll;
+  model.mix=pilotMix(rival,stick);
+  model.orient(dt,t);
+  model.trail.push(model.pos,dt);
+  const depth=-tmp.copy(rival.p).applyMatrix4(camera.matrixWorldInverse).z;
+  const radius=table.active?plotPilotSize(model,true):
+    model.mesh.userData.frame.userData.radius*innerHeight*.5*camera.projectionMatrix.elements[5]/Math.max(1,depth);
+  const point=tmp.copy(rival.p).project(camera);
+  const x=(point.x+1)*innerWidth*.5,y=(1-point.y)*innerHeight*.5-radius*.7-8;
+  badge.hidden=point.z>1||point.z< -1||x<24||x>innerWidth-24||y<32||underControls(x,y-10,24);
+  if(!badge.hidden)badge.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
+}
+
 function guidance(t) {
   const {camera}=world;
   const {mode,title,hint,progress}=game.guidance();
@@ -963,22 +1086,28 @@ function guidance(t) {
     else if(compact)objective='Tag the blue drone within 45 m';
   }
   put('objective',objective);
-  put('action',staging?'Push forward to start the race.':hint);
+  put('action',staging?(game.race?'Push the right stick up to race Kite.':'Push forward to start the race.'):hint);
   if(hudToggle){
     const approach=game.mission==='delivery'?2:1.55;
-    const close=!game.sprint && game.goal && game.range<(game.goal.radius??45)*approach;
+    const close=!game.timed && game.goal && game.range<(game.goal.radius??45)*approach;
     if(rewardNotice&&(blocked||game.dwell)){
       byId('toast').hidden=true;
       rewardNotice=false;
     }
     const approachHint=tabletopTag?!game.separated:close;
-    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||approachHint));
+    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||approachHint||game.race?.missed));
   }
   const training=game.mission==='lesson';
   byId('left').classList.toggle('teaching',training && game.stage<2);
   byId('right').classList.toggle('teaching',training && game.stage===2);
   let detail='';
-  if(game.sprint){
+  if(game.race){
+    const {gap,countdown,playerProgress,rivalProgress}=game.race;
+    const position=Math.abs(gap)<1?'Even':(gap>0?'1st +':'2nd −')+Math.round(Math.abs(gap))+' m';
+    put('round',staging?'1 vs 1':countdown?'Start in '+Math.ceil(countdown):game.elapsed<.65?'GO':position);
+    byId('yourLine').style.transform='scaleX('+playerProgress+')';
+    byId('kiteLine').style.transform='scaleX('+rivalProgress+')';
+  }else if(game.sprint){
     const race=game.sprint;
     const gap=race.delta;
     detail=gap==null?(race.best?'Best '+raceTime(race.best):'Gold in '+race.targets.Gold+' s')
@@ -1006,7 +1135,7 @@ function guidance(t) {
   byId('compass').firstElementChild.style.backgroundPositionX=-degrees*2+'px';
   const goal=game.goal;
   if(table.active){
-    const radius=standalone?framePilot(camera,drone.mesh,innerWidth,innerHeight):0;
+    const radius=standalone?plotPilotSize(drone):0;
     const visible=plotFlight(camera,game,innerWidth,innerHeight,byId('plotPilot'),byId('plotGoal'),
       byId('routeLine'),radius,byId('plotChase'),practiceRadius,standalone?underControls:null)||!!table.alignment;
     byId('centerTable').classList.toggle('attention',!visible);
@@ -1022,7 +1151,7 @@ function guidance(t) {
   if(pin)pin.hidden=!game.scanning || table.active || game.range<=goal.radius;
   byId('guide').hidden=!goal;
   byId('face').disabled=!goal;
-  if(game.sprint){
+  if(game.timed){
     course??=new RaceCourse(world.scene,reduceMotion);
     course.update(game,t);
   }
@@ -1031,7 +1160,7 @@ function guidance(t) {
   target.copy(goal);
   ring.position.copy(target);
   const scan=game.scanning;
-  const scale=(goal.radius||45)*(game.sprint||scan?1:.58);
+  const scale=(goal.radius||45)*(game.timed||scan?1:.58);
   ring.scale.setScalar(scale);
   const strength=ring.children[0].material.uniforms.power;
   if(scan){
@@ -1044,7 +1173,7 @@ function guidance(t) {
     ring.rotateZ(reduceMotion?0:t*.26);
     strength.value=1;
   }
-  ring.visible=!game.sprint&&(scan||d>scale*.9)&&!(standalone&&table.active&&game.bot);
+  ring.visible=!game.timed&&(scan||d>scale*.9)&&!(standalone&&table.active&&game.bot);
   const guide=byId('guide');
   const turn=wrap(game.yaw-game.bearing(goal));
   if(standalone){
@@ -1061,7 +1190,12 @@ function guidance(t) {
       }
     }
     const direction=table.active?tableBearing(camera,game.p,goal):turn;
-    guide.querySelector('svg').style.transform='rotate('+((inside?0:direction*180/Math.PI)-45)+'deg)';
+    const bearing='rotate('+((inside?0:direction*180/Math.PI)-45)+'deg)';
+    guide.querySelector('svg').style.transform=bearing;
+    if(game.race){
+      byId('face').classList.toggle('turnNow',Math.abs(direction)>.17&&!game.race.countdown&&!game.align);
+      byId('face').querySelector('svg').style.transform=bearing;
+    }
     put('range',(inside?'In range':Math.ceil(d)+' m')+(lift?' · '+(lift>0?'↑':'↓')+Math.ceil(Math.abs(lift))+' m':''));
     return;
   }
@@ -1101,13 +1235,13 @@ function flying(t,dt) {
     automatic=false;
     flightDetails(true);
   }
-  const count=game.sprint?Math.ceil(game.sprint.countdown):0;
+  const count=game.timed?Math.ceil(game.timed.countdown):0;
   if(staging && stick.forward>.2 && !requesting)staging=false;
   if(!staging && !(requesting && (standalone||count>0)))game.step(dt,stick);
-  if(game.sprint){
-    const left=Math.ceil(game.sprint.countdown);
+  if(game.timed){
+    const left=Math.ceil(game.timed.countdown);
     if(count!==left){if(left)sfx.tap();else sfx.whoosh()}
-    byId('countdown').hidden=left===0 && game.elapsed>.65;
+    byId('countdown').hidden=!!game.race||(left===0&&game.elapsed>.65);
     byId('countdown').classList.toggle('ready',staging);
     put('countdown',staging?'Push forward to race':left||'GO');
     if(ghost){
@@ -1133,7 +1267,7 @@ function flying(t,dt) {
   }
   if(!wasDone && game.complete) finish();
   else if(game.score>before && (game.mission!=='tag'||(game.bot&&practice))) {
-    if(game.sprint)sfx.gate(game.stage);else sfx.ok();
+    if(game.timed)sfx.gate(game.stage);else sfx.ok();
     sfx.haptic();
     if(game.sprint){
       flash('Gate '+game.stage+' · '+raceTime(game.sprint.splits.at(-1)),1050);
@@ -1141,7 +1275,7 @@ function flying(t,dt) {
       flash((game.cargo?'Parcel collected':'Delivered')+' · Handling '+game.ratings.at(-1)+'/100',2200,true);
     } else if(game.bot && game.practiceScore%300===0) {
       flash('Three catches! Practice set '+game.practiceScore/300+' complete',3200);
-    } else flash('+'+(game.score-before)+' points',2200,true);
+    } else if(!game.race)flash('+'+(game.score-before)+' points',2200,true);
   }
   if(!game.complete) sfx.hum(.52,game.speed/76);
   if(!table.active)droneView.scale=1;
@@ -1149,11 +1283,13 @@ function flying(t,dt) {
   if(drone.color!==color) drone.setColor(color);
   drone.pos.copy(game.p);drone.vel.copy(game.v);drone.heading=game.yaw;
   drone.tilt.pitch=game.pitch;drone.tilt.roll=game.roll;
-  drone.mix={pitch:stick.travel?game.pitch*1.8:stick.forward*.6,roll:stick.travel?game.roll*1.6:stick.strafe*.6,yaw:stick.yaw,
+  drone.mix=standalone?pilotMix(game,stick):{pitch:stick.forward*.6,roll:stick.strafe*.6,yaw:stick.yaw,
     throttle:.53+.24*stick.lift+game.speed*.003};
   drone.orient(dt,t);
   updateParcel(dt);
-  positionCamera(t,dt);updatePeers(t,dt);guidance(t);
+  positionCamera(t,dt);
+  if(game.race)drawRival(t,dt);else updatePeers(t,dt);
+  guidance(t);
 }
 
 async function start(){
@@ -1209,7 +1345,7 @@ async function start(){
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
     if(!game)hangar(t,dt);
-    else if(!modePicker?.open)flying(t,dt);
+    else if(!modePicker?.open&&!flightPanel?.open&&!document.hidden&&!game.complete)flying(t,dt);
     const map=previewMap||table.active;
     effect.update(previewMap?circuit:game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
     world.render(tour?tour.time+11:t);

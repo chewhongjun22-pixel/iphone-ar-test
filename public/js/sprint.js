@@ -22,7 +22,7 @@ Object.freeze(route);
 // Match the on-screen ring, rather than awarding points for flying nearby
 // or hovering in front of it. A second pass from either side can recover a
 // miss. A pilot already in the plane may also slide back through the disk.
-function crossing(a,b,gate) {
+export function crossing(a,b,gate) {
   const sx=Math.sin(gate.yaw), sz=Math.cos(gate.yaw);
   const before=(a.x-gate.x)*sx+(a.z-gate.z)*sz;
   const after=(b.x-gate.x)*sx+(b.z-gate.z)*sz;
@@ -33,6 +33,15 @@ function crossing(a,b,gate) {
   const y=a.y+(b.y-a.y)*fraction-gate.y;
   const z=a.z+(b.z-a.z)*fraction-gate.z;
   return Math.hypot(x*sz-z*sx,y)<=gate.radius ? fraction : -1;
+}
+
+// Both race types start at the exact end of the countdown, including
+// the remainder of a frame that straddles the start signal.
+export function racingTime(timer,dt){
+  const waiting=Math.min(timer.countdown,dt);
+  timer.countdown-=waiting;
+  if(timer.countdown<1e-10)timer.countdown=0;
+  return dt-waiting<1e-10?0:dt-waiting;
 }
 
 const HZ=8, MAX_SECONDS=600, MAX_CHARS=200000;
@@ -86,10 +95,7 @@ export class Sprint {
     this.samples.push(sample(this.last,p,yaw,0));
   }
   racingTime(dt) {
-    const waiting=Math.min(this.countdown,dt);
-    this.countdown-=waiting;
-    if(this.countdown<1e-10) this.countdown=0;
-    return dt-waiting<1e-10 ? 0 : dt-waiting;
+    return racingTime(this,dt);
   }
   advance(flight,dt) {
     const {p,yaw,stage,checkpoint:gate}=flight;

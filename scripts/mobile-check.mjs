@@ -43,6 +43,12 @@ async function audit(withInsets) {
       problems.push(label(el) + ' clipped');
   }
   const panels = visible('button,.stick,.stick b,.stick small,.metrics,.attribution,#banner,#guide,#toast,#compass,#hint,#countdown.ready,#classic,header .brand,#turntable,h1,#privacy,#missionHint,#locationName,#counter');
+  const bar=visible('.flightbar button');
+  if(bar.length){
+    const expected=['exit','flightMenu'];
+    if(document.body.matches('.cameraOn,.cameraPending'))expected.splice(1,0,'stopLens');
+    if(bar.map(label).join()!==expected.join())problems.push('Unexpected flight controls '+bar.map(label).join());
+  }
   for(const button of visible('.flightbar button')){
     if(!button.innerText.trim()&&!button.querySelector('svg')?.getClientRects().length)
       problems.push(label(button)+' has no visible label or icon');
@@ -116,6 +122,11 @@ try {
     }
   }
   await measure('hangar');
+  const flightAction=async id=>{
+    await page.locator('#flightMenu').tap();
+    await page.locator('#flightPanel[open] #'+id).tap();
+    await page.locator('#flightPanel').waitFor({state:'hidden'});
+  };
   assert.equal((await page.locator('#launch').innerText()).trim(),'Explore map');
   await page.locator('#launch').click();
   await page.waitForSelector('#hud:not([hidden])');
@@ -125,7 +136,10 @@ try {
   const playLabel=await pause.getAttribute('aria-label');
   await pause.tap();
   assert.notEqual(await pause.getAttribute('aria-label'),playLabel);
-  await page.locator('#table').tap();
+  await page.locator('#flightMenu').tap();
+  await measure('map controls');
+  await page.locator('#resumePanel').tap();
+  await flightAction('table');
   await page.waitForSelector('#exploreDock[hidden]',{state:'attached'});
   for(const [width,height] of [[393,710],[393,767],[767,393],[393,710]]){
     await page.setViewportSize({width,height});
@@ -133,17 +147,21 @@ try {
     await visibleCity();
   }
   await measure('flight');
-  await page.locator('#hudToggle').click();
+  await page.locator('#flightMenu').tap();
+  await measure('flight controls');
+  await page.locator('#closePanel').tap();
+  await flightAction('hudToggle');
   await measure('compact');
-  await page.locator('#hudToggle').click();
-  await page.locator('#table').click();
-  await page.waitForSelector('#tableTools:not([hidden])');
+  await flightAction('hudToggle');
+  await flightAction('table');
+  await page.waitForSelector('#tableTools:not([hidden])',{state:'attached'});
   await measure('table');
-  await page.locator('#hudToggle').click();
+  await flightAction('hudToggle');
   await measure('compact table');
   // Exercise the persistent stop control with no live camera access.
   await page.evaluate(()=>{
     document.body.classList.add('cameraOn');
+    document.getElementById('stopLens').hidden=false;
     const camera=document.getElementById('cameraToggle');
     camera.setAttribute('aria-pressed','true');
     camera.querySelector('span').textContent='Stop camera';
@@ -153,7 +171,7 @@ try {
   const phones = layouts.filter(([width,height])=>width<=440 || height<=390);
   // Use the real in-flight picker with the controls collapsed. Verify both
   // the modal touch targets and the different header widths after switching.
-  for (const [id, name] of [['delivery','Delivery'],['tag','Air tag'],['sprint','Sprint'],['explore','Explore']]) {
+  for (const [id, name] of [['delivery','Delivery'],['tag','Air tag'],['sprint','Sprint'],['race','Race'],['explore','Explore']]) {
     await page.locator('#switchMode').tap();
     await page.waitForSelector('#modePicker[open]');
     assert.equal(await page.locator('#modeChoices button[aria-pressed=true]').count(),1);
@@ -163,13 +181,18 @@ try {
     assert.equal(await page.locator('.tableMode.cameraOn #hud.compact').count(),1);
     await measure('compact camera '+id,phones);
   }
-  await page.evaluate(()=>document.body.classList.remove('cameraOn'));
-  await page.locator('#hudToggle').click();
+  await page.locator('#stopLens').tap();
+  assert.equal(await page.locator('#stopLens').isVisible(),false);
+  await flightAction('hudToggle');
   await page.locator('#switchMode').tap();
   await page.locator('#play-sprint').tap();
   await measure('sprint', layouts.filter(([width]) => [320,375,390,568,667,768,844].includes(width)));
-  await page.locator('#table').tap();
-  await page.locator('#view').tap();
+  await flightAction('table');
+  await page.locator('#switchMode').tap();
+  await page.locator('#play-race').tap();
+  await page.waitForSelector('#hud.racing #raceTrack');
+  await measure('head-to-head race');
+  await flightAction('view');
   await page.locator('#switchMode').tap();
   await page.locator('#play-delivery').tap();
   assert.equal(await page.locator('#view span').textContent(),'Cockpit');

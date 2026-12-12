@@ -1,6 +1,7 @@
 // Simulation mirrors Flight.swift. The map, waypoints and relay coordinates
 // use metres east, up, south. Positive yaw turns the nose toward the west.
 import { Sprint } from './sprint.js';
+import { RivalRace } from './race.js';
 
 const standard = { dead:.05, linear:.64, speed:68, climb:32, yaw:2.1, yawGain:11, accel:7, brake:8 };
 const gentle = { dead:.10, linear:.55, speed:42, climb:21, yaw:1.24, yawGain:9, accel:4.8, brake:10 };
@@ -9,7 +10,62 @@ const axis = (v, preset) => {
   return Math.sign(v) * t * (preset.linear + t * (1-preset.linear));
 };
 const wrap = a => Math.atan2(Math.sin(a),Math.cos(a));
-const lean = a => Math.max(-.38,Math.min(.38,a));
+// Radial shaping for the movement stick keeps diagonals on the pilot's
+// chosen heading. A light touch near centre is useful for lining up a scan.
+const shape=(v,soft)=>{
+  const dead=soft?.12:.085;
+  const t=Math.min(1,Math.max(0,(Math.abs(v)-dead)/(1-dead)));
+  return Math.sign(v)*t*((soft?.35:.44)+(soft?.65:.56)*t);
+};
+function approach(error,rate,limit,dt){
+  const change=error*(1-Math.exp(-rate*dt));
+  return Math.max(-limit*dt,Math.min(limit*dt,change));
+}
+
+// Browser pilot controller. The desired velocity is in the horizontal
+// world plane, including for a tilted, screen-relative tabletop. Thrust is
+// bounded as a vector, so reversing a stick cannot reverse velocity in one
+// frame. Vertical control is independent of braking on the other stick.
+function thrust(f,stick,lift,dt,c,s){
+  const {v,response:r}=f,soft=r===gentle;
+  const table=stick.travel&&!f.timed&&f.mission!=='rival';
+  const speed=table?(soft?36:48):r.speed;
+  const climb=table?(soft?15:21):r.climb;
+  let x,z;
+  if(stick.travel){x=stick.travel.x;z=stick.travel.z}
+  else{
+    x=c*stick.strafe-s*stick.forward;
+    z=-s*stick.strafe-c*stick.forward;
+  }
+  const pressure=Math.hypot(x,z);
+  const k=pressure?shape(pressure,soft)*speed/pressure:0;
+  const dx=x*k-v.x,dz=z*k-v.z;
+  const error=Math.hypot(dx,dz);
+  const braking=dx*v.x+dz*v.z<0;
+  // Letting go engages hover hold. Brake more firmly than in a banked
+  // turn, with a short easing tail so a small correction settles cleanly.
+  const hold=table?4:soft?5.5:4.9;
+  const limit=speed*(!k?hold:braking?3.25:soft?1.35:1.75);
+  const response=!k?(soft?15:13):braking?9:soft?4.8:6.1;
+  const gain=error?approach(error,response,limit,dt)/error:0;
+  const ax=dx*gain,az=dz*gain;
+  v.x+=ax;v.z+=az;
+  if(!k&&Math.hypot(v.x,v.z)<.025)v.x=v.z=0;
+  // A pilot taking over a descending guided flight can immediately arrest
+  // that descent. Once level, ramp into the requested climb normally.
+  const arrest=v.y*lift<0;
+  v.y+=approach(climb*lift-v.y,lift?8:10,climb*(arrest?5.2:lift?3:4),dt);
+  if(!lift&&Math.abs(v.y)<.015)v.y=0;
+
+  // Lean into acceleration, hold a small cruising tilt against drag, and
+  // pitch back while slowing. The rendered aircraft and motors share it.
+  const rate=Math.max(.0001,dt*speed);
+  const tx=.108*v.x/speed+.171*ax/rate,tz=.108*v.z/speed+.171*az/rate;
+  const scale=Math.min(1,.41/Math.max(.0001,Math.hypot(tx,tz)));
+  const settle=1-Math.exp(-11*dt);
+  f.roll+=((tx*c-tz*s)*scale-f.roll)*settle;
+  f.pitch+=(-(tx*s+tz*c)*scale-f.pitch)*settle;
+}
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 
 // Camera state stays outside the pilot pose sent to C3. Collapse the boom
@@ -71,6 +127,7 @@ export class Flight {
     this.peers = [];
     this.me = this.order = this.bot = null;
     this.response = options.gentle || mission==='lesson' ? gentle : standard;
+    this.pilotControls=!!options.pilotControls||mission==='race'||mission==='rival';
     this.ratings = [];
     this.resetApproach();
     this.space = {};
@@ -78,6 +135,8 @@ export class Flight {
       this.sprint = new Sprint(options);
       this.route = this.sprint.route;
     }
+    if(mission==='race')this.race=new RivalRace(this,new Flight('rival',{},field,options),!!options.gentle);
+    this.timed=this.race||this.sprint;
     this.checkpoint = this.route[0];
     if (mission==='lesson') {
       this.route=[
@@ -95,7 +154,7 @@ export class Flight {
   get score() { return this.bot ? this.practiceScore : this.points; }
   get speed() { return Math.hypot(this.v.x,this.v.y,this.v.z); }
   get cargo() { return this.mission==='delivery' && this.stage%2===1; }
-  get complete() { return this.mission!=='tag' && this.stage===this.route.length; }
+  get complete() { return !!this.race?.winner || (this.mission!=='tag' && this.stage===this.route.length); }
   get goal() { return this.order || this.checkpoint; }
   get scanning() { return this.scanZone && !this.order && !!this.checkpoint; }
   get range() {
@@ -134,43 +193,37 @@ export class Flight {
   }
   integrate(dt,stick) {
     const r=this.response;
-    const yaw=axis(stick.yaw,r),lift=axis(stick.lift,r);
+    const pilot=this.pilotControls||!!stick.travel;
+    const yaw=pilot?shape(stick.yaw,r===gentle):axis(stick.yaw,r);
+    const lift=pilot?shape(stick.lift,r===gentle):axis(stick.lift,r);
     const blend=1-Math.exp(-r.yawGain*dt);
+    let angle;
     if (yaw || !this.goal) this.align=false;
     if (this.align) {
       const delta = wrap(this.bearing(this.goal)-this.yaw);
       this.turn = Math.min(r.yaw,Math.max(-r.yaw,delta*9));
       if (Math.abs(delta)<.015) { this.turn=0; this.align=false; }
-    } else this.turn+=(-r.yaw*yaw-this.turn)*blend;
-    this.yaw=wrap(this.yaw+this.turn*dt);
-    const c=Math.cos(this.yaw),s=Math.sin(this.yaw);
-    let forward,strafe;
-    if(stick.travel){
-      // A single radial response preserves the direction under the thumb.
-      // Resolve it against the new heading on every substep, including yaw.
-      const {x,z}=stick.travel;
-      const magnitude=Math.hypot(x,z);
-      const k=magnitude?axis(magnitude,r)/magnitude:0;
-      strafe=(x*c-z*s)*k;
-      forward=-(x*s+z*c)*k;
+      angle=this.turn*dt;
+    } else if(pilot){
+      const target=-r.yaw*yaw;
+      const rate=!yaw||target*this.turn<0?24:r.yawGain;
+      const change=(target-this.turn)*(1-Math.exp(-rate*dt));
+      // Integrate angular velocity across the step, including on release.
+      angle=target*dt-change/rate;
+      this.turn+=change;
+      if(!yaw&&Math.abs(this.turn)<.0005)this.turn=0;
     }else{
-      forward=axis(stick.forward,r);strafe=axis(stick.strafe,r);
+      this.turn+=(-r.yaw*yaw-this.turn)*blend;
+      angle=this.turn*dt;
     }
+    this.yaw=wrap(this.yaw+angle);
+    const c=Math.cos(this.yaw),s=Math.sin(this.yaw);
     const {p,v}=this;
-    if(stick.travel&&!this.sprint){
-      // A smaller model needs room to accelerate and a short, predictable
-      // braking distance. Bank into the change of velocity, then level out.
-      const speed=r===gentle?36:48;
-      const tilt=1-Math.exp(-9*dt);
-      const along=forward+(v.x*s+v.z*c)/speed;
-      const across=strafe-(v.x*c-v.z*s)/speed;
-      this.roll+=(lean(.13*strafe+.32*across)-this.roll)*tilt;
-      this.pitch+=(lean(.11*forward+.29*along)-this.pitch)*tilt;
-      const response=1-Math.exp(-(forward||strafe?(r===gentle?2.8:3.6):5.5)*dt);
-      v.x+=((strafe*c-forward*s)*speed-v.x)*response;
-      v.z+=((-strafe*s-forward*c)*speed-v.z)*response;
-      v.y+=((r===gentle?15:21)*lift-v.y)*(1-Math.exp(-(lift?4.5:7)*dt));
-    }else{
+    const oldX=v.x,oldZ=v.z,oldY=v.y;
+    if(pilot)thrust(this,stick,lift,dt,c,s);
+    else{
+      // Retain event flight calibration for shared iPhone/C3 rooms.
+      const forward=axis(stick.forward,r),strafe=axis(stick.strafe,r);
       const ratio=r.speed/Math.max(1,Math.hypot(forward,strafe));
       const gain=1-Math.exp(-(forward||strafe||lift?r.accel:r.brake)*dt);
       v.x+=((strafe*c-forward*s)*ratio-v.x)*gain;
@@ -181,8 +234,9 @@ export class Flight {
     }
     // Slide along walls and let the player climb clear of obstacles.
     for(const dir of ['x','z']) {
-      if (!v[dir]) continue;
-      const next=p[dir]+v[dir]*dt;
+      const velocity=pilot?((dir==='x'?oldX:oldZ)+v[dir])*.5:v[dir];
+      if (!velocity) continue;
+      const next=p[dir]+velocity*dt;
       const cell=this.clearance(dir==='x'?next:p.x,dir==='z'?next:p.z);
       if (Math.abs(next)<=(dir==='x'?1520:1350) && p.y>=cell.floor && p.y<=cell.ceiling) p[dir]=next;
       else {
@@ -190,7 +244,7 @@ export class Flight {
         v[dir]=0;
       }
     }
-    const cell=this.clearance(p.x,p.z), y=p.y+v.y*dt;
+    const cell=this.clearance(p.x,p.z), y=p.y+(pilot?(oldY+v.y)*.5:v.y)*dt;
     p.y=Math.min(cell.ceiling,Math.max(cell.floor,y));
     if(y!==p.y) {
       if(lift*v.y>0){
@@ -205,15 +259,15 @@ export class Flight {
   step(dt,stick) {
     if (this.complete) return;
     dt=Math.min(.1,Math.max(0,dt));
-    if(this.sprint) {
-      dt=this.sprint.racingTime(dt);
+    if(this.timed) {
+      dt=this.timed.racingTime(dt);
       if(!dt) return;
     }
     const subdivisions=Math.max(1,Math.ceil(dt*90));
-    if(this.sprint) {
+    if(this.timed) {
       for(let i=0;i<subdivisions&&!this.complete;i++) {
         this.integrate(dt/subdivisions,stick);
-        this.sprint.advance(this,dt/subdivisions);
+        this.timed.advance(this,dt/subdivisions);
       }
       return;
     }
@@ -338,7 +392,7 @@ export class Flight {
   }
   guidance() {
     if(this.mission==='lesson') return this.lessonGuidance();
-    if(this.sprint) return this.sprint.guidance(this);
+    if(this.timed) return this.timed.guidance(this);
     const goal=this.goal, d=this.range;
     let title='', mode='', hint='', progress=0;
     if(this.order) {

@@ -17,6 +17,61 @@ function hold(flight, hz, seconds, input = {}) {
   for (let i = 0; i < Math.round(seconds * hz); i++) flight.step(1 / hz, sticks);
 }
 
+test('web stick travel is radial, drift-free, and bounded through reversals and braking',()=>{
+  for(const gentle of [false,true])for(const hz of rates){
+    const make=()=>new Flight('tag',{},field,{gentle,pilotControls:true});
+    const f=make(),v=gentle?42:68;
+    hold(f,hz,.5,{forward:.06,strafe:.06,lift:-.08,yaw:.08});
+    assert.equal(f.speed,0);
+    assert.equal(f.yaw,0);
+    hold(f,hz,.1,{forward:1});
+    close(f.speed,gentle?5.67:11.9,.01,'launch');
+    hold(f,hz,1.9,{forward:1});
+    close(f.speed,v,.025,'cruise');
+    const diag=make();
+    hold(diag,hz,2,{forward:.8,strafe:.6});
+    close(diag.speed,f.speed,.0001,'diagonal speed');
+    close(diag.v.x/-diag.v.z,.75,.0001,'diagonal bearing');
+    const reverse=make();
+    hold(reverse,hz,1.5,{forward:1});
+    hold(reverse,hz,.1,{forward:-1});
+    assert.ok(reverse.v.z<0,'counterstick first slows the existing motion');
+    assert.ok(reverse.pitch<0,'bank into braking thrust');
+    hold(reverse,hz,1.5,{forward:-1});
+    assert.ok(reverse.v.z>v*.98);
+    const z=f.p.z;
+    hold(f,hz,.1);
+    assert.ok(f.pitch<0);
+    hold(f,hz,1.4);
+    close(z-f.p.z,gentle?4.33:7.92,.08,'distance to hover');
+    assert.equal(f.speed,0);
+    close(f.pitch,0,.001,'level in hover');
+    hold(f,hz,1,{yaw:1});
+    const angle=f.yaw;
+    hold(f,hz,1);
+    close((angle-f.yaw)*180/Math.PI,gentle?2.96:5.01,.02,'yaw after release');
+    assert.equal(f.turn,0);
+  }
+});
+
+test('web vertical and horizontal inputs brake independently, even on takeover',()=>{
+  for(const hz of rates){
+    const a=new Flight('tag',{},field,{pilotControls:true});
+    const b=new Flight('tag',{},field,{pilotControls:true});
+    for(const f of [a,b]){
+      f.v.y=-18;
+      hold(f,hz,.5,{lift:1,forward:1});
+      assert.ok(f.p.y>130&&f.v.y>26);
+    }
+    hold(a,hz,1,{lift:1});
+    hold(b,hz,1);
+    close(a.p.z,b.p.z,.0001,'vertical input cannot extend horizontal braking');
+    assert.ok(a.p.y>b.p.y+24);
+    assert.equal(a.v.z,0);
+    assert.equal(b.speed,0);
+  }
+});
+
 test('tabletop translation stays on course during yaw and comes to a short, level hover',()=>{
   for(const gentle of [false,true]){
     let reference;
