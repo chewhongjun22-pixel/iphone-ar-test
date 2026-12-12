@@ -1,0 +1,185 @@
+import * as THREE from 'three';
+import { createSky } from './atmosphere.js';
+import { createFilm } from './film.js';
+import { createStraits } from './straits.js';
+import { buildCity } from './city.js';
+import { buildLandmarks } from './landmarks.js';
+import { createWaterfront } from './waterfront.js';
+
+// URL controls work in the C3 view and pilot simulator, including offline.
+// ?stats shows the last second of frame intervals and all render passes.
+// ?quality=low caps DPR at 1 and skips planar reflections. ?quality=high
+// starts with reflections. &adaptive=0 locks the preset for comparisons.
+// Browsers do not report an iPhone thermal state. Respond to sustained
+// frame pressure regardless of whether it comes from heat, power or load.
+export function renderBudget({mirrors=false, adaptive=true, mobile=false}={}) {
+  const scales=mirrors ? [1,1,.89,.79,.70] : [1,.89,.79,.70];
+  let level=0,slow=0,fast=0;
+  const budget={
+    get scale(){return scales[level]},
+    get mirror(){return mirrors&&level===0},
+    get economy(){return level>0},
+    record(ms){
+      if(!adaptive)return;
+      // Each sample represents about a second. Two poor windows reduce
+      // load. Recovery requires eight consecutive comfortable windows.
+      slow=ms>(mobile?38:32)?slow+1:0;
+      fast=ms<21?fast+1:0;
+      if(slow>=2 || ms>74) {
+        level=Math.min(level+1,scales.length-1);slow=0;
+      } else if(fast>=8){
+        level=Math.max(level-1,0);fast=0;
+      }
+    }
+  };
+  return budget;
+}
+
+export function graphicsProfile(name,{mobile=false,saveData=false,cores=6,memory=8,adaptive=true}={}) {
+  const locked=name==='high',limited=name==='low'||(!locked&&(saveData||memory<=4||cores<=2));
+  const mirrors=locked||(!limited&&(!mobile||cores>=8));
+  const budget=renderBudget({mirrors,mobile,adaptive:adaptive&&!locked});
+  return {
+    name,limited,budget,
+    ratio(w,h,density=1,split=false){
+      // Supersample low-DPI desktop screens. Total backing-buffer area
+      // remains bounded, even with a Retina panel or both views visible.
+      const pixels=locked?4750000:limited?1250000:mobile?1920000:3050000;
+      const native=locked?Math.max(1.6,Math.min(2,density)):
+        limited?1:mobile?Math.min(1.6,density):Math.min(1.8,Math.max(1.23,density));
+      const limit=Math.sqrt(pixels*(split?.55:1)/Math.max(1,w*h));
+      return Math.max(.48,Math.min(native,limit)*budget.scale);
+    }
+  };
+}
+
+function frameMonitor(enabled,budget,renderer) {
+  let last=null,elapsed=0,draws=0,triangles=0;
+  const samples=[];
+  const badge=enabled?document.createElement('div'):null;
+  if(badge) {
+    badge.setAttribute('aria-hidden','true');
+    badge.style.cssText='position:fixed;pointer-events:none;user-select:none;z-index:9999;bottom:max(5px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);padding:4px 8px;border-radius:5px;background:#061223de;color:#cde7ed;font:11px/1.4 ui-monospace,monospace;font-variant-numeric:tabular-nums;text-align:center;width:max-content;max-width:94vw';
+    badge.textContent='Sampling frames…';
+    document.body.appendChild(badge);
+    renderer.info.autoReset=false;
+  }
+  function reset(){elapsed=draws=triangles=0;samples.length=0}
+  function begin(){
+    const now=performance.now();
+    const ms=last===null?0:now-last;
+    last=now;
+    if(badge)renderer.info.reset(); // aggregate mirror and main render
+    if(ms<=0||ms>1500||document.hidden){reset();return false}
+    samples.push(ms);
+    elapsed+=ms;
+    return true;
+  }
+  function end(reflectionEnabled){
+    if(badge) {
+      draws+=renderer.info.render.calls;
+      triangles+=renderer.info.render.triangles;
+    }
+    if(elapsed<1000 || samples.length<3)return;
+    const n=samples.length,mean=elapsed/n;
+    if(badge){
+      const p95=samples.sort((a,b)=>a-b)[Math.ceil(n*.95)-1];
+      badge.textContent=[
+        Math.round(1000/mean)+' fps', mean.toFixed(1)+' ms', 'p95 '+p95.toFixed(1)+' ms',
+        Math.round(draws/n)+' draws', Math.round(triangles/n/1000)+'k tris',
+        renderer.getPixelRatio().toFixed(2)+'× DPR',reflectionEnabled?'mirror on':'mirror off'
+      ].join(' · ');
+    }
+    budget.record(mean);
+    reset();
+  }
+  return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
+}
+
+export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
+  const data=await (await fetch('/data/marina.json')).json();
+  const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
+  const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
+  const city=buildCity(data),landmarks=buildLandmarks(data,city.field);
+  city.addGrove?.(landmarks.group.userData.grovePlan);
+  scene.add(city.group,landmarks.group);
+  city.setSolid(true);
+  const waterfront=createWaterfront(scene,city,data);
+  const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
+  sun.position.set(-1000,650,-620);
+  rim.position.set(900,460,250);
+  scene.add(sun,ambient,rim);
+  const sky=createSky();scene.add(sky);
+  const straits=createStraits(city.bounds,sky.material.uniforms.night);scene.add(straits);
+  let onTable=false;
+  function setTable(active) {
+    onTable=active;
+    sky.visible=!active;
+    straits.visible=!active;
+    scene.background=active?null:scene.fog.color;
+    scene.fog.near=active?14000:670;
+    scene.fog.far=active?20000:3750;
+    city.setSolid(!active);
+    const frame=city.group.getObjectByName('frame');
+    if(frame)frame.visible=active;
+    camera.far=active?24000:13500;
+    camera.updateProjectionMatrix();
+  }
+  function setNight(n){
+    city.setStyle(n?'holo':'day');landmarks.setNight(n);
+    waterfront.setNight(n);
+    sun.position.set(-1000,n?292:650,-620);
+    sun.color.set(n?0xffaf77:0xffeed6);sun.intensity=n?1.54:2.28;
+    ambient.color.set(n?0xa2beff:0xbfe4ff);ambient.groundColor.set(n?0x986784:0x9aa5ba);
+    ambient.intensity=n?1.06:1.83;
+    rim.color.set(n?0x8ebdff:0xc8e2ff);rim.intensity=n?.72:.6;
+    sky.material.uniforms.night.value=+n;
+    scene.fog=new THREE.Fog(n?0x786886:0xb0d6ec,670,3750);
+    setTable(onTable);
+  }
+  setNight(true);
+  const query=new URLSearchParams(location.search);
+  const requested=query.get('quality');
+  const handheld=mobile||matchMedia('(pointer:coarse)').matches;
+  const options={mobile:handheld,saveData:!!navigator.connection?.saveData,
+    memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,adaptive:query.get('adaptive')!=='0'};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  let profile,budget,monitor,mirror=null,film=null;
+  let width,height,ratio,last=0;
+  function setQuality(name){
+    if(!['high','auto','low'].includes(name))name='auto';
+    if(name===profile?.name)return;
+    monitor?.dispose();
+    profile=graphicsProfile(name,options);budget=profile.budget;
+    monitor=frameMonitor(query.has('stats'),budget,renderer);
+  }
+  setQuality(globalThis.skyportQuality||requested);
+  function render(t){
+    if(globalThis.skyportQuality&&profile.name!==globalThis.skyportQuality)setQuality(globalThis.skyportQuality);
+    const sampled=monitor.begin();
+    if(budget.mirror&&!onTable&&!mirror)mirror=city.installReflections(renderer,scene,camera);
+    else if((onTable||!budget.mirror)&&mirror){mirror();mirror=null}
+    const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
+    const nextRatio=profile.ratio(w,h,devicePixelRatio,globalThis.deskSplit);
+    if(width!==w||height!==h||ratio!==nextRatio){
+      width=w;height=h;ratio=nextRatio;
+      renderer.setDrawingBufferSize(w,h,ratio);
+      camera.aspect=w/h;camera.updateProjectionMatrix();
+    }
+    sky.position.copy(camera.position);
+    sky.material.uniforms.seconds.value=reduced.matches?0:t;
+    const dt= Math.min(.1,Math.max(0,t-last)); last=t;
+    landmarks.update(t,dt);
+    city.setEconomy(profile.limited||budget.economy);
+    waterfront.update(reduced.matches?0:t,profile.limited||budget.economy);
+    city.update(t,canvas.height*.5*camera.projectionMatrix.elements[5],scene.fog);
+    renderer.render(scene,camera);
+    if(!onTable&&budget.mirror&&!query.has('nofilm')&&renderer.copyFramebufferToTexture){
+      film??=createFilm(renderer);
+      film.apply(sky.material.uniforms.night.value,!!camera.userData.closeup);
+    }else if(film) {film.dispose();film=null}
+    if(sampled)monitor.end(!!mirror);
+  }
+  function release(){mirror?.();mirror=null;film?.dispose();film=null;monitor.dispose();waterfront.dispose()}
+  return {renderer,scene,camera,city,landmarks,field:city.field,render,setNight,setTable,setQuality,release,data};
+}

@@ -1,0 +1,235 @@
+// Run the shipping pilot UI, city, collision grid, drone and cameras. The
+// browser surfaces below never open a socket, request a camera or draw pixels.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {registerHooks} from 'node:module';
+import {setTimeout as delay} from 'node:timers';
+
+const asset=path=>new URL('../public/'+path.replace(/^\//,''),import.meta.url);
+const read=path=>readFileSync(asset(path),'utf8');
+
+function controls(html){
+  const ctx=new Proxy({}, {get:(o,k)=>o[k]??(()=>ctx)});
+  function element(tag,attrs=''){
+    const children=new Map(),classes=new Set();
+    const values=new Map([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([,k,v])=>[k,v]));
+    if(/\bhidden\b/.test(attrs))values.set('hidden','');
+    return {
+      tagName:tag.toUpperCase(),style:{setProperty(k,v){this[k]=v}},dataset:{},textContent:'',
+      hidden:/\bhidden\b/.test(attrs),disabled:/\bdisabled\b/.test(attrs),
+      classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s),
+        toggle(s,on=!classes.has(s)){if(on)classes.add(s);else classes.delete(s);return on}},
+      querySelector(sel){if(!children.has(sel))children.set(sel,element(sel));return children.get(sel)},
+      get firstElementChild(){return this.querySelector('div')},
+      setAttribute:(k,v)=>values.set(k,String(v)),getAttribute:k=>values.get(k),
+      toggleAttribute(k,on=!values.has(k)){if(on)values.set(k,'');else values.delete(k);return on},
+      removeAttribute:k=>values.delete(k),hasAttribute:k=>values.has(k),
+      getContext:()=>ctx,getBoundingClientRect:()=>({left:0,top:0,width:100,height:100}),
+      setPointerCapture(){},releasePointerCapture(){},blur(){},remove(){},
+      childNodes:[],append(...els){this.childNodes.push(...els)},replaceChildren(...els){this.childNodes=els},
+      addEventListener(evt,cb){this['on'+evt]=cb},
+      click(){assert.ok(!this.disabled);this.onclick({preventDefault(){},target:this})},
+      showModal(){this.open=true},close(){this.open=false}
+    };
+  }
+  // Only provide IDs and mission choices that really exist in the pilot HTML.
+  const ids=new Map(),missions=[];
+  for(const [,tag,attrs] of html.matchAll(/<(\w+)\b([^>]*)>/g)){
+    const id=attrs.match(/\bid="([^"]+)"/)?.[1],mission=attrs.match(/data-mission="([^"]+)"/)?.[1];
+    if(!id&&!mission)continue;
+    const el=element(tag,attrs);
+    if(id){el.id=id;ids.set(id,el)}
+    if(mission){el.dataset.mission=mission;missions.push(el)}
+  }
+  return {body:element('body'),hidden:false,createElement:element,getElementById:id=>ids.get(id),
+    querySelector:sel=>sel[0]==='#'?ids.get(sel.slice(1)):element(sel),
+    querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){}};
+}
+
+test('pilot flies the bay, orbits the tabletop without camera access and completes a solo sprint',async t=>{
+  const html=read('fly.html'),document=controls(html),$=document.getElementById;
+  const queue=[],handlers={},connections=[],storage=new Map();
+  let camera,scene,frames=0,mediaRequests=0;
+  class Renderer{
+    constructor({canvas}){assert.equal(canvas,$('sky'));this.domElement=canvas}
+    setDrawingBufferSize(w,h,dpr){this.domElement.width=w*dpr;this.domElement.height=h*dpr}
+    setClearAlpha(){}
+    render(s,c){
+      scene=s;camera=c;frames++;
+      camera.updateMatrixWorld();
+      assert.ok(camera.projectionMatrix.elements.every(Number.isFinite));
+      assert.ok(camera.matrixWorld.elements.every(Number.isFinite));
+    }
+  }
+  class Socket{
+    static OPEN=1;
+    readyState=1;
+    constructor(){connections.push(this)}
+    send(data){this.message=JSON.parse(data)}
+    close(){this.readyState=3}
+  }
+  const globals={
+    document,window:globalThis,innerWidth:390,innerHeight:844,devicePixelRatio:1,
+    location:new URL('https://pilot.invalid/fly?room=TEST27&quality=low'),isSecureContext:true,
+    navigator:{vibrate(){},mediaDevices:{getUserMedia(){mediaRequests++;throw Error('Unexpected camera access')}}},
+    matchMedia:q=>({matches:q.includes('coarse')}),WebSocket:Socket,PilotRenderer:Renderer,
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,String(v))},
+    fetch:async path=>{assert.match(path,/^\/data\/\w+\.json$/);return {ok:true,json:async()=>JSON.parse(read(path))}},
+    requestAnimationFrame:cb=>queue.push(cb),setTimeout:(cb,ms)=>delay(cb,ms).unref(),
+    addEventListener:(type,cb)=>{(handlers[type]??=[]).push(cb)}
+  };
+  for(const [key,value] of Object.entries(globals)){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key);
+    t.after(()=>{if(old)Object.defineProperty(globalThis,key,old);else delete globalThis[key]});
+    Object.defineProperty(globalThis,key,{value,writable:true,configurable:true});
+  }
+  const imports=JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+  const wrapped='export * from "'+asset(imports.three).href+'";export const WebGLRenderer=globalThis.PilotRenderer;';
+  const hooks=registerHooks({resolve(name,context,next){
+    if(name==='three')return {shortCircuit:true,url:'data:text/javascript,'+encodeURIComponent(wrapped)};
+    if(Object.hasOwn(imports,name))return {shortCircuit:true,url:asset(imports[name]).href};
+    return next(name,context);
+  }});
+  t.after(()=>hooks.deregister());
+  await import('../public/js/fly.js');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal($('fault').hidden,true,$('fault').textContent);
+  assert.equal($('launch').disabled,false);
+  assert.equal(frames,1);
+  assert.ok(scene.getObjectByName('buildings'));
+  const drone=scene.getObjectByName('D');
+  assert.ok(drone?.visible);
+
+  let now=performance.now();
+  function step(n=1,ms=1000/60){
+    const expected=frames+n;
+    while(n--){
+      assert.equal(queue.length,1,'one animation loop across launches');
+      queue.shift()(now+=ms);
+    }
+    assert.equal(frames,expected);
+    assert.equal(camera.aspect,innerWidth/innerHeight);
+  }
+  const key=code=>{for(const evt of ['keydown','keyup'])for(const cb of handlers[evt])cb({code,preventDefault(){}})};
+  const choices=document.querySelectorAll('[data-mission]');
+  function launch(id){
+    const choice=choices.find(el=>el.dataset.mission===id);
+    choice.click();
+    assert.equal(choice.getAttribute('aria-pressed'),'true');
+    $('flightForm').onsubmit({preventDefault(){}});
+    step();
+    assert.equal($('hangar').hidden,true);
+    assert.equal($('hud').hidden,false);
+  }
+  function landed(){
+    step();
+    assert.equal($('hangar').hidden,false);
+    assert.equal($('hud').hidden,true);
+    assert.equal($('toast').hidden,true,'flight messages must close on return to the hangar');
+    assert.ok(connections.every(c=>c.readyState===3));
+  }
+  $('callsign').value='Kite 27';
+  launch('explore');
+  assert.equal($('identity').textContent,'Kite 27');
+  assert.match($('objective').textContent,/ArtScience/);
+  const socket=connections.at(-1);
+  socket.onopen();
+  assert.equal(socket.message.room,'TEST27');
+  assert.equal(socket.message.mission,'explore');
+  const mode=()=>$('view').querySelector('span').textContent;
+  assert.equal(mode(),'Chase');
+  $('view').click();step();
+  assert.equal(mode(),'Cockpit');
+  assert.equal(drone.visible,false);
+  key('KeyC');step();
+  assert.equal(mode(),'Orbit');
+  assert.equal(drone.visible,true);
+  $('face').click();$('light').click();step();
+
+  // Rotate the model, recenter, and switch back without moving the aircraft.
+  const sky=$('sky'),hover=drone.position.clone();
+  $('table').click();step();
+  assert.equal($('table').getAttribute('aria-pressed'),'true');
+  assert.equal($('tableTools').hidden,false);
+  assert.equal($('cameraToggle').getAttribute('aria-pressed'),'false');
+  assert.equal($('plot').hasAttribute('hidden'),false);
+  assert.match($('plotPilot').getAttribute('transform'),/^translate\(/);
+  const home=camera.position.clone();
+  sky.onpointerdown({pointerId:5,clientX:150,clientY:200});
+  sky.onpointermove({pointerId:5,clientX:280,clientY:220});
+  sky.onpointerup({pointerId:5});
+  step();
+  assert.ok(home.distanceTo(camera.position)>100);
+  $('centerTable').click();step();
+  assert.ok(home.distanceTo(camera.position)<.01);
+  assert.ok(hover.distanceTo(drone.position)<.01);
+  key('KeyT');step();
+  assert.equal($('tableTools').hidden,true);
+  assert.ok(!camera.view?.enabled);
+
+  const down=pointerId=>({pointerId,clientX:50,clientY:14,preventDefault(){}});
+  const start=drone.position.clone();
+  $('left').onpointerdown(down(1));
+  $('right').onpointerdown(down(2));
+  step(30);
+  assert.ok(drone.position.y>start.y+5);
+  assert.ok(drone.position.z<start.z-10);
+  $('left').onpointercancel(down(1));
+  $('right').onpointerup(down(2));
+  step(65);
+  assert.equal(Number($('speed').textContent),0);
+  $('exit').click();landed();
+  launch('delivery');
+  assert.equal(mode(),'Chase');
+  assert.match($('objective').textContent,/SkyPark/);
+  assert.equal(Number($('alt').textContent),125);
+  key('Escape');landed();
+  launch('tag');step();
+  assert.match($('objective').textContent,/practice drone/i);
+  $('exit').click();landed();
+  const before=connections.length;
+  $('startTable').click();
+  launch('sprint');
+  assert.equal($('tableTools').hidden,false);
+  assert.match($('mode').textContent,/Sprint/i);
+  assert.equal($('countdown').hidden,false);
+  step(48,100);
+  assert.match($('countdown').textContent,/Push forward/);
+  assert.equal($('round').textContent,'0:00.00');
+  $('right').onpointerdown(down(3));
+  step(20,100);
+  assert.equal(Number($('speed').textContent),0,'hold still during countdown');
+  step(84,100);
+  $('right').onpointerup(down(3));
+  assert.equal($('countdown').hidden,true);
+  assert.equal(Number($('score').textContent),100,'held forward through gate one');
+  // Fly the other seven gates via the UI. Release to brake, face the next
+  // target, then hold forward. Never set the drone's pose or mission state.
+  for(let gate=2;gate<=8;gate++){
+    step(7,100);
+    $('face').click();
+    step(21,100);
+    $('right').onpointerdown(down(3));
+    for(let i=0;i<115 && Number($('score').textContent)<gate*100;i++)step(1,100);
+    $('right').onpointerup(down(3));
+    assert.equal(Number($('score').textContent),gate*100,'gate '+gate);
+  }
+  assert.equal($('complete').open,true);
+  assert.equal($('splits').childNodes.length,8);
+  assert.match($('summary').textContent,/personal best/i);
+  $('again').click();step();
+  assert.equal($('complete').open,false);
+  assert.equal(Number($('score').textContent),0);
+  const ghost=scene.getObjectByName('Personal best');
+  assert.ok(ghost&&!ghost.visible);
+  $('right').onpointerdown(down(4));
+  step(1,100);
+  $('right').onpointerup(down(4));
+  step(45,100);
+  assert.equal(ghost.visible,true,'saved ghost moves beyond the stationary pilot');
+  assert.equal(connections.length,before,'a solo sprint must stay off the relay');
+  $('exit').click();landed();
+  assert.equal(ghost.parent,null);
+  assert.equal(mediaRequests,0);
+});

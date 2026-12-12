@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+  <meta name="theme-color" content="#0a1323">
+  <title>Skyport · Fly Marina Bay</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/fly.css">
+  <script type="importmap">
+    {"imports":{"three":"/vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"/vendor/BufferGeometryUtils.js"}}
+  </script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="logo" viewBox="0 0 32 32"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="board" viewBox="0 0 24 24"><path d="m2 12 10-6 10 6-10 6zM2 16l10 6 10-6M12 2v10M8 4l4-2 4 2"/></symbol>
+    <symbol id="sprint" viewBox="0 0 24 24"><path d="M4 21V4c5-4 10 4 16 0v10c-6 4-11-4-16 0M4 9c5-4 10 4 16 0M9 3v10m6-8v10"/></symbol>
+    <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="m16 8-2.3 5.7L8 16l2.3-5.7L16 8z"/></symbol>
+    <symbol id="delivery" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V14"/></symbol>
+    <symbol id="tag" viewBox="0 0 24 24"><path d="m2 14 8-11 3 6-11 5zM22 10l-8 11-3-6 11-5zM17 3c2 0 4 2 4 4M7 21c-2 0-4-2-4-4"/></symbol>
+    <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></symbol>
+    <symbol id="sound-off" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 0 8 10 7 7 0 0 1-8-10z"/></symbol>
+    <symbol id="align" viewBox="0 0 24 24"><path d="m3 12 18-9-9 18-1-8z"/></symbol>
+    <symbol id="help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="4"/><path d="m5.5 5.5 3.7 3.7m5.6 5.6 3.7 3.7m-13 0 3.7-3.7m5.6-5.6 3.7-3.7"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14" stroke-width="3"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  </svg>
+  <video id="lens" muted playsinline aria-hidden="true"></video>
+  <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
+  <main id="hangar">
+    <header><strong class="brand"><svg><use href="#logo"/></svg>SKYPORT</strong><span class="event">FLIGHT CLUB</span>
+      <div class="skyTools">
+        <button id="watch" type="button" disabled><svg><use href="#play"/></svg>Flyover</button>
+        <button id="hangarTime" type="button" aria-label="Switch to daylight" disabled><svg><use href="#sun"/></svg></button>
+        <label class="flightQuality"><select id="fidelity" aria-label="Graphics quality"><option value="auto">Auto</option><option value="high">Ultra</option><option value="low">Eco</option></select></label>
+      </div>
+      <a id="command" href="/">Command view <svg><use href="#arrow"/></svg></a>
+    </header>
+    <form id="flightForm">
+      <p class="eyebrow"><span class="dot"></span> SINGAPORE &nbsp;/&nbsp; PILOT SIMULATOR</p>
+      <h1>Marina Bay</h1>
+      <p class="choose">Choose your mission</p>
+      <div id="missions" role="group" aria-label="Mission">
+        <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
+          <span>Explore<small>Scan the landmarks around the bay.</small></span><i></i></button>
+        <button type="button" data-mission="delivery" aria-pressed="false"><svg><use href="#delivery"/></svg>
+          <span>Delivery<small>Carry parcels between rooftops.</small></span><i></i></button>
+        <button type="button" data-mission="tag" aria-pressed="false"><svg><use href="#tag"/></svg>
+          <span>Air tag<small>Chase friends or a practice drone.</small></span><i></i></button>
+        <button type="button" data-mission="sprint" aria-pressed="false"><svg><use href="#sprint"/></svg>
+          <span>Bay Sprint<small>Fly eight gates solo. Race your best time.</small></span><i></i></button>
+      </div>
+      <p id="missionHint" aria-live="polite"></p>
+      <div id="startView" role="group" aria-label="Starting view">
+        <button type="button" id="startChase" aria-pressed="true"><svg><use href="#align"/></svg>Chase</button>
+        <button type="button" id="startTable" aria-pressed="false"><svg><use href="#board"/></svg>Tabletop AR</button>
+      </div>
+      <p id="tableNote" hidden>Start with the model. Turn on the camera in flight.</p>
+      <div class="fields">
+        <label>Call sign<input id="callsign" maxlength="20" aria-label="Call sign" required autocomplete="off" spellcheck="false"></label>
+        <label>Room<input id="room" maxlength="12" aria-label="Room" required autocapitalize="characters" autocomplete="off" spellcheck="false" value="BAY27"></label>
+      </div>
+      <div class="training">
+        <button id="lesson" type="button" disabled><svg><use href="#explore"/></svg><span>First flight lesson</span></button>
+        <button id="gentle" type="button" aria-pressed="false" title="Lower speed and gentler steering"><i></i>Gentle controls</button>
+      </div>
+      <button type="submit" id="launch" disabled><span>Loading city…</span><svg><use href="#arrow"/></svg></button>
+      <p id="fault" hidden role="alert"></p>
+    </form>
+    <div class="model">
+      <div class="livery"><b>DL-01</b><span id="finish">Ember</span></div>
+      <div class="swatches" role="group" aria-label="Drone finish">
+        <button id="ember" type="button" aria-label="Ember orange" aria-pressed="true"></button>
+        <button id="lagoon" type="button" aria-label="Lagoon blue" aria-pressed="false"></button>
+        <button id="orchid" type="button" aria-label="Orchid purple" aria-pressed="false"></button>
+        <button id="pearl" type="button" aria-label="Pearl white" aria-pressed="false"></button>
+      </div>
+    </div>
+    <div id="turntable" role="slider" aria-label="Rotate drone" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0"></div>
+    <footer>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></footer>
+  </main>
+  <section id="tour" tabindex="-1" hidden aria-label="Marina Bay flyover">
+    <div class="tourHeading">
+      <div><p id="counter">01 / 11</p><h2 id="locationName">Kite 27</h2></div>
+      <button type="button" id="endTour" aria-label="Return to hangar"><svg><use href="#close"/></svg>Exit</button>
+    </div>
+    <div class="tourDock">
+      <button type="button" id="prevSite" aria-label="Previous view"><svg><use href="#next"/></svg></button>
+      <button type="button" id="playback" aria-label="Pause"><svg><use href="#pause"/></svg></button>
+      <button type="button" id="nextSite" aria-label="Next view"><svg><use href="#next"/></svg></button>
+      <button type="button" id="tourMusic" aria-label="Play music" aria-pressed="false"><svg><use href="#sound-off"/></svg></button>
+      <button type="button" id="tourTime" aria-label="Switch to daylight"><svg><use href="#sun"/></svg></button>
+      <button type="button" id="clean" aria-label="Hide controls" title="Hide controls"><svg><use href="#focus"/></svg></button>
+    </div>
+    <div class="tourProgress"><i id="tourLine"></i></div>
+  </section>
+  <section id="hud" hidden>
+    <svg id="plot" hidden aria-hidden="true">
+      <path id="routeLine"/>
+      <g id="plotGoal"><circle r="11"/><circle r="5"/></g>
+      <g id="plotPilot"><circle r="14"/><path d="M0 -10 8 8 0 4 -8 8Z"/></g>
+    </svg>
+    <div class="flightbar">
+      <button id="exit" title="Return to hangar (Esc)" aria-label="Return to hangar"><svg><use href="#close"/></svg></button>
+      <div class="pilot"><b id="identity"></b><div id="signal"></div></div>
+      <button id="view" title="Cycle camera (C)"><svg><use href="#camera"/></svg><span>Chase</span></button>
+      <button id="table" title="Toggle tabletop (T)" aria-label="Toggle tabletop" aria-pressed="false"><svg><use href="#board"/></svg><span>Tabletop</span></button>
+      <button id="light" aria-label="Switch day or night" title="Switch day or night"><svg><use href="#sun"/></svg></button>
+      <button id="sound" aria-label="Toggle sound" title="Toggle sound"><svg><use href="#sound-off"/></svg></button>
+      <button id="assist" title="Ask command for help" aria-label="Ask command for help" disabled><svg><use href="#help"/></svg><span>Help</span></button>
+    </div>
+    <div id="tableTools" hidden>
+      <button id="cameraToggle" aria-pressed="false"><svg><use href="#camera"/></svg><span>Use camera</span></button>
+      <button id="centerTable" title="Recenter model (R)" aria-label="Recenter model"><svg><use href="#focus"/></svg><span>Recenter</span></button>
+      <button id="followTable" title="Follow your drone" aria-label="Follow your drone" aria-pressed="false"><svg><use href="#align"/></svg><span>Follow</span></button>
+    </div>
+    <div id="countdown" hidden></div>
+    <div id="banner" aria-live="polite"><div class="mode"><span id="mode"></span><span id="round"></span></div>
+      <h2 id="objective"></h2>
+      <p id="action"></p>
+      <p id="detail" hidden></p>
+      <div id="progress"><div></div></div>
+      <button id="ack" hidden>Acknowledge</button>
+      <button id="skip" hidden>Skip lesson</button>
+    </div>
+    <div id="compass" aria-label="Heading"><div></div><b id="heading"></b></div>
+    <div id="peers"></div>
+    <div id="guide" hidden><svg><use href="#align"/></svg><span id="range"></span></div>
+    <div id="toast" hidden role="status"></div>
+    <div id="sticks">
+      <div class="stick" id="left" aria-label="Yaw and lift"><i></i><b>Yaw / Lift</b><small>← ↑ ↓ →</small></div>
+      <div class="stick" id="right" aria-label="Move"><i></i><b>Move</b><small>W A S D</small></div>
+    </div>
+    <div class="bottom">
+      <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg>Face goal</button>
+      <div class="metrics">
+        <span><b id="speed">0</b>km/h</span>
+        <span><b id="alt">125</b>m alt</span>
+        <span><b id="score">0</b>pts</span>
+      </div>
+    </div>
+    <div id="hint">Use the sticks or keyboard. Release to hover.</div>
+    <div class="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
+  </section>
+  <dialog id="complete">
+    <p class="eyebrow">MISSION COMPLETE</p>
+    <h2 id="result"></h2>
+    <p id="summary"></p>
+    <ol id="splits" hidden aria-label="Gate times"></ol>
+    <button id="again">Fly again <svg><use href="#arrow"/></svg></button>
+    <button id="change">Change mission</button>
+  </dialog>
+  <script type="module" src="/js/fly.js"></script>
+</body>
+</html>

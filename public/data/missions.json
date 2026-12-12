@@ -1,0 +1,15 @@
+{
+  "explore": [
+    { "name": "ArtScience Museum", "x": -29, "y": 114, "z": -233, "radius": 64, "hold": 1, "points": 100 },
+    { "name": "Merlion Park", "x": -562, "y": 84, "z": -316, "radius": 61, "hold": 1, "points": 100 },
+    { "name": "Singapore Flyer", "x": 322, "y": 136, "z": -533, "radius": 61, "hold": 1, "points": 100 },
+    { "name": "Supertree Grove", "x": 473, "y": 103, "z": 232, "radius": 58, "hold": 1, "points": 100 },
+    { "name": "Sands SkyPark", "x": 139, "y": 245, "z": -2, "radius": 58, "hold": 1, "points": 100 }
+  ],
+  "delivery": [
+    { "name": "Sands SkyPark", "x": 139, "y": 239, "z": -2, "radius": 42, "hold": 1.25, "points": 50 },
+    { "name": "One Raffles Place", "x": -938, "y": 315, "z": -81, "radius": 40, "hold": 1.5, "points": 200 },
+    { "name": "MBFC Tower 1", "x": -590, "y": 278, "z": 418, "radius": 38, "hold": 1.25, "points": 50 },
+    { "name": "Millenia Tower", "x": 89, "y": 255, "z": -954, "radius": 36, "hold": 1.5, "points": 200 }
+  ]
+}

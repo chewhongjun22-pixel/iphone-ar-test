@@ -1,12 +1,33 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Marina Bay AR
+# Marina Bay AR and Skyport C3
 
-Singapore's Marina Bay as a 3D hologram that floats in your room in AR on an iPhone, with drone scenarios to run on it. It's a web app, so you don't need a Mac, Xcode or the App Store. Open it in Safari.
+This workspace contains three ways to use the Marina Bay model. All flights are simulated.
 
-## What's in it
+| Experience | How to start | Source |
+| --- | --- | --- |
+| **Standalone AR web app** | Launch the [original site](https://chewhongjun.com/ar) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). For Skyport's updated solo flight, open [Skyport-Fly.html](preview/Skyport-Fly.html) directly in a WebGL 2 browser. Both work without C3. | [Camera AR](web/index.html) · [Skyport pilot](public/fly.html) |
+| **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Leave the host blank for solo practice. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
+| **C3 control app** | Run `npm run c3` in a private terminal on a trusted network. Open [C3](http://localhost:8080/c3) and select **Observer** to enter the printed key. Join from the [browser pilot](http://localhost:8080/fly) or iOS using the same room. | [Console](public/index.html) · [Room server](server/start.mjs) |
 
-- **The city.** 2,062 buildings, the bay, the river, parks and main roads, taken from OpenStreetMap. Heights come from OSM `height` / `building:levels` tags where mappers added them and are estimated elsewhere. Hand-built landmarks fill the gaps OSM can't show: the Singapore Flyer (it turns), the Supertree Grove and OCBC Skyway, the Helix Bridge, the ArtScience Museum lotus, the Merlion (with its water jet), the Esplanade "durians" and the Gardens domes.
+**Try C3 without other devices.** Open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view** to fly and send assignments side by side. Open [Skyport-C3.html](preview/Skyport-C3.html) to rehearse with four simulated pilots. These files run locally. Use the server for live rooms. The camera on a phone browser needs trusted HTTPS. Only the native app anchors the scene to a real surface.
+
+## Working in this repository
+
+Use Node.js 22.15 or newer. No npm dependencies are required. The `web` command also uses Python 3. The browser pilot and C3 share `public/`. Xcode reads `public/data/` directly, so keep that folder beside `ios/`. The original `web/` tree can still be published on its own. Its Deliver, Fly and Counter-drone scenarios stay local.
+
+- Run `npm run build` after editing the Skyport browser sources. It checks the iOS bundle and regenerates the three single-file downloads in `preview/`.
+- Run `npm test` to check the game, the relay, offline bundles and agreement between the web and native data.
+- Run `npm run ios:assets` after changing the shared city or drone geometry. It rebuilds the iPhone meshes and artwork. Use `npm run ios:check` to validate the packaged files without changing them.
+- On macOS, `bash scripts/verify-ios.sh` runs the Swift tests and an unsigned iPhone SDK build. Camera tracking, signing and installation need Apple hardware or a macOS build service and an iPhone.
+
+See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding, and the [event guide](EVENT.md) for network setup and iPhone pairing.
+
+## Standalone camera AR
+
+Open the original site in Safari to float Marina Bay in your room. Camera and motion access stay on the device.
+
+- **The city** includes 2,033 building footprints, the bay, the river, parks and main roads from OpenStreetMap. Heights use OSM `height` or `building:levels` tags where available and estimates elsewhere. Hand-built landmarks include the Singapore Flyer, Supertree Grove, OCBC Skyway, Helix Bridge, ArtScience Museum, Merlion, Esplanade and the Gardens domes.
 - **Camera AR only.** The app opens on a start screen and goes straight into the rear camera, steered by the gyroscope. The first row of the dock has three chips:
   - **Tabletop**: the city builds itself as a hologram floating in the air in front of you, above a small projector with a cone of light. It is see-through (the room shows between the buildings) and dissolves at the edges. Drag sideways to spin it, drag up or down to push it away or pull it closer, pinch to resize.
   - **Drone FPV** puts you on one of the scenario's drones, with the city life-size around you: turn to look, pinch to zoom, drag to turn the world without turning yourself.

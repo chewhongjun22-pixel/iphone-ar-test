@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Skyport · Marina Bay C3</title>
+<link rel="icon" href="/assets/mark.svg"><link rel="stylesheet" href="/console.css">
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"/vendor/BufferGeometryUtils.js"}}</script>
+</head>
+<body>
+<canvas id="city" aria-label="Marina Bay 3D flight map. Drag to orbit, scroll to zoom."></canvas>
+<div id="pins" aria-label="Map labels" role="group"></div>
+<header data-map-overlay>
+ <div class="identity">
+  <img width="32" height="32" src="/assets/mark.svg" alt="">
+  <b class="brand">Skyport</b><span class="product">C3</span>
+ </div>
+ <div class="location">
+  <span class="region"><span>Flight control</span>Singapore</span>
+  <h1>Marina Bay</h1>
+ </div>
+ <div id="clock"><span id="time"></span><small>SGT</small></div>
+ <span id="link" class="link">Connecting</span>
+ <button id="role" title="Command access">Observer</button>
+ <button id="roomBtn" class="chip" data-icon="qr" title="Invite pilots or change room">BAY27</button>
+ <a id="fly" class="primary" href="/fly" target="_blank" rel="noopener" data-icon="launch">Fly a drone</a>
+ <div class="compass" title="Map orientation" aria-hidden="true">
+  <span id="north"><b>N</b><svg viewBox="0 0 24 24"><path d="M12 1 19 15 12 12 5 15Z"/><path d="M12 23 19 15 12 17 5 15Z"/></svg></span>
+ </div>
+</header>
+<nav aria-label="Flight control" data-map-overlay>
+ <button data-icon="pilots" data-pane="fleet" aria-label="Pilots" title="Pilots" aria-controls="panel"><span>Pilots</span></button>
+ <button data-icon="route" data-pane="places" aria-label="Landmarks" title="Landmarks" aria-controls="panel"><span>Places</span></button>
+ <button data-icon="log" data-pane="events" aria-label="Activity" title="Activity" aria-controls="panel"><span>Activity</span></button>
+ <button data-icon="cup" data-pane="round" aria-label="Challenge" title="Team challenge" aria-controls="panel"><span>Challenge</span></button>
+ <i></i>
+ <button id="broadcast" data-icon="broadcast" title="Projector view (P)" aria-label="Projector view"></button>
+ <button id="screen" data-icon="screen" title="Fullscreen" aria-label="Fullscreen"></button>
+ <button id="help" data-icon="help" title="Controls" aria-label="Controls"></button>
+</nav>
+<section id="panel" class="panel" aria-label="Flight control panel" data-map-overlay>
+ <div class="hero">
+  <div class="line" id="summary">Waiting for pilots</div>
+  <button id="hidePanel" data-icon="hide" aria-label="Collapse panel" title="Collapse panel"></button>
+ </div>
+ <div id="rows"></div><div id="replay" hidden></div><div id="foot"></div>
+</section>
+<div id="alerts" aria-live="polite" data-map-overlay></div>
+<section id="details" class="panel" aria-label="Selected pilot" data-map-overlay hidden></section>
+<section id="spotlight" aria-label="Landmark view" data-map-overlay hidden>
+ <button id="previousSite" data-icon="previous" aria-label="Previous landmark" title="Previous landmark (←)"></button>
+ <div aria-live="polite" aria-atomic="true"><small id="siteNumber"></small><strong id="siteName"></strong></div>
+ <button id="nextSite" data-icon="next" aria-label="Next landmark" title="Next landmark (→)"></button>
+ <button id="exitSite" data-icon="close" aria-label="Return to the bay" title="Return to the bay (Esc)"></button>
+</section>
+<aside aria-label="Map controls" data-map-overlay>
+ <button id="home" data-icon="focus" title="Reset view (H)" aria-label="Reset view"></button>
+ <button id="plan" data-icon="layers" title="Top-down view" aria-label="Top-down view" aria-pressed="false"></button>
+ <button id="light" data-icon="sun" title="Switch to daylight" aria-label="Daylight" aria-pressed="false"></button>
+ <button id="tags" data-icon="tag" title="Hide map labels" aria-label="Hide map labels" aria-pressed="false"></button>
+ <i></i>
+ <button id="zoomIn" data-icon="plus" title="Zoom in" aria-label="Zoom in"></button>
+ <button id="zoomOut" data-icon="minus" title="Zoom out" aria-label="Zoom out"></button>
+</aside>
+<div id="banner" data-map-overlay hidden>
+ <span>Tap map or use</span>
+ <button id="choosePlace" class="chip" type="button">Landmarks</button>
+ <button id="cancelPlace" class="chip" type="button" title="Cancel assignment (Esc)">Cancel</button>
+</div>
+<div id="announce" aria-live="polite" data-map-overlay hidden></div>
+<div class="mapcredit"><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></div>
+<div id="progress">Preparing Marina Bay…</div>
+<section id="broadcastBar" hidden aria-label="Projector view">
+  <div class="broadcastBrand"><img width="29" height="29" src="/assets/mark.svg" alt="">Skyport <small>Marina Bay</small></div>
+  <div id="broadcastScore"></div>
+  <button id="endBroadcast" data-icon="close" title="Exit projector (Esc)" aria-label="Exit projector"></button>
+  <div class="lowerThird"><small id="shotActivity"></small><strong id="shotName"></strong></div>
+</section>
+<dialog id="modal" aria-labelledby="dialogTitle"><form id="form"></form></dialog>
+<script type="module" src="/js/console.js"></script>
+</body></html>

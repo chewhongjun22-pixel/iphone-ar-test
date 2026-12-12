@@ -1,3 +1,18 @@
 raw/*.json
 smoke-out/
 node_modules/
+
+# Local Xcode and event runtime files
+xcuserdata/
+DerivedData/
+ios/build/
+*.xcuserstate
+*.xcarchive/
+*.ipa
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+*.key
+*.log
+*.jsonl

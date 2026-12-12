@@ -1,0 +1,16 @@
+{
+  "name": "skyport-ar",
+  "version": "1.1.0",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=22.15" },
+  "scripts": {
+    "start": "node server/start.mjs",
+    "web": "python -m http.server 8123 --bind 127.0.0.1 --directory web",
+    "c3": "node server/start.mjs",
+    "ios:assets": "node scripts/bake.mjs && node scripts/postcard.mjs && node scripts/preflight.mjs",
+    "ios:check": "node scripts/preflight.mjs",
+    "test": "node --experimental-vm-modules --test --test-concurrency=3 tests/*.mjs",
+    "build": "node scripts/preflight.mjs && node --experimental-vm-modules scripts/preview.mjs preview && node --experimental-vm-modules scripts/desk.mjs preview"
+  }
+}

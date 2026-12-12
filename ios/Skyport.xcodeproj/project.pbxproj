@@ -1,0 +1,440 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		6FA0AC3C0AABA6B01091F1B7 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "Bay.png";
+			sourceTree = "<group>";
+		};
+		0B395B3CC57EDC1B87E08C78 = {
+			isa = PBXBuildFile;
+			fileRef = 6FA0AC3C0AABA6B01091F1B7;
+		};
+		C6DE95585F17EEFB79E71D4D = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "BayView.swift";
+			sourceTree = "<group>";
+		};
+		BE98C056BB8A629A0A0950C4 = {
+			isa = PBXBuildFile;
+			fileRef = C6DE95585F17EEFB79E71D4D;
+		};
+		DEB579CAE1034A85632D8FFD = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "Boulevard.png";
+			sourceTree = "<group>";
+		};
+		523837A2AFF103429BB86B0D = {
+			isa = PBXBuildFile;
+			fileRef = DEB579CAE1034A85632D8FFD;
+		};
+		FFC3DDD4EB19A61AD0E8FE38 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Controls.swift";
+			sourceTree = "<group>";
+		};
+		697DB18169E26AA98B34DED5 = {
+			isa = PBXBuildFile;
+			fileRef = FFC3DDD4EB19A61AD0E8FE38;
+		};
+		AB925B2F6E75D7B685C54A1B = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "DL01.bin";
+			sourceTree = "<group>";
+		};
+		C5378ADE67C4111FDE054C3B = {
+			isa = PBXBuildFile;
+			fileRef = AB925B2F6E75D7B685C54A1B;
+		};
+		53562709290C683328D35A7F = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Flight.swift";
+			sourceTree = "<group>";
+		};
+		DE1F0AC048D2B3177BBB3B1D = {
+			isa = PBXBuildFile;
+			fileRef = 53562709290C683328D35A7F;
+		};
+		8146D6D54D1127AEB1B7E95C = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "FlightAudio.swift";
+			sourceTree = "<group>";
+		};
+		93CE6AE0747785B931292E32 = {
+			isa = PBXBuildFile;
+			fileRef = 8146D6D54D1127AEB1B7E95C;
+		};
+		DC9256B69EF24C622CD316BE = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Harbour.swift";
+			sourceTree = "<group>";
+		};
+		AC43C44FB80CAC95E4616DB2 = {
+			isa = PBXBuildFile;
+			fileRef = DC9256B69EF24C622CD316BE;
+		};
+		9A38BC35E74001F5B43B0F01 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Live.swift";
+			sourceTree = "<group>";
+		};
+		04DE3A30C7D551326A916852 = {
+			isa = PBXBuildFile;
+			fileRef = 9A38BC35E74001F5B43B0F01;
+		};
+		343526ABAB724DEA483FE949 = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "Marina.bin";
+			sourceTree = "<group>";
+		};
+		CD85AAE04031CC480B9A87CA = {
+			isa = PBXBuildFile;
+			fileRef = 343526ABAB724DEA483FE949;
+		};
+		378BB1C9DB5C23C2D8D01232 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "Models.swift";
+			sourceTree = "<group>";
+		};
+		E5116C9E873B34BA73CA090F = {
+			isa = PBXBuildFile;
+			fileRef = 378BB1C9DB5C23C2D8D01232;
+		};
+		E557D0ED739BED3F642EA146 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.xml";
+			path = "PrivacyInfo.xcprivacy";
+			sourceTree = "<group>";
+		};
+		7258BA3204C0CBB6FF3EF7D9 = {
+			isa = PBXBuildFile;
+			fileRef = E557D0ED739BED3F642EA146;
+		};
+		08ABAAC535F2FEF5B8E888A4 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "RoomInvite.swift";
+			sourceTree = "<group>";
+		};
+		3800034DA0EEB6AD5492CEBF = {
+			isa = PBXBuildFile;
+			fileRef = 08ABAAC535F2FEF5B8E888A4;
+		};
+		750EA37E3E51E572A3719F86 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "sourcecode.swift";
+			path = "SkyportApp.swift";
+			sourceTree = "<group>";
+		};
+		8E71B6FEFE00335D52A97B4A = {
+			isa = PBXBuildFile;
+			fileRef = 750EA37E3E51E572A3719F86;
+		};
+		F93E99F02EC86B2ED1854500 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "Tide.png";
+			sourceTree = "<group>";
+		};
+		4EF54ADF01530A9367983200 = {
+			isa = PBXBuildFile;
+			fileRef = F93E99F02EC86B2ED1854500;
+		};
+		E96E6F7DEA011930B9AF296B = {
+			isa = PBXFileReference;
+			lastKnownFileType = "image.png";
+			path = "WindowLights.png";
+			sourceTree = "<group>";
+		};
+		25730ECD56F1AC46464FC330 = {
+			isa = PBXBuildFile;
+			fileRef = E96E6F7DEA011930B9AF296B;
+		};
+		9A3C28F51B836E0F613F3642 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		6F6C8279DF7E3DBC300AD36C = {
+			isa = PBXFileReference;
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		18779444068F1FF11D664AC1 = {
+			isa = PBXBuildFile;
+			fileRef = 6F6C8279DF7E3DBC300AD36C;
+		};
+		4AEAFAD6852F386F908A3AD9 = {
+			isa = PBXGroup;
+			name = Skyport;
+			children = (6FA0AC3C0AABA6B01091F1B7, C6DE95585F17EEFB79E71D4D, DEB579CAE1034A85632D8FFD, FFC3DDD4EB19A61AD0E8FE38, AB925B2F6E75D7B685C54A1B, 53562709290C683328D35A7F, 8146D6D54D1127AEB1B7E95C, DC9256B69EF24C622CD316BE, 9A38BC35E74001F5B43B0F01, 343526ABAB724DEA483FE949, 378BB1C9DB5C23C2D8D01232, E557D0ED739BED3F642EA146, 08ABAAC535F2FEF5B8E888A4, 750EA37E3E51E572A3719F86, F93E99F02EC86B2ED1854500, E96E6F7DEA011930B9AF296B, 9A3C28F51B836E0F613F3642, 6F6C8279DF7E3DBC300AD36C);
+			sourceTree = "<group>";
+			path = Skyport;
+		};
+		64242CF9BD7FCDDD477F6170 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.json";
+			path = "marina.json";
+			sourceTree = "<group>";
+		};
+		3011803D0EFA3EA772BC5998 = {
+			isa = PBXBuildFile;
+			fileRef = 64242CF9BD7FCDDD477F6170;
+		};
+		857FA18D1781096EC0F5A8C8 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "text.json";
+			path = "missions.json";
+			sourceTree = "<group>";
+		};
+		A9A793C766F3EE60F7E42DAB = {
+			isa = PBXBuildFile;
+			fileRef = 857FA18D1781096EC0F5A8C8;
+		};
+		957A3E750F5BFD3CB92FD25F = {
+			isa = PBXGroup;
+			name = "Shared game data";
+			children = (64242CF9BD7FCDDD477F6170, 857FA18D1781096EC0F5A8C8);
+			sourceTree = "<group>";
+			path = "../public/data";
+		};
+		77936F181ABF47F56F731C42 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.framework";
+			name = "ARKit.framework";
+			path = "System/Library/Frameworks/ARKit.framework";
+			sourceTree = SDKROOT;
+		};
+		985D640F85F3F6DFDF32E135 = {
+			isa = PBXBuildFile;
+			fileRef = 77936F181ABF47F56F731C42;
+		};
+		CEA7EA06FEFC232C3EE32DC0 = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.framework";
+			name = "SceneKit.framework";
+			path = "System/Library/Frameworks/SceneKit.framework";
+			sourceTree = SDKROOT;
+		};
+		800EF600F3387B375EBE343A = {
+			isa = PBXBuildFile;
+			fileRef = CEA7EA06FEFC232C3EE32DC0;
+		};
+		BCC6DED7EFC0C5536E9AE9EC = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.framework";
+			name = "GameController.framework";
+			path = "System/Library/Frameworks/GameController.framework";
+			sourceTree = SDKROOT;
+		};
+		707C06FF6584627F0817C158 = {
+			isa = PBXBuildFile;
+			fileRef = BCC6DED7EFC0C5536E9AE9EC;
+		};
+		42545D1614F4C3E5CE7B7A1B = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.framework";
+			name = "SwiftUI.framework";
+			path = "System/Library/Frameworks/SwiftUI.framework";
+			sourceTree = SDKROOT;
+		};
+		A2236DD3C9549518982FA1DC = {
+			isa = PBXBuildFile;
+			fileRef = 42545D1614F4C3E5CE7B7A1B;
+		};
+		9D025A722DBE0D1E1D606C1C = {
+			isa = PBXFileReference;
+			lastKnownFileType = "wrapper.framework";
+			name = "UIKit.framework";
+			path = "System/Library/Frameworks/UIKit.framework";
+			sourceTree = SDKROOT;
+		};
+		C4083A933DB3F6721B6DD59F = {
+			isa = PBXBuildFile;
+			fileRef = 9D025A722DBE0D1E1D606C1C;
+		};
+		977B31F8D6B9B090A73CC568 = {
+			isa = PBXGroup;
+			name = Frameworks;
+			children = (77936F181ABF47F56F731C42, CEA7EA06FEFC232C3EE32DC0, BCC6DED7EFC0C5536E9AE9EC, 42545D1614F4C3E5CE7B7A1B, 9D025A722DBE0D1E1D606C1C);
+			sourceTree = "<group>";
+		};
+		DAB1C1F0490FB4885DDC2FD5 = {
+			isa = PBXFileReference;
+			explicitFileType = "wrapper.application";
+			includeInIndex = 0;
+			path = "Skyport.app";
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		D14B29317F24EB631AF13051 = {
+			isa = PBXGroup;
+			name = Products;
+			children = (DAB1C1F0490FB4885DDC2FD5);
+			sourceTree = "<group>";
+		};
+		A6080780A36BD08D03375C46 = {
+			isa = PBXGroup;
+			children = (4AEAFAD6852F386F908A3AD9, 957A3E750F5BFD3CB92FD25F, 977B31F8D6B9B090A73CC568, D14B29317F24EB631AF13051);
+			sourceTree = "<group>";
+		};
+		2C8E0DD0FAA5CC619911F0C5 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ONLY_ACTIVE_ARCH = YES;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+			};
+		};
+		78CC56E662EBFFB5F1350A68 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = "5.0";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				VALIDATE_PRODUCT = YES;
+				ENABLE_NS_ASSERTIONS = NO;
+			};
+		};
+		F7F417750496521BB448E6CF = {
+			isa = XCConfigurationList;
+			buildConfigurations = (2C8E0DD0FAA5CC619911F0C5, 78CC56E662EBFFB5F1350A68);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		88C1A06CB01C08C11746BFD4 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.brainhack27.skyport";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Skyport/Info.plist";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+			};
+		};
+		35624D38E6C7A98D33F71D71 = {
+			isa = XCBuildConfiguration;
+			name = Release;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.brainhack27.skyport";
+				MARKETING_VERSION = "1.0";
+				CURRENT_PROJECT_VERSION = 1;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "Skyport/Info.plist";
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+			};
+		};
+		2D4751EB9B4520AF1D6ABDCD = {
+			isa = XCConfigurationList;
+			buildConfigurations = (88C1A06CB01C08C11746BFD4, 35624D38E6C7A98D33F71D71);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E5FC3F25809661848B8802E3 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (BE98C056BB8A629A0A0950C4, 697DB18169E26AA98B34DED5, DE1F0AC048D2B3177BBB3B1D, 93CE6AE0747785B931292E32, AC43C44FB80CAC95E4616DB2, 04DE3A30C7D551326A916852, E5116C9E873B34BA73CA090F, 3800034DA0EEB6AD5492CEBF, 8E71B6FEFE00335D52A97B4A);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3FB9A4F2783974723D7A18C = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (985D640F85F3F6DFDF32E135, 800EF600F3387B375EBE343A, 707C06FF6584627F0817C158, A2236DD3C9549518982FA1DC, C4083A933DB3F6721B6DD59F);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		43C9CFAC67572077BC23EE23 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (0B395B3CC57EDC1B87E08C78, 523837A2AFF103429BB86B0D, C5378ADE67C4111FDE054C3B, CD85AAE04031CC480B9A87CA, 7258BA3204C0CBB6FF3EF7D9, 4EF54ADF01530A9367983200, 25730ECD56F1AC46464FC330, 18779444068F1FF11D664AC1, 3011803D0EFA3EA772BC5998, A9A793C766F3EE60F7E42DAB);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1C2380B31353EA08829A46C2 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2D4751EB9B4520AF1D6ABDCD;
+			buildPhases = (E5FC3F25809661848B8802E3, E3FB9A4F2783974723D7A18C, 43C9CFAC67572077BC23EE23);
+			buildRules = ();
+			dependencies = ();
+			name = Skyport;
+			productName = Skyport;
+			productReference = DAB1C1F0490FB4885DDC2FD5;
+			productType = "com.apple.product-type.application";
+		};
+		5541416F96B7EEFF091F96B4 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					1C2380B31353EA08829A46C2 = {
+						CreatedOnToolsVersion = "16.0";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = F7F417750496521BB448E6CF;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = A6080780A36BD08D03375C46;
+			productRefGroup = D14B29317F24EB631AF13051;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (1C2380B31353EA08829A46C2);
+		};
+	};
+	rootObject = 5541416F96B7EEFF091F96B4;
+}
