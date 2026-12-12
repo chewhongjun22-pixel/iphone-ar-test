@@ -54,6 +54,29 @@ test('web stick travel is radial, drift-free, and bounded through reversals and 
   }
 });
 
+test('Line up holds the centre of a roof a kilometre away and yields to manual yaw',()=>{
+  for(const hz of rates){
+    const roof={x:-938,y:315,z:-81,radius:40,hold:1.5,points:200};
+    const f=new Flight('delivery',{delivery:[roof]},field,{pilotControls:true});
+    Object.assign(f.p,{x:125,y:315,z:1});
+    f.yaw=0;
+    f.face();
+    hold(f,hz,2);
+    assert.equal(f.align,false);
+    close(f.yaw,f.bearing(roof),.00001,'settled bearing');
+    let min=Infinity;
+    for(let n=0;n<hz*18;n++){
+      f.step(1/hz,{...neutral,forward:1});
+      min=Math.min(min,f.range);
+    }
+    assert.ok(min<1.2,'cross-track error '+min);
+    f.face();
+    hold(f,hz,.1,{yaw:1});
+    assert.equal(f.align,false);
+    assert.ok(f.turn<0);
+  }
+});
+
 test('web vertical and horizontal inputs brake independently, even on takeover',()=>{
   for(const hz of rates){
     const a=new Flight('tag',{},field,{pilotControls:true});

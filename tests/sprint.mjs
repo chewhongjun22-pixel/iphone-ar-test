@@ -242,7 +242,7 @@ test('seven fair gates with room for a human reaction at multiple frame rates',(
     near(f.race.playerProgress,1);
     assert.equal(b.stage,6);
     assert.ok(f.race.gap>0&&f.race.gap<(gentle?170:65));
-    near(f.elapsed,gentle?50.77:31.7,.15);
+    near(f.elapsed,gentle?50.52:31.51,.15);
   }
 });
 

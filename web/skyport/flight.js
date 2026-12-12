@@ -202,8 +202,14 @@ export class Flight {
     if (this.align) {
       const delta = wrap(this.bearing(this.goal)-this.yaw);
       this.turn = Math.min(r.yaw,Math.max(-r.yaw,delta*9));
-      if (Math.abs(delta)<.015) { this.turn=0; this.align=false; }
       angle=this.turn*dt;
+      // A small angular error can miss a roof by 15 m across the bay.
+      // Settle onto the actual bearing without an abrupt final turn.
+      if(Math.abs(delta)<(pilot?Math.min(.001,r.yaw*dt):.015)){
+        angle=pilot?delta:0;
+        this.turn=0;
+        this.align=false;
+      }
     } else if(pilot){
       const target=-r.yaw*yaw;
       const rate=!yaw||target*this.turn<0?24:r.yawGain;
