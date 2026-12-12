@@ -48,6 +48,16 @@ async function audit(withInsets) {
     const expected=['exit','flightMenu'];
     if(document.body.matches('.cameraOn,.cameraPending'))expected.splice(1,0,'stopLens');
     if(bar.map(label).join()!==expected.join())problems.push('Unexpected flight controls '+bar.map(label).join());
+    if(document.getElementById('mode').textContent==='Explore'){
+      const card=visible('#banner,#guide,#objective,#action,#progress,#modeStage');
+      if(card.length)problems.push('Explore card visible: '+card.map(label).join());
+      const picker=visible('#switchMode')[0]?.getBoundingClientRect();
+      const exit=document.getElementById('exit').getBoundingClientRect();
+      if(!picker||picker.width>110||picker.height>45||Math.abs(picker.top-exit.top)>1||picker.left-exit.right>10)
+        problems.push('Explore picker should sit beside Exit');
+    }else if(!visible('#banner').length||!visible('#objective').length){
+      problems.push('Missing game objective');
+    }
   }
   for(const button of visible('.flightbar button')){
     if(!button.innerText.trim()&&!button.querySelector('svg')?.getClientRects().length)

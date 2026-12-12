@@ -174,7 +174,7 @@ const findDrone=byId('findDrone');
 // so finding a drone under a thumb never forces layout on animation frames.
 let controlBounds=[];
 if(standalone&&globalThis.ResizeObserver){
-  const controls=[...document.querySelectorAll('#banner, .flightbar button, .stick, #face, .metrics, #exploreDock')];
+  const controls=[...document.querySelectorAll('#banner, #switchMode, #toast, .flightbar button, .stick, #face, .metrics, #exploreDock')];
   const observer=new ResizeObserver(()=>{
     controlBounds=controls.map(el=>({box:el.getBoundingClientRect(),round:el.classList.contains('stick')}))
       .filter(({box})=>box.width&&box.height);
@@ -491,6 +491,10 @@ function enter(lesson=false,keepView=false,replay=false) {
     gentle,pilotControls:standalone,scanZone:standalone,ghost:sprint?storage.read(sprintKey()):null
   });
   if(standalone){
+    hud.classList.toggle('exploring',game.scanning);
+    byId('face').querySelector('svg').style.transform='';
+    if(game.scanning)byId('face').setAttribute('aria-describedby','objective action');
+    else byId('face').removeAttribute('aria-describedby');
     hud.classList.toggle('racing',!!game.race);
     byId('raceTrack').hidden=!game.race;
     put('round','');
@@ -572,7 +576,6 @@ function clearRound() {
     byId('rivalBadge').hidden=byId('raceTrack').hidden=true;
     hud.classList.remove('racing');
     byId('face').classList.remove('turnNow');
-    byId('face').querySelector('svg').style.transform='';
   }
   course?.reset();
   byId('countdown').hidden=true;
@@ -825,11 +828,11 @@ const mapAngle=1.22;
 const mapElevation=()=>innerWidth<innerHeight?.805:.51;
 function fitExplore(){
   const dock=byId('exploreDock').getBoundingClientRect();
-  const banner=byId('banner').getBoundingClientRect();
-  if(!dock.height||!banner.bottom)return;
+  const bar=byId('exit').getBoundingClientRect();
+  if(!dock.height||!bar.bottom)return;
   // Turn the phone without undoing an elevation chosen by dragging.
   if(table.elevation===table.panel?.elevation)table.elevation=mapElevation();
-  const top=banner.bottom+9;
+  const top=bar.bottom+9;
   const bottom=innerWidth<innerHeight?
     Math.min(dock.top-13,byId('left').getBoundingClientRect().top-6):dock.top-13;
   table.panel={x:innerWidth*.5,y:(top+bottom)*.5,width:innerWidth*.945,height:Math.max(100,bottom-top),
@@ -902,7 +905,7 @@ function sightseeing(t,dt,preview){
   const {camera,city}=world;
   const still=document.hidden||requesting||(preview?reduceMotion||byId('options').open:guidePaused);
   if(!still)circuit.advance(dt);
-  const {p,v,yaw,pitch,roll,goal,index,progress}=circuit;
+  const {p,v,yaw,pitch,roll,goal,index}=circuit;
   if(preview){
     turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
     table.azimuth=mapAngle-turn;
@@ -915,7 +918,6 @@ function sightseeing(t,dt,preview){
     table.pose(camera,city.bounds,p,innerWidth,innerHeight,lens.sample(dt),reduceMotion?0:dt);
     put('modeStage',(index+1)+' / '+circuit.stops.length);
     put('objective',goal.name);
-    byId('progress').firstElementChild.style.transform='scaleX('+progress+')';
     if(!still)sfx.hum(.42,circuit.speed/120);
   }
   droneView.scale=1;
@@ -1128,7 +1130,7 @@ function guidance(t) {
   byId('detail').classList.toggle('chaser',game.chasing);
   put('detail',detail);
   byId('ack').hidden=!game.order||game.order.ack;
-  byId('progress').firstElementChild.style.transform='scaleX('+progress+')';
+  if(!game.scanning)byId('progress').firstElementChild.style.transform='scaleX('+progress+')';
   put('speed',Math.round(game.speed*3.6));put('alt',Math.round(game.p.y));put('score',game.score);
   const degrees=(360-Math.round(game.yaw*180/Math.PI))%360;
   put('heading',['N','NE','E','SE','S','SW','W','NW'][Math.round(degrees/45)%8]+' '+String(degrees).padStart(3,'0')+'°');
@@ -1149,7 +1151,7 @@ function guidance(t) {
   ring.visible=!!goal;
   const pin=byId('scanPin');
   if(pin)pin.hidden=!game.scanning || table.active || game.range<=goal.radius;
-  byId('guide').hidden=!goal;
+  byId('guide').hidden=!goal||game.scanning;
   byId('face').disabled=!goal;
   if(game.timed){
     course??=new RaceCourse(world.scene,reduceMotion);
@@ -1180,6 +1182,13 @@ function guidance(t) {
     // The range arrow and the right stick share the same reference frame.
     const lift=scan?game.scanLift:Math.abs(dy)>10?dy:0;
     const inside=scan && d<=goal.radius && !lift;
+    // Only cue height once the pilot is over a stop. The altitude readout
+    // stays numeric, and the full instruction is available on Face goal.
+    if(scan){
+      const alt=byId('alt');
+      const cue=d<=goal.radius&&lift?(lift>0?'↑':'↓'):'';
+      if(alt.dataset.lift!==cue)alt.dataset.lift=cue;
+    }
     if(pin&&!pin.hidden){
       const p=tmp.copy(target).project(camera);
       const x=(1+p.x)*innerWidth*.5,y=(1-p.y)*innerHeight*.5;
@@ -1191,10 +1200,10 @@ function guidance(t) {
     }
     const direction=table.active?tableBearing(camera,game.p,goal):turn;
     const bearing='rotate('+((inside?0:direction*180/Math.PI)-45)+'deg)';
-    guide.querySelector('svg').style.transform=bearing;
+    if(scan||game.race)byId('face').querySelector('svg').style.transform=bearing;
+    if(!scan)guide.querySelector('svg').style.transform=bearing;
     if(game.race){
       byId('face').classList.toggle('turnNow',Math.abs(direction)>.17&&!game.race.countdown&&!game.align);
-      byId('face').querySelector('svg').style.transform=bearing;
     }
     put('range',(inside?'In range':Math.ceil(d)+' m')+(lift?' · '+(lift>0?'↑':'↓')+Math.ceil(Math.abs(lift))+' m':''));
     return;

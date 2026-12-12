@@ -25,7 +25,9 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 **Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. The dotted circuit links ArtScience Museum, Merlion Park, Singapore Flyer, Supertree Grove and Sands SkyPark. The orange dot marks the next stop. Drag the map to turn it, pinch to zoom, and use pause or play at any point. With reduced motion enabled, tap play to start the drone.
 
-**Take control.** In Explore, tap **Fly** to line up with the next landmark or move either stick to fly from the current position. Choose **3D flight** in the **…** menu for a chase view. Watching the loop earns no points. Once you take over, hover at each of the five stops to score. To restart the guide, tap the game name and select **Explore**. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
+**Take control.** In Explore, tap **Fly** to line up with the next landmark or move either stick to fly from the current position. Choose **3D flight** in the **…** menu for a chase view. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
+
+**Scan a stop.** Follow the marker into the ring. If an arrow appears beside your altitude, move the left stick up or down as shown until the arrow disappears. Release both sticks to hover and score. Watching the guided loop earns no points. Tap **Explore** beside Exit to change games or restart the guide.
 
 Delivery, Air tag, Sprint and Race open in manual flight. For a quick tabletop round without the camera, open [Air tag](https://chewhongjun.com/ar/?mission=tag&view=table) and tap **Tabletop**.
 

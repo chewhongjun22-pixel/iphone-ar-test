@@ -153,6 +153,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.ok(start.distanceTo(drone.position)>20,'the hangar shows the moving aircraft');
   }
   launch('explore');
+  assert.equal($('hud').classList.contains('exploring'),standalone);
   if(standalone){
     assert.equal($('exploreDock').hidden,false);
     assert.ok(scene.getObjectByName('Floating bay').visible);
@@ -184,6 +185,9 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.equal(allocations,1,'toolbar and rotation keep the live drawing buffer');
   if(standalone){
     assert.equal($('scanPin').hidden,false);
+    assert.equal($('guide').hidden,true);
+    assert.equal($('face').getAttribute('aria-describedby'),'objective action');
+    assert.equal($('hud').classList.contains('exploring'),true,'taking control keeps the skyline clear');
     const zone=scene.getObjectByName('Mission ring');
     assert.equal(zone.scale.x,64);
     assert.equal(zone.rotation.x,-Math.PI/2);
@@ -271,6 +275,8 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.equal($('modePicker').open,false);
       assert.match($('objective').textContent,title);
       assert.equal($('hud').classList.contains('compact'),true);
+      assert.equal($('hud').classList.contains('exploring'),id==='explore');
+      assert.equal($('face').hasAttribute('aria-describedby'),id==='explore');
       if(id==='explore')assert.equal($('exploreDock').hidden,false);
       else if(id==='race'){
         assert.equal($('raceTrack').hidden,false);
