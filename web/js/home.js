@@ -8,11 +8,11 @@ if (query.has('scenario') || query.has('style')) {
   const options = get('options');
   get('openOptions').onclick = () => options.showModal();
   get('closeOptions').onclick = () => options.close();
-  options.addEventListener('click', event => {
-    if (event.target !== options) return;
-    const box = options.getBoundingClientRect();
+  for (const dialog of [options, get('modePicker')]) dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    const box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right ||
-        event.clientY < box.top || event.clientY > box.bottom) options.close();
+        event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
   import('../skyport/fly.js').catch(error => {
     console.error(error);

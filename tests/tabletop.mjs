@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { Tabletop,plotFlight } from '../public/js/tabletop.js';
+import { Tabletop,framePilot,plotFlight } from '../public/js/tabletop.js';
 import { Sprint } from '../public/js/sprint.js';
-import { PerspectiveCamera,Vector3,Scene } from '../public/vendor/three.module.js';
+import { Group,PerspectiveCamera,Sprite,Vector3,Scene } from '../public/vendor/three.module.js';
 
 const camera=()=>new PerspectiveCamera(48,1,1,24000);
 const bounds={width:3116.2,depth:2764.4,cx:0,cz:0};
@@ -70,6 +70,63 @@ test('two pointers zoom without yaw and a recenter ends all gestures',()=>{
   assert.equal(board.pointers.size,0);
   almost(board.zoom,1);
   almost(board.azimuth,initial);
+});
+
+test('the tabletop airframe keeps its screen size and centre across zoom, bank and phone tilt',()=>{
+  const board=new Tabletop({}),cam=camera(),mesh=new Group(),frame=new Group();
+  cam.near=24;
+  mesh.add(frame);
+  mesh.position.copy(pilot);
+  mesh.rotation.set(-.32,1.1,.26,'YXZ');
+  frame.userData.radius=9.1;
+  mesh.userData={frame,tablePilot:{value:false},beacons:{visible:true},halo:new Sprite()};
+  for(const [w,h] of [[320,480],[440,795],[568,320],[1366,768]]){
+    for(const follow of [false,true])for(const zoom of [.7,1,2.35,4.5]){
+      board.home(true);
+      board.follow=follow;
+      board.zoom=zoom;
+      board.pose(cam,bounds,pilot,w,h,{pitch:.04,yaw:-.08,roll:.24});
+      const expected=mesh.position.clone().project(cam);
+      for(const practice of [false,true]){
+        const r=framePilot(cam,mesh,w,h,practice);
+        const centre=frame.getWorldPosition(new Vector3());
+        const offset=centre.clone().add(new Vector3(frame.userData.radius*frame.scale.x,0,0).applyQuaternion(cam.quaternion));
+        const visible=centre.project(cam);
+        almost(visible.x,expected.x);almost(visible.y,expected.y);
+        assert.ok(visible.z>-1&&visible.z<expected.z);
+        almost((offset.project(cam).x-visible.x)*w/2,r);
+        assert.ok(practice?r>=19&&r<=29:r>=37&&r<=54);
+        assert.deepEqual(mesh.position.toArray(),[pilot.x,pilot.y,pilot.z]);
+      }
+    }
+  }
+});
+
+test('route and waypoint leave room for the rotors, even with the whole map in view',()=>{
+  const board=new Tabletop({}),cam=camera();
+  const marker=()=>({style:{},setAttribute(k,v){this[k]=v}});
+  const me=marker(),destination=marker(),line=marker();
+  const game={p:pilot,yaw:.36,goal:{x:-29,y:114,z:-233,radius:64}};
+  const draw=()=>{
+    board.pose(cam,bounds,pilot,440,795,level);
+    plotFlight(cam,game,440,795,me,destination,line,48);
+  };
+  const position=m=>m.transform.match(/[-\d.]+/g).map(Number);
+  draw();
+  const [px,py]=position(me),[gx,gy]=position(destination);
+  almost(Math.hypot(gx-px,gy-py),68);
+  assert.match(destination.transform,/scale/);
+  assert.equal(line.d,'');
+  board.home(true);draw();
+  const [x,y]=position(me);
+  const [sx,sy]=line.d.match(/[-\d.]+/g).map(Number);
+  assert.ok(Math.hypot(x-sx,y-sy)>48);
+  assert.doesNotMatch(destination.transform,/scale/);
+  game.bot=game.goal;draw();
+  assert.equal(destination.style.display,'none','no opaque dot over the practice aircraft');
+  game.bot=null;game.goal={...pilot,x:pilot.x+20,radius:64};draw();
+  assert.equal(destination.style.display,'none','a nearby goal cannot cover the pilot');
+  assert.equal(line.d,'');
 });
 
 test('the pilot marker stays on the drone in follow mode and hides behind the camera',()=>{

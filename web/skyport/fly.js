@@ -4,7 +4,7 @@ import { createWorld } from './world.js';
 import { Drone,droneView } from './drone.js';
 import { sfx } from './sfx.js';
 import { ChaseRig,Flight,distance } from './flight.js';
-import { Tabletop,plotFlight } from './tabletop.js';
+import { Tabletop,framePilot,plotFlight } from './tabletop.js';
 import { TableLens } from './lens.js';
 import { createScore } from './score.js';
 import { groundEffect } from './ground-effect.js';
@@ -142,9 +142,15 @@ function recenter(){
   table.home(standalone);lens.recenter();updateFollow();
 }
 byId('centerTable').onclick=recenter;
+const findDrone=byId('findDrone');
+function followDrone(){
+  table.pointers.clear();
+  table.follow=true;table.zoom=1;lens.recenter();updateFollow();
+}
+if(findDrone)findDrone.onclick=followDrone;
 byId('followTable').onclick=()=>{
   if(table.follow)recenter();
-  else {table.follow=true;table.zoom=1;lens.recenter();updateFollow()}
+  else followDrone();
 };
 function showTable(active){
   if(table.active!==active){
@@ -160,8 +166,9 @@ function showTable(active){
   byId('table').setAttribute('aria-pressed',String(active));
   byId('table').setAttribute('aria-label',active?'Return to 3D flight':'Open tabletop');
   byId('tableTools').hidden=!active;
+  if(findDrone)findDrone.hidden=true;
   byId('plot').toggleAttribute('hidden',!active);
-  byId('hint').textContent=active?'Drag to rotate. Pinch or scroll to zoom. The orange arrow is your drone.':'Use the sticks or keyboard. Release to hover.';
+  byId('hint').textContent=active?'Drag to rotate. Pinch or scroll to zoom. The arrow shows your heading.':'Use the sticks or keyboard. Release to hover.';
   byId('view').querySelector('span').textContent=active?'Exit table':cameraModes[view];
   byId('view').setAttribute('aria-label',active?'Exit tabletop':'Change camera view');
   droneView.scale=1;
@@ -215,6 +222,7 @@ byId('assist').onclick=()=>{
 // On small screens the first steering input clears the secondary controls.
 // A deliberate choice to expand them lasts until the pilot leaves this flight.
 const hud=byId('hud'),hudToggle=byId('hudToggle');
+const modePicker=byId('modePicker'),switchMode=byId('switchMode');
 const littleScreen=matchMedia('(max-width: 760px), (max-height: 540px)');
 let compact=false,automatic=false;
 function flightDetails(hide) {
@@ -292,7 +300,7 @@ addEventListener('pagehide',disconnect);
 addEventListener('pageshow',e=>{if(e.persisted && game && !game.sprint && game.mission!=='lesson')connect()});
 addEventListener('keydown',e=>{
   if(tour)return tourKeys(e);
-  if(!game || game.complete || e.metaKey || e.altKey || e.ctrlKey) return;
+  if(!game || game.complete || modePicker?.open || e.metaKey || e.altKey || e.ctrlKey) return;
   if(e.code.startsWith('Arrow')) e.preventDefault();
   keys.add(e.code);
   if(e.repeat) return;
@@ -300,6 +308,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyR'&&table.active)recenter();
   if(e.code==='KeyC') cycle();
   if(e.code==='KeyH') toggleDetails();
+  if(e.code==='KeyM'&&switchMode&&!switchMode.hidden)switchMode.click();
   if(e.code==='KeyF') game.face();
   if(e.code==='Escape') exit();
 });
@@ -352,7 +361,7 @@ function soundIcon(){
 byId('sound').onclick=()=>{sfx.setMuted(!sfx.muted);soundIcon();sfx.tap()};
 soundIcon();
 
-function enter(lesson=false) {
+function enter(lesson=false,keepView=false) {
   if(!world || !routes || tour) return;
   world.camera.userData.closeup=false;
   globalThis.deskMode?.(lesson?'lesson':selected);
@@ -367,17 +376,20 @@ function enter(lesson=false) {
   }
   resetParcel();
   byId('skip').hidden=!lesson;
+  if(switchMode)switchMode.hidden=lesson;
   if(hudToggle){
-    automatic=!lesson;
     hudToggle.hidden=lesson;
-    flightDetails(false);
+    if(!keepView){
+      automatic=!lesson;
+      flightDetails(false);
+    }
   }
   byId('face').hidden=lesson;
   byId('assist').hidden=lesson||sprint;
   byId('left').classList.toggle('teaching',lesson);
   byId('right').classList.remove('teaching');
   call?.blur();room?.blur();release();
-  view=0;showTable(!lesson && startOnTable);
+  if(!keepView){view=0;showTable(!lesson && startOnTable)}
   staging=!!(sprint && table.active);
   byId('countdown').classList.toggle('ready',staging);
   sfx.unlock();sfx.whoosh();
@@ -406,22 +418,54 @@ byId('flightForm').onsubmit=e=>{
   // iOS needs both permission requests in the original tap, before any await.
   if(camera)byId('cameraToggle').click();
 };
-function exit() {
+// A round owns its targets, other aircraft and timers. The view and the
+// camera stream belong to the flight session and survive a mode change.
+function clearRound() {
   release();disconnect();
   clearTimeout(toastTimer);
   byId('toast').hidden=true;
-  showTable(false);
   if(ghost){ghost.dispose();ghost=null}
   course?.reset();
   byId('countdown').hidden=true;
+  for(const {model,badge} of peers.values()) { model.dispose();badge.remove(); }
+  peers.clear();
+  ring.visible=parcel.visible=buoy.visible=false;
+}
+function exit() {
+  clearRound();
+  showTable(false);
   globalThis.deskMode?.('hangar');
   game=null;resume=undefined;sfx.hum(0);
   drone.setColor(liveColor);
   byId('hud').hidden=true;byId('hangar').hidden=false;
   byId('complete').close();
-  for(const {model,badge} of peers.values()) { model.dispose();badge.remove(); }
-  peers.clear();
-  ring.visible=parcel.visible=buoy.visible=false;
+}
+if(modePicker){
+  // Reuse the hangar's names, artwork and game descriptions.
+  const options=choices.map(choice=>{
+    const id=choice.dataset.mission;
+    const button=choice.cloneNode(true);
+    button.removeAttribute('data-mission');
+    button.id='play-'+id;
+    button.onclick=()=>{
+      modePicker.close();
+      if(id===game.mission)return;
+      clearRound();
+      choose(id);
+      enter(false,true);
+    };
+    byId('modeChoices').append(button);
+    return button;
+  });
+  switchMode.onclick=()=>{
+    if(!game||game.complete||game.mission==='lesson'||modePicker.open)return;
+    release();
+    table.pointers.clear();
+    sfx.hum(0);
+    for(const button of options)button.setAttribute('aria-pressed',String(button.id==='play-'+game.mission));
+    modePicker.showModal();
+  };
+  byId('resumeFlight').onclick=()=>modePicker.close();
 }
 byId('exit').onclick=byId('change').onclick=exit;
 byId('again').onclick=()=>{exit();enter()};
@@ -672,6 +716,7 @@ function updatePeers(t,dt) {
     const color=q.it?0xff8b46:peerColor;
     if(color!==model.color) model.setColor(color);
     model.orient(dt,t);
+    if(standalone&&table.active&&q===game.bot)framePilot(world.camera,model.mesh,innerWidth,innerHeight,true);
     model.trail.push(model.pos,dt);
     const projected=tmp.copy(model.pos).project(world.camera);
     badge.hidden=active.size>6 || q.id===goal?.id || projected.z>1 || projected.z<0 || Math.abs(projected.x)>.9 || Math.abs(projected.y)>.8;
@@ -690,8 +735,15 @@ function updatePeers(t,dt) {
 function guidance(t) {
   const {camera}=world;
   const {mode,title,hint,progress}=game.guidance();
-  put('mode',mode);put('objective',title);
-  put('action',staging?'Set your view, then push forward to start.':hint);
+  if(switchMode){
+    const [name,stage]=mode.split(' · ');
+    const label=game.sprint?'Sprint':name;
+    if(byId('mode').textContent!==label)switchMode.setAttribute('aria-label','Change game mode, '+label);
+    put('mode',label);
+    put('modeStage',switchMode.hidden?mode:stage||'');
+  } else put('mode',mode);
+  put('objective',title);
+  put('action',staging?'Push forward to start the race.':hint);
   if(hudToggle){
     const approach=game.mission==='delivery'?2:1.55;
     const close=!game.sprint && game.goal && distance(game.p,game.goal)<(game.goal.radius??45)*approach;
@@ -706,7 +758,9 @@ function guidance(t) {
     const gap=race.delta;
     detail=gap==null?(race.best?'Best '+raceTime(race.best):'Gold in '+race.targets.Gold+' s')
       :Math.abs(gap).toFixed(2)+' s '+(gap<=0?'ahead of':'behind')+' best';
-    put('round',raceTime(game.elapsed));
+    // The full-screen countdown would cover the player on the tabletop.
+    const starting=standalone&&table.active&&!staging&&!byId('countdown').hidden;
+    put('round',starting?(race.countdown?'Start in '+Math.ceil(race.countdown):'GO'):raceTime(game.elapsed));
   } else if(game.mission==='tag') {
     detail=game.chasing?'CHASER':'RUNNER';
     if(game.cooldown) detail+=' · Grace '+game.cooldown+' s';
@@ -727,8 +781,10 @@ function guidance(t) {
   byId('compass').firstElementChild.style.backgroundPositionX=-degrees*2+'px';
   const goal=game.goal;
   if(table.active){
-    const visible=plotFlight(camera,game,innerWidth,innerHeight,byId('plotPilot'),byId('plotGoal'),byId('routeLine'));
+    const radius=standalone?framePilot(camera,drone.mesh,innerWidth,innerHeight):0;
+    const visible=plotFlight(camera,game,innerWidth,innerHeight,byId('plotPilot'),byId('plotGoal'),byId('routeLine'),radius);
     byId('centerTable').classList.toggle('attention',!visible);
+    if(findDrone&&findDrone.hidden!==visible)findDrone.hidden=visible;
   }
   buoy.visible=training && !!goal && distance(game.p,goal)>13;
   if(buoy.visible) {
@@ -750,7 +806,7 @@ function guidance(t) {
   ring.rotateZ(reduceMotion?0:t*.26);
   const scale=(goal.radius||45)*(game.sprint?1:.58);
   ring.scale.setScalar(scale);
-  ring.visible=!game.sprint&&d>scale*.9;
+  ring.visible=!game.sprint&&d>scale*.9&&!(standalone&&table.active&&game.bot);
   const pos=tmp.copy(target).project(camera);
   const behind=pos.z>1||pos.z<0;
   const w=innerWidth,h=innerHeight;
@@ -851,7 +907,8 @@ async function start(){
   function tick(now){
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
-    if(game) flying(t,dt);else hangar(t,dt);
+    if(!game)hangar(t,dt);
+    else if(!modePicker?.open)flying(t,dt);
     effect.update(game,table.active,reduceMotion);
     world.render(tour?tour.time+11:t);
     requestAnimationFrame(tick);

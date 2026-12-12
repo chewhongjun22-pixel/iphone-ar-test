@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3, MathUtils } from '../vendor/three.module.js';
+import { Euler, Quaternion, Vector3, MathUtils, NormalBlending } from '../vendor/three.module.js';
 
 const {clamp}=MathUtils;
 
@@ -87,26 +87,74 @@ export class Tabletop {
 const point=new Vector3();
 const nose=new Vector3();
 const goal=new Vector3();
+const inverse=new Quaternion();
+
+// A kilometre-wide tabletop would reduce the rotors to just a few pixels.
+// Draw only the airframe closer along the same camera ray. Its projected
+// centre, bank and yaw are unchanged, even in a tilted or off-axis view. The
+// parent, flight physics and targets stay in city metres.
+const practiceScale=.52;
+export function framePilot(camera,mesh,w,h,practice=false) {
+  const {frame,beacons,tablePilot,halo}=mesh.userData;
+  const depth=-point.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
+  tablePilot.value=true;
+  if(beacons)beacons.visible=false;
+  frame.position.set(0,0,0);
+  if(depth<=camera.near)return 0;
+  const radius=clamp(Math.min(w,h)*.11,37,54)*(practice?practiceScale:1);
+  const front=Math.min(depth,camera.near*(practice?8:4));
+  const focal=h*.5*camera.projectionMatrix.elements[5];
+  point.copy(camera.position).sub(mesh.position).applyQuaternion(inverse.copy(mesh.quaternion).invert());
+  frame.position.copy(point).multiplyScalar(1-front/depth);
+  frame.scale.setScalar(radius*front/(frame.userData.radius*focal));
+  // Reuse the aircraft's tracking glow as a soft shadow just behind it.
+  // Compress it at shallow viewing angles to keep the skyline clear.
+  const span=2.75*radius/focal;
+  const tilt=clamp(Math.abs(camera.matrixWorld.elements[9])+.16,.44,1);
+  halo.position.copy(point).multiplyScalar(1-front*1.4/depth);
+  halo.scale.set(span,span*tilt,1);
+  halo.material.blending=NormalBlending;
+  halo.material.color.setHex(0x051226);
+  halo.material.opacity=.78;
+  halo.visible=true;
+  return radius;
+}
+
 function project(v,camera,width,height) {
   v.project(camera);
   v.x=(1+v.x)*width*.5;
   v.y=(1-v.y)*height*.5;
   return v.z>=-1 && v.z<=1 && v.x>=0 && v.x<=width && v.y>=0 && v.y<=height;
 }
-export function plotFlight(camera,game,w,h,marker,destination,line) {
+export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
   const p=game.p;
   const here=project(point.copy(p),camera,w,h);
   const there=!!game.goal && project(goal.copy(game.goal),camera,w,h);
   marker.style.display=here?'':'none';
-  destination.style.display=there?'':'none';
   if(here) {
     nose.set(p.x-12*Math.sin(game.yaw),p.y,p.z-12*Math.cos(game.yaw));
     project(nose,camera,w,h);
     const angle=Math.atan2(nose.x-point.x,point.y-nose.y)*180/Math.PI;
-    marker.setAttribute('transform','translate('+point.x+' '+point.y+') rotate('+angle+')');
+    const heading=radius?' translate(0 '+(-radius)+')':'';
+    marker.setAttribute('transform','translate('+point.x+' '+point.y+') rotate('+angle+')'+heading);
   }
-  if(there)destination.setAttribute('transform','translate('+goal.x+' '+goal.y+')');
-  const show=here && there && Math.hypot(point.x-goal.x,point.y-goal.y)>24;
-  line.setAttribute('d',show?'M'+point.x+' '+point.y+'L'+goal.x+' '+goal.y:'');
+  // At full-map zoom a waypoint can project inside the rotors. Show a
+  // smaller bearing dot at their edge until the drone is within reach.
+  // In Air tag the second aircraft is itself the destination.
+  const practice=radius&&game.bot&&game.goal===game.bot;
+  const gap=here&&there?Math.hypot(point.x-goal.x,point.y-goal.y):Infinity;
+  const near=radius&&gap<radius+22;
+  const bearing=near&&gap>2&&Math.hypot(p.x-game.goal.x,p.y-game.goal.y,p.z-game.goal.z)>(game.goal.radius||45);
+  destination.style.display=there&&!practice&&(!near||bearing)?'':'none';
+  if(bearing&&!practice){
+    const k=(radius+20)/gap;
+    const x=point.x+(goal.x-point.x)*k,y=point.y+(goal.y-point.y)*k;
+    destination.setAttribute('transform','translate('+x+' '+y+') scale(.65)');
+  } else if(there&&!practice)destination.setAttribute('transform','translate('+goal.x+' '+goal.y+')');
+  const start=radius?radius+9:14,end=practice?radius*practiceScale:11;
+  if(here&&there&&gap>start+end+3){
+    const dx=(goal.x-point.x)/gap,dy=(goal.y-point.y)/gap;
+    line.setAttribute('d','M'+(point.x+dx*start)+' '+(point.y+dy*start)+'L'+(goal.x-dx*end)+' '+(goal.y-dy*end));
+  } else line.setAttribute('d','');
   return here;
 }

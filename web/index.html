@@ -124,8 +124,9 @@
     <svg id="plot" hidden aria-hidden="true">
       <path id="routeLine"/>
       <g id="plotGoal"><circle r="11"/><circle r="5"/></g>
-      <g id="plotPilot"><circle r="14"/><path d="M0 -10 8 8 0 4 -8 8Z"/></g>
+      <g id="plotPilot"><path d="M0 -8 8 4 0 1 -8 4Z"/></g>
     </svg>
+    <button id="findDrone" hidden><svg><use href="#focus"/></svg>Find drone</button>
     <div class="flightbar">
       <button id="exit" title="Return to hangar (Esc)" aria-label="Return to hangar"><svg><use href="#close"/></svg></button>
       <button id="hudToggle" title="Hide flight details (H)" aria-label="Hide flight details" aria-expanded="true"><svg><use href="#expand"/></svg></button>
@@ -144,7 +145,10 @@
     <div id="countdown" hidden></div>
     <div id="banner">
       <div class="mode">
-        <span id="mode"></span><span id="round"></span>
+        <button id="switchMode" title="Change game mode (M)" aria-haspopup="dialog" aria-controls="modePicker">
+          <span id="mode"></span><svg aria-hidden="true"><use href="#next"/></svg>
+        </button>
+        <span id="modeStage"></span><span id="round"></span>
         <div id="guide" hidden><svg><use href="#align"/></svg><span id="range"></span></div>
       </div>
       <h2 id="objective" aria-live="polite"></h2>
@@ -178,6 +182,14 @@
     <div id="hint">Use the sticks or keyboard. Release to hover.</div>
     <div class="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
   </section>
+  <dialog id="modePicker" aria-labelledby="modeTitle" aria-describedby="modeNote">
+    <div class="optionsHead">
+      <h2 id="modeTitle">Game mode</h2>
+      <button id="resumeFlight" aria-label="Resume flight"><svg><use href="#close"/></svg></button>
+    </div>
+    <div id="modeChoices"></div>
+    <p id="modeNote">Changing modes starts a new round and keeps your view.</p>
+  </dialog>
   <dialog id="complete">
     <p class="eyebrow">MISSION COMPLETE</p>
     <h2 id="result"></h2>

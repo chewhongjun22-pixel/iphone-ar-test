@@ -25,6 +25,7 @@ export const bodyVertex = /* glsl */ `
 `;
 
 export const bodyFragment = /* glsl */ `
+  uniform bool uTablePilot;
   uniform vec3 uAccent;
   uniform float uTime;
   uniform float uPower;
@@ -111,6 +112,12 @@ export const bodyFragment = /* glsl */ `
       float pulse=.5+.5*sin(uTime*3.2);
       shade=base*(1.+.35*uPower+.15*pulse)+vec3(.04,.035,.025);
     }
+    // A bright top coat separates the pilot from rooftops at map scale.
+    if(uTablePilot){
+      float panel=(1.-step(1.5,kind))*smoothstep(.2,.8,N.y);
+      shade+=panel*vec3(.58,.66,.76)+trim*uAccent*.8;
+      shade+=rim*vec3(.32,.41,.48);
+    }
     // Soft shoulder retains the colour of reflected light on hot metal.
     shade/=1.+max(shade-.65,vec3(0.))*.66;
     gl_FragColor=vec4(shade,1.);
@@ -158,6 +165,7 @@ export const discVertex = /* glsl */ `
   }
 `;
 export const discFragment = /* glsl */ `
+  uniform bool uTablePilot;
   uniform vec3 uAccent;
   uniform float uSpeed;
   uniform float uPhase;
@@ -177,6 +185,13 @@ export const discFragment = /* glsl */ `
     vec3 ink=mix(blurred,uAccent*vec3(.92,.7,.5),tip);
     ink+=line*vec3(.37,.48,.61);
     float alpha=body*(.063+.082*speed+arc*.32)+tip*(.125+glint*.34)+line*(.18+arc*.27);
+    if(uTablePilot){
+      // Keep the rotor sweep and its moving tip visible over textured water.
+      float band=smoothstep(.81-edge,.86+edge,r);
+      vec3 rim=mix(uAccent,vec3(1.),.035+.96*glint*glint);
+      ink=mix(blurred, rim, band);
+      alpha=mix(.49+.32*arc,.98,band);
+    }
     gl_FragColor=vec4(ink,alpha*smoothstep(.09,.47,uSpeed));
     #include <colorspace_fragment>
   }

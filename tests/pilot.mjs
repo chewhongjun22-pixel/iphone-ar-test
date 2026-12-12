@@ -18,6 +18,7 @@ function controls(html){
       classList:{add:s=>classes.add(s),remove:s=>classes.delete(s),contains:s=>classes.has(s),
         toggle(s,on=!classes.has(s)){if(on)classes.add(s);else classes.delete(s);return on}},
       querySelector(sel){if(!children.has(sel))children.set(sel,element(sel));return children.get(sel)},
+      cloneNode(){return element(tag,attrs)},
       get firstElementChild(){return this.querySelector('div')},
       setAttribute:(k,v)=>values.set(k,String(v)),getAttribute:k=>values.get(k),
       toggleAttribute(k,on=!values.has(k)){if(on)values.set(k,'');else values.delete(k);return on},
@@ -176,12 +177,50 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   sky.onpointerup({pointerId:5});
   step();
   assert.ok(home.distanceTo(camera.position)>100);
+  if(standalone){
+    const {frame,tablePilot}=drone.userData;
+    assert.equal(tablePilot.value,true);
+    assert.ok(frame.position.length()>100,'the player airframe is drawn in front of the map');
+    assert.doesNotMatch(html,/<g id="plotPilot"><circle/,'no badge covers the aircraft');
+    const rotated=camera.position.clone();
+    const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
+    assert.equal($('modeChoices').childNodes.length,4);
+    $('hudToggle').click();
+    for(const [id,title] of [['delivery',/SkyPark/],['tag',/practice drone/i],['sprint',/Merlion/],['explore',/ArtScience/]]){
+      $('switchMode').click();
+      assert.equal($('modePicker').open,true);
+      assert.equal($('modeChoices').childNodes.filter(b=>b.getAttribute('aria-pressed')==='true').length,1);
+      key('KeyT');key('Escape');step();
+      assert.equal($('hangar').hidden,true);
+      assert.equal($('tableTools').hidden,false);
+      pick(id).click();step();
+      assert.equal($('modePicker').open,false);
+      assert.match($('objective').textContent,title);
+      assert.equal($('hud').classList.contains('compact'),true);
+      assert.ok(camera.position.distanceTo(rotated)<.01);
+      assert.equal($('countdown').hidden,id!=='sprint');
+      assert.equal($('round').textContent,id==='sprint'?'0:00.00':'');
+      assert.equal(choices.find(c=>c.dataset.mission===id).getAttribute('aria-pressed'),'true');
+    }
+    assert.equal(mediaRequests,0);
+    key('KeyM');step();
+    assert.equal(pick('explore').getAttribute('aria-pressed'),'true');
+    $('resumeFlight').click();
+    $('hudToggle').click();
+  }
   $('centerTable').click();step();
   assert.ok(home.distanceTo(camera.position)<.01);
   assert.ok(hover.distanceTo(drone.position)<.01);
   key('KeyT');step();
   assert.equal($('tableTools').hidden,true);
   assert.ok(!camera.view?.enabled);
+  assert.equal(drone.userData.frame.position.length(),0);
+  assert.equal(drone.userData.frame.scale.x,1);
+  assert.equal(drone.userData.tablePilot.value,false);
+  if(standalone){
+    // Start another normal flight to test automatic compact mode on first input.
+    $('exit').click();landed();launch('explore');
+  }
 
   const down=pointerId=>({pointerId,clientX:50,clientY:14,preventDefault(){}});
   const start=drone.position.clone();
@@ -256,6 +295,16 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   $('right').onpointerup(down(3));
   assert.equal($('countdown').hidden,true);
   assert.equal(Number($('score').textContent),100,'held forward through gate one');
+  if(standalone){
+    const time=$('round').textContent,position=drone.position.clone();
+    $('switchMode').click();step(30,100);
+    assert.equal($('round').textContent,time,'choosing a game pauses the race clock');
+    assert.equal(drone.position.distanceTo(position),0);
+    $('modeChoices').childNodes.find(b=>b.id==='play-sprint').click();step();
+    assert.equal(Number($('score').textContent),100,'selecting the current mode resumes the race');
+    assert.notEqual($('round').textContent,time);
+    assert.equal(mediaRequests,1);
+  }
   // Fly the other seven gates via the UI. Release to brake, face the next
   // target, then hold forward. Never set the drone's pose or mission state.
   for(let gate=2;gate<=8;gate++){

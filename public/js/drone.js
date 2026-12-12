@@ -82,13 +82,15 @@ export const makeDroneMesh = (color = 0xff7a45, high = true) => {
   const P = bakeDL01(high);
   const accent = new THREE.Color(color);
   const g = new THREE.Group();
+  const tablePilot = { value: false };
   // the airframe sits in its own group so it can be scaled without resizing payloads or sensors
   const frame = new THREE.Group();
+  frame.userData.radius = Math.max(...P.rotorBases.map(p => p.length())) + P.radius;
   g.add(frame);
 
   const bodyMat = new THREE.ShaderMaterial({
     defines: high ? {} : { FLEET: 1 },
-    uniforms: { uAccent: { value: accent }, uTime: { value: 0 }, uPower: { value: 0.5 },
+    uniforms: { uTablePilot: tablePilot, uAccent: { value: accent }, uTime: { value: 0 }, uPower: { value: 0.5 },
       uCarbon: { value: high?P.carbon:null }, uBadge: { value: high?P.badge:null } },
     vertexShader: bodyVertex, fragmentShader: bodyFragment, vertexColors: true,
   });
@@ -109,7 +111,7 @@ export const makeDroneMesh = (color = 0xff7a45, high = true) => {
     const blades = new THREE.Mesh(P.rotor, bodyMat);
     blades.position.copy(base);
     const discMat = new THREE.ShaderMaterial({
-      uniforms: { uAccent: { value: accent }, uSpeed: { value: 0.5 }, uPhase: { value: i * 0.9 }, uRadius: { value: P.radius } },
+      uniforms: { uTablePilot: tablePilot, uAccent: { value: accent }, uSpeed: { value: 0.5 }, uPhase: { value: i * 0.9 }, uRadius: { value: P.radius } },
       vertexShader: discVertex, fragmentShader: discFragment,
       transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass:true,
     });
@@ -138,7 +140,7 @@ export const makeDroneMesh = (color = 0xff7a45, high = true) => {
   ring.scale.setScalar(0.05);
   ring.renderOrder = 50;
   g.add(halo, ring);
-  g.userData = { rotors, accent, bodyMat, beacons, strobe, strobeMat, halo, ring, frame };
+  g.userData = { rotors, accent, bodyMat, beacons, strobe, strobeMat, halo, ring, frame, tablePilot };
   return g;
 };
 
@@ -366,6 +368,14 @@ export class Drone {
     u.bodyMat.uniforms.uPower.value = this.throttle;
     u.strobe.visible = THREE.MathUtils.euclideanModulo(t * 1.1 + this.pos.x * .01,1)<.065;
 
+    // A map pose is presentation-only and lasts for a single frame.
+    if(u.tablePilot.value){
+      u.frame.position.set(0,0,0);
+      u.halo.position.set(0,0,0);
+      u.halo.material.blending=THREE.AdditiveBlending;
+      u.halo.material.color.copy(u.accent);
+      u.tablePilot.value=false;
+    }
     u.frame.scale.setScalar(droneView.scale);
     if(u.beacons)u.beacons.visible=droneView.scale<1.5;
     const blink = Math.max(0, Math.sin(t * 6 + this.pos.x));

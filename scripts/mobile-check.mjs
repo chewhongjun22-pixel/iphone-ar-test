@@ -12,7 +12,7 @@ assert.ok(['chromium', 'webkit'].includes(engine));
 url.searchParams.set('quality', 'low');
 const layouts = [
   [320,480], [320,568], [360,640], [375,547], [375,667], [390,844], [393,852], [412,915], [430,932],
-  [370,640], [423,900], [480,820], [540,720], [563,768],
+  [370,640], [393,710], [423,900], [430,775], [440,795], [480,820], [540,720], [563,768],
   [568,320], [640,360], [667,375], [740,360], [812,375], [844,390], [932,430],
   [768,1024], [1024,768], [1366,768], [1440,900], [390,664,true], [844,390,true], [375,583,true],
 ];
@@ -25,7 +25,8 @@ async function audit(withInsets) {
   }
   await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
   const problems = [];
-  const visible = selector => [...document.querySelectorAll(selector)].filter(el =>
+  const root = document.querySelector('dialog[open]') || document;
+  const visible = selector => [...root.querySelectorAll(selector)].filter(el =>
     el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   const label = el => el.id || el.dataset.mission || el.className || el.nodeName;
   const controls = visible('button,select,.stick,#hangar footer a');
@@ -104,13 +105,30 @@ try {
     camera.querySelector('use').setAttribute('href','#stopCamera');
   });
   await measure('compact camera');
+  const phones = layouts.filter(([width,height])=>width<=440 || height<=390);
+  // Use the real in-flight picker with the controls collapsed. Verify both
+  // the modal touch targets and the different header widths after switching.
+  for (const [id, name] of [['delivery','Delivery'],['tag','Air tag'],['sprint','Sprint'],['explore','Explore']]) {
+    await page.locator('#switchMode').tap();
+    await page.waitForSelector('#modePicker[open]');
+    assert.equal(await page.locator('#modeChoices button[aria-pressed=true]').count(),1);
+    if (id === 'delivery') await measure('mode picker');
+    await page.locator('#play-'+id).tap();
+    await page.waitForFunction(name=>document.getElementById('mode').textContent===name, name);
+    assert.equal(await page.locator('.tableMode.cameraOn #hud.compact').count(),1);
+    await measure('compact camera '+id,phones);
+  }
   await page.evaluate(()=>document.body.classList.remove('cameraOn'));
   await page.locator('#hudToggle').click();
-  await page.locator('#exit').click();
-  await page.locator('[data-mission=sprint]').click();
-  await page.locator('#launch').click();
-  await page.locator('#table').click();
+  await page.locator('#switchMode').tap();
+  await page.locator('#play-sprint').tap();
   await measure('sprint', layouts.filter(([width]) => [320,375,390,568,667,768,844].includes(width)));
+  await page.locator('#table').tap();
+  await page.locator('#view').tap();
+  await page.locator('#switchMode').tap();
+  await page.locator('#play-delivery').tap();
+  assert.equal(await page.locator('#view span').textContent(),'Cockpit');
+  await measure('cockpit delivery',phones);
   assert.deepEqual(errors, []);
   console.log(engine + ' passed ' + count + ' layout checks.');
 } finally {

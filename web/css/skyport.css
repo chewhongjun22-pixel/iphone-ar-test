@@ -58,13 +58,13 @@ button, #classic { font-variation-settings: "wght" 600; }
 #classic svg { width: 16px; height: 16px; transform: rotate(-40deg); color: var(--orange); }
 
 /* Show customization only on request. Native dialog handles focus and Escape. */
-#options {
+#options, #modePicker {
   color: var(--paper); background: #0e1a2cf7; width: min(400px,calc(100% - 24px));
   border: 1px solid var(--line); padding: 16px 20px; border-radius: 22px;
   max-height: calc(100dvh - var(--top) - var(--bottom)); overflow: auto;
   overscroll-behavior: contain; box-shadow: 0 18px 60px #03081888;
 }
-#options::backdrop { background: #020814a6; }
+#options::backdrop, #modePicker::backdrop { background: #020814a6; }
 .optionsHead, .optionRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .optionsHead { padding-bottom: 12px; }
 .optionsHead h2 { font-size: 23px; }
@@ -77,6 +77,31 @@ button, #classic { font-variation-settings: "wght" 600; }
 #options .swatches button { width: 44px; min-width: 44px; height: 44px; }
 #options .training { padding-top: 10px; border-top: 1px solid var(--line); margin: 0; flex-wrap: wrap; }
 #options .training button { font-size: 14px; min-height: 44px; }
+
+#modePicker { padding: 14px 16px 18px; }
+#modePicker .optionsHead { padding: 0 0 8px 4px; }
+#resumeFlight { background: transparent; }
+#modeChoices { display: grid; gap: 6px; }
+#modeChoices button {
+  justify-content: flex-start; gap: 12px; text-align: left; line-height: 1.25;
+  padding: 12px; color: var(--paper); background: transparent;
+}
+#modeChoices svg { flex: none; width: 24px; height: 24px; color: var(--aqua); }
+#modeChoices small, #modeNote { display: block; font-size: 13px; color: var(--light); font-weight: 400; font-variation-settings: "wght" 400; }
+#modeChoices small { margin-top: 3px; }
+#modeChoices [aria-pressed=true] { border-color: var(--aqua); background: #8fe7f916; }
+#modeChoices [aria-pressed=true]::after {
+  content: ""; flex: none; margin: 0 6px 3px auto; width: 7px; height: 13px;
+  border: solid var(--aqua); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+#modeNote { margin: 12px 4px 0; }
+@media (max-height: 520px) {
+  #modePicker { width: min(540px,calc(100% - var(--left) - var(--right))); padding: 10px 12px; }
+  #modeChoices { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #modeChoices button { gap: 8px; padding: 10px; }
+  #modeChoices small { display: none; }
+  #modeNote { margin-top: 8px; }
+}
 
 @media (max-width: 920px) {
   #missions button { height: 68px; font-size: 13px; }
@@ -148,7 +173,7 @@ button, #classic { font-variation-settings: "wght" 600; }
 }
 
 /* Keep the sticks and camera controls reachable around the model. */
-#hud #assist, .tableMode #view, .tableMode #compass, #countdown.ready { display: none; }
+#hud #assist, .tableMode #view, .tableMode #compass, .tableMode #countdown { display: none; }
 .flightbar button, #hud #table, #tableTools button, #face { min-width: 44px; height: 44px; }
 .flightbar #tableTools { margin-left: auto; position: static; width: auto; }
 .flightbar #tableTools button { flex: none; }
@@ -157,7 +182,32 @@ button, #classic { font-variation-settings: "wght" 600; }
 #hud .flightbar #table .chaseLabel, .tableMode #hud .flightbar #table :is(svg,span:first-of-type) { display: none; }
 .tableMode #hud .flightbar #table .chaseLabel { display: inline; }
 #hud #table[aria-pressed=true] { color: white; background: var(--glass); border-color: var(--line); }
-#banner .mode { gap: 6px; flex-wrap: wrap; }
+#findDrone {
+  position: absolute; left: 50%; top: 48%; translate: -50% -50%;
+  padding: 0 14px; white-space: nowrap; background: var(--ink);
+}
+@media (orientation:landscape) and (max-height:540px) {
+  #findDrone { left: 62%; }
+}
+#banner { container-type: inline-size; }
+#banner .mode { gap: 10px 6px; flex-wrap: wrap; }
+#switchMode {
+  position: relative; margin: -9px 0; padding: 0 8px; gap: 4px; flex: none;
+  border: 0; background: transparent; font: 700 14px/1 "DM Sans",sans-serif;
+  font-variation-settings: "wght" 700; letter-spacing: 0; white-space: nowrap;
+}
+#switchMode::before {
+  content: ""; position: absolute; inset: 8px 0; border-radius: 7px;
+  background: currentColor; opacity: .13;
+}
+#switchMode:active::before { opacity: .23; }
+#switchMode:focus-visible { outline: none; }
+#switchMode:focus-visible::after {
+  content: ""; position: absolute; inset: 8px 0; border-radius: 7px;
+  outline: 2px solid currentColor; outline-offset: 1px;
+}
+#switchMode svg { width: 15px; height: 15px; stroke-width: 2.5; transform: rotate(90deg); }
+#modeStage:empty { display: none; }
 #banner #round:empty { display: none; }
 #banner #guide {
   position: static; transform: none !important; padding: 0; margin-left: auto;
@@ -241,7 +291,8 @@ body.daylight:has(#launchAR:disabled) #sky {
 .daylight #launch { background: #112f46; border-color: transparent; color: #fff; }
 .daylight #complete .eyebrow { color: #006378; }
 .daylight #fault { color: #982716; }
-.daylight #options { background: #f4fafc; }
+.daylight #options, .daylight #modePicker { background: #f4fafc; }
+.daylight #modeChoices [aria-pressed=true] { background: #ddf2f5; }
 .daylight #fidelity option { color: var(--paper); background: var(--ink); }
 .daylight #options .training button { background: transparent; }
 .daylight #options #gentle i { border-color: #567487; }
@@ -249,7 +300,7 @@ body.daylight:has(#launchAR:disabled) #sky {
 .daylight #options .swatches button[aria-pressed=true]::before { outline-color: #183b51; }
 .daylight #options .swatches button::before { border: 1px solid #1028394d; }
 .daylight #options #lesson { color: var(--aqua); }
-.daylight #options::backdrop, .daylight #complete::backdrop { background: #132d427a; }
+.daylight #options::backdrop, .daylight #modePicker::backdrop, .daylight #complete::backdrop { background: #132d427a; }
 .daylight #hud { background: none; }
 body.daylight.tableMode { background: radial-gradient(ellipse at 50% 47%,#fbfdfc,#e0eff4 61%,#a9cbdc); }
 .daylight.tableMode::before { background-image: radial-gradient(#214e662d .85px,transparent 1px); }
@@ -265,8 +316,8 @@ body.cameraOn #hud #tableTools #cameraToggle { color: #fff; background: #b92928;
 .daylight :is(#hint,#heading,.attribution) { color: #fff; text-shadow: 0 1px 3px #092134,0 1px 7px #092134; }
 .daylight #hud .attribution { padding: 2px 5px; border-radius: 3px; background: #f4fafdda; color: #264557; text-shadow: none; }
 .daylight #routeLine { stroke: #ffefc7; stroke-width: 2.5; }
-.daylight #plotPilot path { fill: #ff9241; }
-.daylight #plotPilot circle,.daylight #plotGoal circle { stroke: #fff; fill: #132e43; }
+#plotPilot path { fill: #ff8a38; stroke: #102437; stroke-width: 2px; paint-order: stroke; }
+.daylight #plotGoal circle { stroke: #fff; fill: #132e43; }
 .daylight #plotGoal circle+circle { fill: #ff934a; stroke: none; }
 .daylight #heading::before { border-top-color: #ff914b; }
 .daylight #tour { --paper: #fff; --light: #eff9ff; --orange: #ff934a; --aqua: #8fe7f9; color: #fff; }
@@ -361,7 +412,7 @@ body.cameraOn #hud #tableTools #cameraToggle { color: #fff; background: #b92928;
 #hud .stick b { letter-spacing: .04em; }
 /* Shrink the chrome around the controls, never the surface under a thumb. */
 #hud.compact .flightbar > :not(#hudToggle,#tableTools),
-#hud.compact :is(#compass,#hint,#detail,#mode,.stick b,.stick small),
+#hud.compact :is(#compass,#hint,#detail,#modeStage,.stick b,.stick small),
 #hud.compact #tableTools > :not(#cameraToggle),
 body:not(.cameraOn,.cameraPending) #hud.compact #tableTools { display: none; }
 #hud.compact { background: none; }
@@ -371,7 +422,7 @@ body:not(.cameraOn,.cameraPending) #hud.compact #tableTools { display: none; }
   padding: 7px 11px; border-radius: 11px;
 }
 :is(.cameraOn,.cameraPending) #hud.compact #banner { width: min(362px,calc(100% - var(--left) - var(--right) - 208px)); }
-#hud.compact .mode { gap: 2px 8px; }
+#hud.compact .mode { gap: 10px 8px; }
 #hud.compact #round { margin-left: 0; }
 #hud.compact #guide { margin: 0; }
 #hud.compact #objective { font-size: 15px; line-height: 1.18; margin: 2px 0 0; }
@@ -388,6 +439,25 @@ body:not(.cameraOn,.cameraPending) #hud.compact #tableTools { display: none; }
 #hud.compact #face { width: 44px; min-width: 44px; font-size: 0; gap: 0; padding: 0; }
 #hud.compact #face svg { display: block; }
 #hud.compact .bottom { bottom: calc(var(--bottom) + 14px); }
+/* The camera stop control shares this row on phones. Give the clock and
+   distance their own column when they can't fit beside the mode button. */
+@container (max-width: 268px) {
+  #banner .mode:has(#round:not(:empty)) #modeStage { display: none; }
+}
+@container (max-width: 235px) {
+  #banner #switchMode { padding-inline: 6px; gap: 2px; font-size: 13px; }
+  #switchMode:not([hidden]) + #modeStage { display: none; }
+  #hud #banner .mode:has(#round:not(:empty)) {
+    display: grid; grid-template-columns: max-content 1fr; gap: 1px 5px;
+  }
+  #banner .mode:has(#round:not(:empty)) #switchMode { grid-row: span 2; margin-block: -5px; }
+  #banner :is(#round,#guide) { justify-self: end; }
+}
+@container (max-width: 208px) {
+  #hud #banner .mode { column-gap: 4px; }
+  #banner #guide { word-spacing: -.2em; }
+  #banner #guide svg { display: none; }
+}
 @media (max-width: 562px) {
   .flightbar #tableTools #cameraToggle span { display: none; }
   .flightbar #tableTools #cameraToggle svg { display: block; }
@@ -438,6 +508,7 @@ body:not(.cameraOn,.cameraPending) #hud.compact #tableTools { display: none; }
   #hud #face svg { display: block; }
 }
 @media (max-height:390px) and (orientation:landscape) {
+  #banner #detail { display: none; }
   #hud .stick b { display: none; }
   #hud .stick { bottom: calc(var(--bottom) + 26px); }
 }
