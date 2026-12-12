@@ -17,7 +17,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Browser.** Select Tabletop AR at launch or press **T** during flight. Drag the model to turn or tilt it, then pinch or scroll to zoom. **Follow** centres the view on your drone. **Recenter** or R restores the whole bay and resets the viewing direction. The orange arrow shows the nose of your drone. Stick forward follows that arrow even after rotating the board.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. Choose **Start AR** for a closer view of the waterfront or **Fly in 3D** to launch without opening the camera. With the tabletop open, pinch inward for the entire map. **Recenter** returns to the waterfront. Use the moon icon or open settings to switch to dusk.
+
+When you steer on a phone the extra controls collapse. The thumbsticks fade when released and keep their full touch area. Tap the top-left corner icon or press **H** to bring the controls back. During the lesson all prompts stay visible. You can stop the camera with the red square even when details are hidden.
+
+**Event browser and downloads.** Select Tabletop AR at launch or press **T** during flight. Drag the model to turn or tilt it, then pinch or scroll to zoom. **Follow** centres the view on your drone. **Recenter** or R restores the whole bay and resets the viewing direction. The orange arrow shows the nose of your drone. Stick forward follows that arrow even after rotating the board.
 
 The model works without a camera. On a supported device, choose **Use camera** for a live backdrop. The browser can follow rotations from device motion. It cannot anchor the model to a physical surface. If motion access is denied, use the same drag gestures. **Stop camera**, switching out of tabletop, hiding the page, finishing or leaving the flight releases the camera. No image or audio is sent to the relay. For phone browsers, serve the game over trusted HTTPS as described in [EVENT.md](EVENT.md). In the linked desk, **AR** opens a separate solo camera tab. The linked panels stay camera-free.
 

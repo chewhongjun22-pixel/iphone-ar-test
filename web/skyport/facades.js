@@ -1,6 +1,7 @@
 // One draw for the curtain walls and one for the roofs, across the full city.
 // Coordinates stay in metres. The same facade is occupied at noon and at dusk.
 import * as THREE from 'three';
+import { sunSky, weatherMap } from './atmosphere.js';
 
 // Keep all wings of a named property in the same architectural family,
 // but give each wing its own interiors. Towers without a name inherit a
@@ -114,6 +115,7 @@ const vertex = /* glsl */ `
   }`;
 
 const surface = /* glsl */ `
+  ${sunSky}
   varying vec4 vEdge;
   varying vec4 vBuilding;
   varying vec3 vN;
@@ -195,7 +197,11 @@ const wall = /* glsl */ `
     float lobby=1.-smoothstep(5.,8.,vPos.y);
     float solid=max(max(shaft,services),max(crown,corner));
 
-    vec3 solar=normalize(vec3(-1.,.078,-.62));
+    #ifdef SUNLIT
+      vec3 solar=normalize(vec3(-1.,.65,-.62));
+    #else
+      vec3 solar=normalize(vec3(-1.,.078,-.62));
+    #endif
     vec3 reflected=reflect(-eye,n);
     // Fine variation between sheets of tempered glass breaks up a sun
     // reflection close to the surface. Wider highlights remain continuous.
@@ -214,12 +220,22 @@ const wall = /* glsl */ `
     litMetal=mix(litMetal,vec3(.46,.285,.15),bronze);
     float shine=pow(west,8.);
     #ifdef SUNLIT
-      vec3 sky=mix(vec3(.102,.274,.51),vec3(.69,.81,.97),horizon);
-      sky+=vec3(.62,.31,.13)*shine+.8*pow(west,180.);
-      vec3 glass=mix(vec3(.024,.068,.137),sky,.37+.48*rim);
-      glass*=tint*(.56+.46*upper+.24*sun);
-      vec3 metal=litMetal*(.56+.93*sun+.29*upper);
-      vec3 reflectedTower=vec3(.032,.084,.142)+skyline.g*vec3(.096,.123,.145);
+      // The same sky bends across the tower, with a small difference in
+      // temper from one sheet of glass to the next. Avoid blue-purple casts.
+      tint=mix(vec3(.48,.82,1.),vec3(.83,.94,1.),variant);
+      tint=mix(tint,vec3(.34,.83,.89),teal+.28*mirror);
+      tint=mix(tint,vec3(1.,.896,.756),bronze*.78);
+      vec3 sky=reflectedSky(reflected+vec3(.034,.038,0.)*(unit.a-.5)*lod);
+      sky+=vec3(.73,.52,.305)*shine+.94*pow(west,180.);
+      float lightSide=.5+.5*orientation;
+      float insideY=smoothstep(-.56,.12,reflected.y+.16*upper);
+      vec3 sea=mix(vec3(.025,.079,.10),vec3(.042,.24,.254),variant);
+      sky=mix(sea,sky,insideY);
+      vec3 glass=mix(vec3(.008,.039,.066),sky,.39+.46*rim);
+      glass*=tint*(.45+.50*upper+.24*sun+.22*lightSide);
+      litMetal=mix(litMetal,vec3(.78,.751,.65),.63*stone+.39*hotel);
+      vec3 metal=litMetal*(.49+1.26*sun+.26*upper);
+      vec3 reflectedTower=vec3(.009,.037,.071)+skyline.g*vec3(.048,.096,.113);
     #else
       vec3 sky=mix(vec3(.012,.029,.087),vec3(.105,.165,.305),horizon);
       sky=mix(sky,vec3(.52,.18,.16),shine*.94*horizon);
@@ -275,7 +291,7 @@ const wall = /* glsl */ `
     lamp=mix(lamp,vec3(.452,.736,1.),smoothstep(.57,.84,temp));
     #ifdef SUNLIT
       glass=mix(glass,vec3(.47,.56,.62),blind*.34);
-      glass+=lamp*room*luminous*.135;
+      glass+=lamp*room*luminous*.077;
     #else
       glass+=lamp*luminous*(room+.28*warmEdge)*(1.-.43*blind)*1.31;
       glass+=vec3(.25,.097,.034)*lobby*(.34+.66*unit.r);
@@ -301,7 +317,15 @@ const wall = /* glsl */ `
     float spine=lineAA(edgeDist,mix(1.2,2.8,stone),metres.x)*wide;
     col+=litMetal*spine*tower*(.036+.18*sun)*(.28+.72*upper);
     col*=exposure;
-    #ifndef SUNLIT
+    #ifdef SUNLIT
+      // Shadow lines, a champagne coping and recessed two-storey gardens
+      // give long rows of curtain wall a rhythm at flight distance.
+      float balcony=lineAA(abs(h-height*(.43+.25*variant)),3.3,metres.y)*tower*(hotel+teal+stone);
+      float plants=texture2D(uOffice,vec2(along*.021,id*.062)).b;
+      col=mix(col,vec3(.019,.074,.059)+vec3(.046,.106,.015)*plants,balcony*.86);
+      col+=vec3(.36,.33,.235)*lineAA(ledge,.86,metres.y)*(.4+.6*sun);
+      col*=mix(vec3(1.),vec3(.41,.58,.74),occlusion(vPos+n*.9));
+    #else
       float trim=lineAA(abs(ledge-1.16),.19,metres.y);
       col+=mix(vec3(.44,.186,.067),vec3(.14,.32,.53),variant)*trim*tower*.52;
       float inset=abs(edgeDist-1.24);
@@ -366,12 +390,20 @@ const roof = /* glsl */ `
     glass*=1.-.53*ridge+.11*thermal.y;
     col=mix(col,glass+vec3(.036,.062,.086)*cell,bank);
     col=mix(col,atrium*(1.-.7*grille),roofWindow);
+    #ifdef SUNLIT
+      float garden=step(.61,vBuilding.x)*broad*smoothstep(2.,6.,rim);
+      float canopy=texture2D(uOffice,uv*.0016+vBuilding.x).a;
+      float promenade=stripe(uv.x/44.,.083,px.x/44.);
+      vec3 green=mix(vec3(.021,.082,.067),vec3(.14,.235,.088),canopy);
+      col=mix(col,mix(green,vec3(.37,.36,.31),promenade),garden*(1.-bank*.84));
+      col*=mix(vec3(1.),vec3(.37,.52,.69),occlusion(vPos));
+    #endif
     gl_FragColor=vec4(withFog(col),holoAlpha(.98,vPos.xz));
     #include <colorspace_fragment>
   }`;
 
 export function architecture(common,uniforms,material) {
-  const maps={uOffice:{value:officeMap()},uSkyline:{value:skylineMap()}};
+  const maps={uOffice:{value:officeMap()},uSkyline:{value:skylineMap()},weather:{value:weatherMap()}};
   function create(name,fragment) {
     const dark=material(surface+fragment,{vertexShader:vertex,uniforms:maps});
     dark.name='Dusk '+name;

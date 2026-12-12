@@ -26,7 +26,9 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 ## Standalone Skyport
 
-Choose Explore, Delivery, Air tag or Sprint. **Start AR** requests camera and motion access on the tap. Denying access leaves the model usable by touch. Drag to orbit it, pinch to zoom, and use **Recenter** to restore your view. **3D** switches to chase flight and stops the camera. **Fly in 3D** starts without requesting any device permissions. Settings contains the flight lesson, gentle steering, lighting, colour and graphics options.
+Skyport opens in daylight. Choose Explore, Delivery, Air tag or Sprint. **Start AR** requests camera and motion access on the tap. Denying access leaves the model usable by touch. Drag to orbit it, pinch inward for the full map, and use **Recenter** to return to the waterfront. **3D** switches to chase flight and stops the camera. **Fly in 3D** starts without requesting any device permissions. Open settings for dusk lighting, the flight lesson, gentle steering, colour and graphics options.
+
+The left stick turns and climbs. The right stick moves forward, back and sideways. Release both to hover. On a small screen, steering tucks away the extra flight controls and idle sticks fade. Tap the corner icon at the top left or press **H** to restore the controls for this flight. In 3D you can also tap the scenery. The red stop button stays available while the camera is running.
 
 The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport can also launch from its offline cache. Classic AR loads Ionic from jsDelivr on first use.
 

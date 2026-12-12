@@ -1,5 +1,40 @@
 import * as T from 'three';
 
+// Sample the same tropical sky from the water, tower windows and sky dome.
+// The lower layer is mapped by bearing, so banks stay upright on the horizon.
+// The higher layer uses a different plane and moves at a different speed.
+export const sunSky=/* glsl */ `
+  uniform sampler2D weather;
+  float cloudBank(vec3 v, float time, out float light) {
+    float h=max(0.,v.y);
+    vec2 st=vec2(atan(v.x,v.z+.00001)*.318309886, h*.43);
+    st+=vec2(.275+time*.00016,.345)+v.xz*vec2(.037,.024);
+    vec3 layer=texture2D(weather,st).rgb;
+    vec2 uv=st+.028*(layer.gb-.5);
+    vec3 detail=texture2D(weather,uv*2.+.023*layer.gr).rgb;
+    float billow=texture2D(weather,uv*4.+.024*detail.bb).r;
+    float shape=.61*layer.r+.26*detail.r+.13*billow;
+    float cap=.486+.39*h;
+    float density=shape-cap+.028*(detail.g-.5);
+    float up=texture2D(weather,st+vec2(.004,.014)).r;
+    float depth=smoothstep(-.02,.155,density);
+    light=clamp(.67+.62*h+2.2*(layer.r-up)+.38*(billow-.5)-.64*depth,.0,1.);
+    return smoothstep(-.051,.035,density)*smoothstep(.012,.082,h)*(1.-smoothstep(.33,.68,h));
+  }
+  // Low-cost, broad shapes for moving reflections in the curtain walls.
+  vec3 reflectedSky(vec3 v) {
+    float h=max(.0,v.y);
+    vec2 uv=vec2(atan(v.x,v.z+.00001)*.318309886+.275,h*.43+.345)+v.xz*vec2(.037,.024);
+    vec3 f=texture2D(weather,uv).rgb;
+    float cumulus=smoothstep(.37,.63,f.r+.19*(f.g-.5)-h*.28);
+    vec3 blue=mix(vec3(.046,.23,.43),vec3(.37,.67,.84),exp(-5.6*h));
+    return mix(blue,vec3(.92,.98,1.),cumulus*.81);
+  }
+`;
+
+let skyTexture;
+export function weatherMap() { return skyTexture??=cloudField(); }
+
 // A tile of filtered, seamless fractal weather fields. Calculated once, then
 // reused for perspective clouds, their sun-facing rims and high ice streaks.
 // Storing three spectral bands lets coarse texture levels fade naturally.
@@ -30,7 +65,7 @@ export function cloudField(size=256) {
 }
 
 export function createSky() {
-  const field=cloudField();
+  const field=weatherMap();
   const mat=new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,depthTest:false,
     uniforms:{night:{value:1},weather:{value:field},seconds:{value:0}},
@@ -42,7 +77,7 @@ export function createSky() {
       }`,
     fragmentShader:`
       varying vec3 ray;
-      uniform sampler2D weather;
+      ${sunSky}
       uniform float night,seconds;
       float sat(float n){return clamp(n,0.,1.);}
       float noise(vec2 p){
@@ -62,12 +97,29 @@ export function createSky() {
         vec3 dusk=mix(mix(horizon,vec3(.72,.46,.584),smoothstep(-.04,.155,h)),blue,smoothstep(.035,.295,h));
         dusk=mix(dusk,vec3(.038,.07,.186),1.-exp(-max(h-.244,0.)*3.8));
         dusk+=vec3(.445,.235,.08)*glow+vec3(.12,.044,.012)*sunward*exp(-h*5.);
-        vec3 day=mix(vec3(.85,.918,.99),vec3(.16,.51,.82),1.-exp(-h*3.9));
-        day=mix(day,vec3(.063,.281,.639),smoothstep(.33,1.,h));
+        vec3 day=mix(vec3(.86,.946,.988),vec3(.145,.575,.85),1.-exp(-h*5.5));
+        day=mix(day,vec3(.035,.288,.614),smoothstep(.19,.98,h));
         vec3 col=mix(day,dusk,night);
         // Small disc with a narrow aureole and a low scattering tail.
         col+=vec3(1.,.68,.32)*.18*exp(-d*14.)+vec3(.49,.39,.24)*exp(-d*28.);
         col=mix(col,vec3(1.,1.,.94),1.-smoothstep(.013,.016,d));
+        if(night<.5){
+          float lit=0.;
+          float cover=cloudBank(v,seconds,lit);
+          vec2 high=v.xz/(h+.085)*vec2(.104,.047)+vec2(-seconds*.000095,.11);
+          vec3 wisps=texture2D(weather,high).rgb;
+          float ice=smoothstep(.42,.76,wisps.r+.16*(wisps.g-.46));
+          col=mix(col,vec3(.95,.992,1.),.38*ice*smoothstep(.046,.24,h));
+          vec3 clouds=mix(vec3(.54,.702,.817),vec3(1.,1.,.98),lit);
+          clouds+=vec3(.11,.076,.028)*sunward*(.42+lit)*(1.-cover*.48);
+          col=mix(col,clouds,cover*(.96-.25*glow));
+          col+=vec3(.12,.089,.049)*sunward*exp(-5.*h);
+          col=mix(col,vec3(.847,.929,.976),1.-smoothstep(-.021,.038,v.y));
+          col+=(noise(gl_FragCoord.xy)-.5)/255.;
+          gl_FragColor=sRGBTransferEOTF(vec4(clamp(col,0.,1.),1.));
+          #include <colorspace_fragment>
+          return;
+        }
         // Thin cirrus above a broken layer of self-shadowed altocumulus.
         vec2 uv=v.xz/(h+.083)*vec2(.129,.084);
         uv+=vec2(seconds*.00017,-seconds*.00004);

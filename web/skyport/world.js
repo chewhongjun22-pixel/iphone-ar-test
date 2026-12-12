@@ -5,6 +5,7 @@ import { createStraits } from './straits.js';
 import { buildCity } from './city.js';
 import { buildLandmarks } from './landmarks.js';
 import { createWaterfront } from './waterfront.js';
+import { daylight } from './sunlight.js';
 
 // URL controls work in the C3 view and pilot simulator, including offline.
 // ?stats shows the last second of frame intervals and all render passes.
@@ -46,7 +47,7 @@ export function graphicsProfile(name,{mobile=false,saveData=false,cores=6,memory
       // remains bounded, even with a Retina panel or both views visible.
       const pixels=locked?4750000:limited?1250000:mobile?1920000:3050000;
       const native=locked?Math.max(1.6,Math.min(2,density)):
-        limited?1:mobile?Math.min(1.6,density):Math.min(1.8,Math.max(1.23,density));
+        limited?1:mobile?Math.min(2,density):Math.min(1.8,Math.max(1.23,density));
       const limit=Math.sqrt(pixels*(split?.55:1)/Math.max(1,w*h));
       return Math.max(.48,Math.min(native,limit)*budget.scale);
     }
@@ -96,7 +97,7 @@ function frameMonitor(enabled,budget,renderer) {
   return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
 }
 
-export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
+export async function createWorld(canvas,{mobile=false,tabletop=false,night=true}={}) {
   const data=await (await fetch('./data/marina.json')).json();
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
@@ -105,6 +106,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
   scene.add(city.group,landmarks.group);
   city.setSolid(true);
   const waterfront=createWaterfront(scene,city,data);
+  const lightDistrict=daylight(city,landmarks);
   const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
   sun.position.set(-1000,650,-620);
   rim.position.set(900,460,250);
@@ -122,10 +124,14 @@ export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
     city.setSolid(!active);
     const frame=city.group.getObjectByName('frame');
     if(frame)frame.visible=active;
+    // Looking at a whole district from kilometres out, a one metre near
+    // plane makes the quays, roads and water fight for the same depth.
+    camera.near=active?24:1;
     camera.far=active?24000:13500;
     camera.updateProjectionMatrix();
   }
   function setNight(n){
+    lightDistrict(n);
     city.setStyle(n?'holo':'day');landmarks.setNight(n);
     waterfront.setNight(n);
     sun.position.set(-1000,n?292:650,-620);
@@ -137,7 +143,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
     scene.fog=new THREE.Fog(n?0x786886:0xb0d6ec,670,3750);
     setTable(onTable);
   }
-  setNight(true);
+  setNight(night);
   const query=new URLSearchParams(location.search);
   const requested=query.get('quality');
   const handheld=mobile||matchMedia('(pointer:coarse)').matches;
@@ -180,6 +186,6 @@ export async function createWorld(canvas,{mobile=false,tabletop=false}={}) {
     }else if(film) {film.dispose();film=null}
     if(sampled)monitor.end(!!mirror);
   }
-  function release(){mirror?.();mirror=null;film?.dispose();film=null;monitor.dispose();waterfront.dispose()}
+  function release(){mirror?.();mirror=null;film?.dispose();film=null;monitor.dispose();waterfront.dispose();city.sunHeight.value?.dispose()}
   return {renderer,scene,camera,city,landmarks,field:city.field,render,setNight,setTable,setQuality,release,data};
 }

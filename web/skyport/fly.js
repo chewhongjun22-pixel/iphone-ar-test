@@ -55,7 +55,8 @@ function choose(id) {
 }
 for(const b of choices) b.onclick=()=>choose(b.dataset.mission);
 choose(query.get('mission'));
-let world,routes,drone,parcel,buoy,ring,game,name,code,view=0,night=true;
+const standalone=!!byId('launchAR');
+let world,routes,drone,parcel,buoy,ring,game,name,code,view=0,night=!standalone;
 let resume,seq,phase;
 const rig=new ChaseRig();
 let gentle=storage.read('gentle')==='on';
@@ -105,9 +106,12 @@ setStartView(query.get('view')==='table');
 byId('cameraToggle').hidden=!!globalThis.DeskPort;
 function cameraStatus(){
   byId('cameraToggle').setAttribute('aria-pressed',String(lens.active));
-  const label=requesting?'Cancel':lens.active?'Stop camera':'Use camera';
+  const label=requesting?'Cancel camera':lens.active?'Stop camera':'Use camera';
   byId('cameraToggle').querySelector('span').textContent=label;
   byId('cameraToggle').setAttribute('aria-label',label);
+  byId('cameraToggle').title=label;
+  if(standalone)symbol('cameraToggle',requesting?'close':lens.active?'stopCamera':'camera');
+  document.body.classList.toggle('cameraPending',requesting);
   document.body.classList.toggle('cameraOn',lens.active);
 }
 function stopLens(){
@@ -135,11 +139,12 @@ function updateFollow(){
   byId('followTable').setAttribute('aria-pressed',String(table.follow));
 }
 function recenter(){
-  table.home();lens.recenter();updateFollow();
+  table.home(standalone);lens.recenter();updateFollow();
 }
 byId('centerTable').onclick=recenter;
 byId('followTable').onclick=()=>{
-  table.follow=!table.follow;table.zoom=1;lens.recenter();updateFollow();
+  if(table.follow)recenter();
+  else {table.follow=true;table.zoom=1;lens.recenter();updateFollow()}
 };
 function showTable(active){
   if(table.active!==active){
@@ -207,12 +212,52 @@ byId('assist').onclick=()=>{
   if(send({type:'report',kind:'sos'})) {byId('assist').disabled=true;flash('Help requested from C3');}
 };
 
+// On small screens the first steering input clears the secondary controls.
+// A deliberate choice to expand them lasts until the pilot leaves this flight.
+const hud=byId('hud'),hudToggle=byId('hudToggle');
+const littleScreen=matchMedia('(max-width: 760px), (max-height: 540px)');
+let compact=false,automatic=false;
+function flightDetails(hide) {
+  if(!hudToggle)return;
+  compact=hide;
+  hud.classList.toggle('compact',compact);
+  const label=compact?'Show flight details':'Hide flight details';
+  hudToggle.setAttribute('aria-label',label);
+  hudToggle.setAttribute('aria-expanded',String(!compact));
+  hudToggle.title=label+' (H)';
+  symbol('hudToggle',compact?'contract':'expand');
+}
+function toggleDetails() {
+  if(!hudToggle||hudToggle.hidden||!game||game.complete)return;
+  automatic=false;
+  flightDetails(!compact);
+}
+if(hudToggle){
+  hudToggle.onclick=toggleDetails;
+  byId('sky').addEventListener('click',()=>{
+    // Tabletop taps also end rotation and pinch gestures.
+    if(compact && !table.active)toggleDetails();
+  });
+}
+
 // Both joysticks support concurrent pointers. Cancel and blur always release them.
 const keys=new Set();
 const makeStick=id=>{
   const el=byId(id),thumb=el.querySelector('i');
+  let lastX=0,lastY=0;
   const stick={active:null,x:0,y:0,
-    paint(x,y){thumb.style.transform='translate('+x*100+'%,'+(-y*100)+'%)'},
+    paint(x,y){
+      if(x===lastX&&y===lastY)return;
+      lastX=x;lastY=y;
+      const length=Math.hypot(x,y),scale=Math.max(1,length);
+      x/=scale;y/=scale;
+      if(!standalone){thumb.style.transform='translate('+x*100+'%,'+(-y*100)+'%)';return}
+      el.classList.toggle('deflected',length>0);
+      el.style.setProperty('--x',x);
+      el.style.setProperty('--y',-y);
+      el.style.setProperty('--travel',Math.min(1,length));
+      if(length)el.style.setProperty('--turn',Math.atan2(-y,x)+'rad');
+    },
     reset(){this.active=null;this.x=this.y=0;this.paint(0,0)}
   };
   function move(e) {
@@ -224,7 +269,7 @@ const makeStick=id=>{
     stick.paint(stick.x,stick.y);
   }
   el.onpointerdown=e=>{
-    if(stick.active!==null) return;
+    if(stick.active!==null||e.button>0) return;
     e.preventDefault();
     el.setPointerCapture(e.pointerId);stick.active=e.pointerId;move(e);
   };
@@ -235,6 +280,7 @@ const makeStick=id=>{
 const left=makeStick('left'),right=makeStick('right');
 const release=()=>{keys.clear();left.reset();right.reset()};
 addEventListener('blur',release);
+addEventListener('orientationchange',release);
 document.addEventListener('visibilitychange',()=>{
   release();
   if(!game) return;
@@ -253,6 +299,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyT')toggleTable();
   if(e.code==='KeyR'&&table.active)recenter();
   if(e.code==='KeyC') cycle();
+  if(e.code==='KeyH') toggleDetails();
   if(e.code==='KeyF') game.face();
   if(e.code==='Escape') exit();
 });
@@ -278,15 +325,24 @@ function cycle() {
 }
 byId('view').onclick=cycle;
 byId('face').onclick=()=>game.face();
-byId('light').onclick=byId('tourTime').onclick=byId('hangarTime').onclick=()=>{
-  if(!world)return;
-  night=!night;world.setNight(night);
+function lightingControls(){
+  if(standalone){
+    document.body.classList.toggle('daylight',!night);
+    byId('chromeColor').content=night?'#0b1220':'#ecf6fc';
+  }
   for(const id of ['light','tourTime','hangarTime']){
     symbol(id,night?'sun':'moon');
-    byId(id).setAttribute('aria-label',night?'Switch to daylight':'Switch to dusk');
+    const label=night?'Switch to daylight':'Switch to dusk';
+    byId(id).setAttribute('aria-label',label);
+    byId(id).title=label;
   }
   const label=byId('hangarTime').querySelector('span');
   if(label)label.textContent=night?'Daylight':'Dusk';
+}
+lightingControls();
+byId('light').onclick=byId('tourTime').onclick=byId('hangarTime').onclick=()=>{
+  if(!world)return;
+  night=!night;world.setNight(night);lightingControls();
 };
 function soundIcon(){
   symbol('sound',sfx.muted?'sound-off':'sound-on');
@@ -311,6 +367,11 @@ function enter(lesson=false) {
   }
   resetParcel();
   byId('skip').hidden=!lesson;
+  if(hudToggle){
+    automatic=!lesson;
+    hudToggle.hidden=lesson;
+    flightDetails(false);
+  }
   byId('face').hidden=lesson;
   byId('assist').hidden=lesson||sprint;
   byId('left').classList.toggle('teaching',lesson);
@@ -432,6 +493,19 @@ function updateParcel(dt) {
 
 let turn=0,targetTurn=0,grab=null,tour=null;
 const rotating=byId('turntable');
+// The browser toolbar, safe areas and wrapping copy can all change the
+// height of the opening. Only measure when the layout actually changes.
+let opening;
+if(standalone && typeof ResizeObserver!=='undefined'){
+  const hangar=byId('hangar'),form=byId('flightForm'),header=hangar.querySelector('header');
+  const measure=new ResizeObserver(()=>{
+    if(hangar.hidden)return;
+    const bottom=form.getBoundingClientRect().top;
+    opening={top:header.getBoundingClientRect().bottom,bottom};
+    hangar.style.setProperty('--opening',bottom+'px');
+  });
+  for(const element of [hangar,form,header])measure.observe(element);
+}
 function spin(delta) {
   targetTurn+=delta;
   rotating.setAttribute('aria-valuenow',String((Math.round(targetTurn*180/Math.PI)%360+360)%360));
@@ -535,7 +609,7 @@ function hangar(t,dt) {
     byId('tourLine').style.transform='scaleX('+view.u+')';
   }else{
     turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
-    lobbyPose(world.camera,drone,innerWidth,innerHeight,t,dt,{reduced:reduceMotion,yaw:turn});
+    lobbyPose(world.camera,drone,innerWidth,innerHeight,t,dt,{reduced:reduceMotion,yaw:turn,opening});
   }
 }
 
@@ -551,8 +625,9 @@ function positionCamera(t,dt) {
   camera.aspect=innerWidth/innerHeight;
   const orbit=view===2;
   const angle=orbit?yaw+(reduceMotion ? .72 : Math.sin(t*.3)*1.05):yaw;
-  const arm=orbit?163:innerWidth<innerHeight?53:43;
-  const rise=orbit?124:15;
+  const portrait=innerWidth<innerHeight;
+  const arm=orbit?163:portrait?50:43;
+  const rise=orbit?124:portrait?33:26;
   const x=Math.sin(angle),z=Math.cos(angle);
   const fraction=rig.sample(game,dt,angle,arm,rise,reduceMotion);
   camera.fov=(orbit?48:innerWidth<innerHeight?78:63)+rig.fovKick;
@@ -565,7 +640,8 @@ function positionCamera(t,dt) {
   } else {
     camera.position.copy(p).add(offset.set(x*arm,rise,z*arm).multiplyScalar(fraction));
     const lead=orbit?0:fraction;
-    camera.lookAt(p.x-x*30+rig.leadX*lead,p.y+(orbit?2:4)+rig.leadY*lead,p.z-z*30+rig.leadZ*lead);
+    const ahead=orbit?30:portrait?(innerHeight<620?30:39):17;
+    camera.lookAt(p.x-x*ahead+rig.leadX*lead,p.y+(orbit?2:4)+rig.leadY*lead,p.z-z*ahead+rig.leadZ*lead);
   }
   camera.updateMatrixWorld();
 }
@@ -616,6 +692,11 @@ function guidance(t) {
   const {mode,title,hint,progress}=game.guidance();
   put('mode',mode);put('objective',title);
   put('action',staging?'Set your view, then push forward to start.':hint);
+  if(hudToggle){
+    const approach=game.mission==='delivery'?2:1.55;
+    const close=!game.sprint && game.goal && distance(game.p,game.goal)<(game.goal.radius??45)*approach;
+    hud.classList.toggle('important',!!(staging||game.elapsed<game.blockedUntil||game.cooldown||close));
+  }
   const training=game.mission==='lesson';
   byId('left').classList.toggle('teaching',training && game.stage<2);
   byId('right').classList.toggle('teaching',training && game.stage===2);
@@ -694,6 +775,11 @@ function guidance(t) {
 function flying(t,dt) {
   const before=game.score, wasDone=game.complete, stage=game.stage, practice=!!game.bot;
   const stick=input();
+  if(automatic&&littleScreen.matches&&!requesting&&
+     (Math.abs(stick.yaw)+Math.abs(stick.lift)+Math.abs(stick.strafe)+Math.abs(stick.forward)>.18)){
+    automatic=false;
+    flightDetails(true);
+  }
   const count=game.sprint?Math.ceil(game.sprint.countdown):0;
   if(staging && stick.forward>.2 && !requesting)staging=false;
   if(!staging && !(requesting && count>0))game.step(dt,stick);
@@ -751,7 +837,7 @@ function flying(t,dt) {
 
 async function start(){
   [world,routes]=await Promise.all([
-    createWorld(byId('sky'),{mobile:matchMedia('(pointer:coarse)').matches,tabletop:true}),
+    createWorld(byId('sky'),{mobile:matchMedia('(pointer:coarse)').matches,tabletop:true,night}),
     fetch('./data/missions.json').then(r=>r.json())
   ]);
   if(!globalThis.DeskPort)world.setQuality(qualityPicker.value);

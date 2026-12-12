@@ -30,6 +30,26 @@ test('tabletop keeps all map corners in frame across device sizes and rotations'
   }
 });
 
+test('the standalone tabletop opens on the bay and can still fit the entire map',()=>{
+  const board=new Tabletop({}),cam=camera();
+  for(const [w,h] of [[320,568],[390,844],[844,390],[1366,768]]){
+    board.home(true);
+    const close=board.pose(cam,bounds,pilot,w,h,level);
+    for(const point of [pilot,{x:-29,y:40,z:-233},{x:144,y:210,z:94}]){
+      const p=new Vector3().copy(point).project(cam);
+      assert.ok(Math.abs(p.x)<.85&&Math.abs(p.y)<.85);
+    }
+    board.zoomBy(1/board.zoom);
+    const full=board.pose(cam,bounds,pilot,w,h,level);
+    assert.ok(full>2*close);
+    almost(board.pivot.length(),0);
+    for(const x of [-1558.1,1558.1])for(const z of [-1382.2,1382.2]){
+      const p=new Vector3(x,0,z).project(cam);
+      assert.ok(Math.abs(p.x)<.91 && Math.abs(p.y)<.87 && Math.abs(p.z)<1);
+    }
+  }
+});
+
 test('two pointers zoom without yaw and a recenter ends all gestures',()=>{
   const canvas={setPointerCapture(){}};
   const board=new Tabletop(canvas);

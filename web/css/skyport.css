@@ -5,7 +5,8 @@
   --left: max(16px, env(safe-area-inset-left));
   --right: max(16px, env(safe-area-inset-right));
 }
-body { overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+body { height: 100dvh; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+html:has(.daylight) { color-scheme: light; }
 body:has(#launchAR:disabled) #sky {
   background: url("../assets/dl01.svg") 81% 45% / min(40vw,560px) auto no-repeat,
     radial-gradient(ellipse at 73% 44%,#774a48,#242237 48%,#0b1425);
@@ -25,8 +26,8 @@ button, #classic { font-variation-settings: "wght" 600; }
 #openOptions { width: 44px; padding: 0; }
 #turntable { inset: 14% 2% 12% calc(max(var(--left),var(--edge)) + min(44vw,480px)); }
 #flightForm { width: min(44vw,480px); grid-row: 2; padding-block: 24px; }
-#hangar .eyebrow { display: flex; font-size: 12px; color: #ffd1a9; gap: 9px; }
-#hangar h1 { font-size: clamp(42px,6vw,84px); margin: 9px 0 28px; }
+#hangar h1 { font-size: clamp(42px,6vw,84px); margin: 9px 0 24px; letter-spacing: -.04em; }
+#hangar .cityName { display: block; color: var(--light); margin-top: 4px; font: 500 16px/1.25 "DM Sans",sans-serif; letter-spacing: 0; }
 #missions { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
 #missions button {
   flex-direction: column; justify-content: center; gap: 6px;
@@ -84,7 +85,7 @@ button, #classic { font-variation-settings: "wght" 600; }
   #missionHint { font-size: 14px; margin: 12px 0 19px; }
   #privacy { font-size: 12px; }
 }
-@media (max-width: 680px) and (orientation: portrait) {
+@media (orientation: portrait) {
   body:has(#launchAR:disabled) #sky {
     background-size: min(67vw,325px) auto, cover;
     background-position: 50% 24%, center;
@@ -100,9 +101,9 @@ button, #classic { font-variation-settings: "wght" 600; }
     position: relative; inset: auto; grid-row: 2; width: 100%;
     border-radius: 10%; max-height: 46vh;
   }
-  #flightForm { grid-row: 3; width: 100%; max-width: 490px; padding: 4px 0 12px; }
+  #flightForm { grid-row: 3; justify-self: center; width: 100%; max-width: 490px; padding: 4px 0 12px; }
   #hangar h1 { font-size: clamp(39px,12.5vw,64px); margin: 5px 0 19px; }
-  #hangar .eyebrow { font-size: 11px; }
+  #hangar .cityName { display: inline-block; margin: 0 0 3px 10px; font-size: 14px; }
   #privacy { text-align: center; text-wrap: balance; }
   #missionHint { margin: 11px 0 20px; }
   #missions button { font-size: 14px; }
@@ -131,13 +132,13 @@ button, #classic { font-variation-settings: "wght" 600; }
   #hangar { padding: var(--top) var(--right) var(--bottom) var(--left); }
   #flightForm { width: min(54vw,418px); padding: 4px 0; }
   #turntable { inset: 17% 0 15% 57%; }
-  #hangar .eyebrow { display: none; }
+  #hangar .cityName { display: none; }
   #hangar h1 { margin: 0 0 10px; font-size: 36px; }
   #missions button { height: 54px; gap: 3px; }
   #missions svg { width: 18px; height: 18px; }
   #missionHint { font-size: 13px; margin: 7px 0 12px; }
   #launchAR, #launch { height: 46px; }
-  #privacy { font-size: 12px; margin-top: 7px; }
+  #privacy { font-size: 12px; margin-top: 7px; text-wrap: balance; }
 }
 @media (max-height: 340px) and (orientation: landscape) {
   #hangar h1 { font-size: 30px; margin-bottom: 5px; }
@@ -168,6 +169,9 @@ button, #classic { font-variation-settings: "wght" 600; }
 }
 #banner:has(#toast:not([hidden])) :is(#action,#detail) { display: none; }
 #hud #skip { min-height: 44px; }
+#hud .attribution, #hud #banner .mode, #tour #counter { font-size: 11px; }
+#hud .metrics { padding-inline: 6px; }
+#hud .metrics span { font-size: 11px; }
 #tour button, #tour .tourDock button { height: 44px; min-width: 44px; }
 #tour .tourDock { max-width: 100%; }
 @media (max-width: 760px), (max-height: 540px) {
@@ -182,28 +186,258 @@ button, #classic { font-variation-settings: "wght" 600; }
   #tableTools #centerTable span, #tableTools #followTable span { display: none; }
 }
 @media (max-width: 480px) {
-  .tableMode #light { display: none; }
+  .tableMode #hud .flightbar #table { padding: 0; }
   .flightbar, #tableTools { gap: 5px; }
   #tableTools #cameraToggle { padding: 0 6px; gap: 4px; }
-  #tableTools #cameraToggle svg { display: none; }
   #banner, .tableMode #banner { width: calc(100% - var(--left) - var(--right)); }
+}
+@media (max-width: 422px) { .tableMode #light { display: none; } }
+@media (max-width: 369px) { .tableMode #sound { display: none; } }
+
+/* Daylight has its own instrument colours, including the initial loading
+   state. A narrow wash of sky keeps the lettering legible over moving water. */
+body.daylight {
+  color-scheme: light;
+  --ink: #edf5f7; --paper: #102839; --light: #375469; --line: #18374a30;
+  --orange: #b3410e; --aqua: #006378; --glass: #fbfefff0;
+  color: var(--paper); background: var(--ink);
+}
+.daylight ::selection { background: #f9be8f; color: #102839; }
+.daylight :focus-visible { outline: 3px solid #006985; outline-offset: 2px; }
+body.daylight:has(#launchAR:disabled) #sky {
+  background-color: #bde4fa;
+  background-image: url("../assets/dl01.svg"), linear-gradient(#8ccbf5, #f1f8fa 69%);
+}
+.daylight #hangar {
+  background: linear-gradient(90deg,#f4fafdfc 0%,#eef7fbe8 24%,#eef7fb81 43%,transparent 61%),
+    linear-gradient(#d6eff97a,transparent 17%,transparent 83%,#eef8fcde);
+}
+#hangar .brand { letter-spacing: .065em; }
+.daylight #hangar .brand { color: #09283d; text-shadow: 0 1px 5px #ffffff8c; }
+.daylight .brand svg { color: #e25215; }
+.daylight :is(#missionHint,#privacy,#hangar footer,#options .livery b,#options #finish,#action,#guide) {
+  color: var(--light); text-shadow: none;
+}
+.daylight #hangar h1 { color: #0c273c; text-shadow: none; }
+.daylight :is(.skyTools button,#options,#options button:not(.swatches button),#options #fidelity,#complete,#change,.flightbar button,#tableTools button,#banner,#face,.metrics) {
+  color: var(--paper); background: var(--glass); border-color: var(--line);
+  text-shadow: none;
+}
+.daylight .skyTools button, .daylight .flightbar button, .daylight #tableTools button,
+.daylight :is(#face,#banner,.metrics) { border-color: transparent; box-shadow: 0 3px 12px #07244224; }
+.daylight #watch svg { color: #c8480f; }
+.daylight #missions button {
+  background: #fafdffde; color: #233f54; border-color: #23465a36;
+  box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.daylight #missions button[aria-pressed=true] {
+  background: #ffefe1; border-color: #d25015; color: #8a3009;
+  box-shadow: inset 0 0 0 .5px #d25015;
+}
+.daylight #launchAR, .daylight #again {
+  background: linear-gradient(100deg,#ffad6b,#ff8747); color: #301500;
+  border-color: #d4581d8f; box-shadow: none;
+}
+.daylight #launch { background: #112f46; border-color: transparent; color: #fff; }
+.daylight #complete .eyebrow { color: #006378; }
+.daylight #fault { color: #982716; }
+.daylight #options { background: #f4fafc; }
+.daylight #fidelity option { color: var(--paper); background: var(--ink); }
+.daylight #options .training button { background: transparent; }
+.daylight #options #gentle i { border-color: #567487; }
+.daylight #options #gentle[aria-pressed=true] i { background-color: #006378; }
+.daylight #options .swatches button[aria-pressed=true]::before { outline-color: #183b51; }
+.daylight #options .swatches button::before { border: 1px solid #1028394d; }
+.daylight #options #lesson { color: var(--aqua); }
+.daylight #options::backdrop, .daylight #complete::backdrop { background: #132d427a; }
+.daylight #hud { background: none; }
+body.daylight.tableMode { background: radial-gradient(ellipse at 50% 47%,#fbfdfc,#e0eff4 61%,#a9cbdc); }
+.daylight.tableMode::before { background-image: radial-gradient(#214e662d .85px,transparent 1px); }
+.daylight.tableMode #hud #table[aria-pressed=true] { color: var(--paper); background: var(--glass); border-color: transparent; }
+.daylight #tableTools button[aria-pressed=true] { color: #fff; background: #006378; }
+.daylight #tableTools .attention { background: #ffdfbc; color: #602300; }
+body.cameraOn #hud #tableTools #cameraToggle { color: #fff; background: #b92928; border-color: #fff9; }
+.daylight #banner #toast { color: #99400c; }
+.daylight #progress { background: #233f551f; }
+.daylight #progress div { background: #ed672b; }
+.daylight #banner h2 { color: var(--paper); }
+.daylight #skip { color: var(--aqua); }
+.daylight :is(#hint,#heading,.attribution) { color: #fff; text-shadow: 0 1px 3px #092134,0 1px 7px #092134; }
+.daylight #hud .attribution { padding: 2px 5px; border-radius: 3px; background: #f4fafdda; color: #264557; text-shadow: none; }
+.daylight #routeLine { stroke: #ffefc7; stroke-width: 2.5; }
+.daylight #plotPilot path { fill: #ff9241; }
+.daylight #plotPilot circle,.daylight #plotGoal circle { stroke: #fff; fill: #132e43; }
+.daylight #plotGoal circle+circle { fill: #ff934a; stroke: none; }
+.daylight #heading::before { border-top-color: #ff914b; }
+.daylight #tour { --paper: #fff; --light: #eff9ff; --orange: #ff934a; --aqua: #8fe7f9; color: #fff; }
+@media (hover:hover) {
+  .daylight #missions button:not([aria-pressed=true]):hover,
+  .daylight :is(#hud,#options,.skyTools) button:enabled:hover:not(.swatches button) { background: #d4eafa; color: #102839; }
+  .daylight #launch:enabled:hover { background: #215471; }
+  .daylight #launchAR:enabled:hover { background: #ffb16e; }
+}
+@media (max-height:540px) and (orientation:landscape) {
+  .daylight #hangar {
+    --edgeOfMenu: calc(var(--left) + min(54vw,418px));
+    background: linear-gradient(90deg,#f4fafdfc,#eef7fbe0 calc(var(--edgeOfMenu) - 58px),
+      #eef7fbbd var(--edgeOfMenu),transparent calc(var(--edgeOfMenu) + 94px)),
+      linear-gradient(#d6eff97a,transparent 18%,transparent 81%,#eef8fce8);
+  }
+}
+@media (orientation:portrait) {
+  .daylight #hangar {
+    background: linear-gradient(#def2f9aa,transparent 14%,transparent calc(var(--opening,58vh) - 35px),
+      #f3f9fced calc(var(--opening,58vh) + 11px),#f3f9fcfc calc(var(--opening,58vh) + 88px),#f3f9fc 100%);
+  }
+}
+
+/* Full-size spring gimbals. The stationary socket keeps the thumb target
+   and neutral point fixed while the cap and shaft follow each input. */
+#hudToggle { padding: 0; width: 44px; }
+@media (max-width: 1100px), (pointer:coarse) {
+  #hud .stick small { display: none; }
+  #hud .stick { bottom: calc(var(--bottom) + 43px); }
+}
+.stick {
+  --x: 0; --y: 0; --turn: 0rad; --travel: 0;
+  background: none; border: none; isolation: isolate;
+  -webkit-touch-callout: none; -webkit-user-select: none;
+}
+.stick > * { pointer-events: none; }
+.stick::before, .stick::after { content: none; }
+.stick .socket {
+  position: absolute; inset: 0; border-radius: 50%; overflow: hidden;
+  background: conic-gradient(from 30deg,#687682,#f9fdff 38deg,#8593a0 73deg,#475361 98deg,
+    #b4c0c9 148deg,#f3fbff 163deg,#8f9aa6 209deg,#424e58 240deg,#e2edf6 296deg,#f9fcff 312deg,#687682);
+  box-shadow: inset 0 0 0 1px #1828388f,0 3px 2px #0e21349c,0 7px 14px #03142842;
+}
+.stick .socket::before {
+  content: ""; position: absolute; inset: 4%; border-radius: 50%;
+  background:
+    radial-gradient(closest-side,#24303b 15%,#0b1118 22%,transparent 23% 66%,#0a1019 68% 74%,transparent 75%),
+    linear-gradient(#9eabb665,#9eabb665) center / 1px 72% no-repeat,
+    linear-gradient(#9eabb665,#9eabb665) center / 72% 1px no-repeat,
+    radial-gradient(closest-side,#334250 5%,#1e2832 50%,#121922 68%,transparent 69%),
+    repeating-conic-gradient(from -1deg,#abb5bf 0deg 2deg,transparent 2deg 15deg),
+    #202a33;
+  box-shadow: inset 0 2px 5px #010911, inset 0 -1px 2px #f0f8ff88;
+}
+.stick .socket span {
+  position: absolute; inset: 5%; border-radius: 50%;
+  background: repeating-conic-gradient(from -2deg,#ff9141 0deg 4deg,transparent 4deg 90deg);
+  -webkit-mask: radial-gradient(closest-side,transparent 62%,#000 65% 95%,transparent 97%);
+  mask: radial-gradient(closest-side,transparent 62%,#000 65% 95%,transparent 97%);
+}
+.stick .shaft {
+  position: absolute; height: 12%; width: 36%; left: 50%; top: 44%;
+  background: linear-gradient(#4e5961,#e0ecfa 20%,#9eaeb9 39%,#44515e 75%,#202831);
+  transform-origin: 0 50%; border-radius: 25% 0 0 25%;
+  transform: rotate(var(--turn)) scaleX(var(--travel));
+}
+.stick i {
+  display: grid; place-items: center; width: 35%; height: 35%; border: none;
+  background: repeating-conic-gradient(#bac5cc 0deg 4deg,#586570 4deg 9deg);
+  box-shadow: 0 3px 0 #2d3946,0 6px 9px #020815b3,inset 0 1px 2px #ffffffc7;
+  transform: translate(calc(var(--x) * 100%),calc(var(--y) * 100%))
+    perspective(115px) rotateX(calc(var(--y) * -22deg)) rotateY(calc(var(--x) * 22deg));
+}
+.stick i::before,.stick i::after { content: ""; position: absolute; border-radius: 50%; }
+.stick i::before {
+  inset: 8%; background: radial-gradient(ellipse at 60% 75%,#5d6973,#202b36 66%,#121b24);
+  border: 2px solid #ed762e; box-shadow: inset 0 3px 5px #040b12ac;
+}
+.stick i::after {
+  inset: 24%;
+  background: radial-gradient(#03080b 18%,#9fabb3 23%,transparent 31%) center / 4px 4px;
+}
+.stick.deflected { cursor: grabbing; }
+.stick.deflected i::before { border-color: #ffae53; }
+.stick:not(.deflected) :is(i,.shaft) { transition: transform .14s cubic-bezier(.2,.85,.32,1); }
+.stick .socket, .stick i { transition: opacity .18s ease-out; }
+.stick.teaching .socket { box-shadow: 0 0 0 4px #ff9344,0 5px 13px #34100070; }
+#sticks .stick.teaching b { color: #fff; }
+.stick small { color: #fff; }
+#hud .stick b, #hud .stick small { text-shadow: 0 1px 3px #020e19,0 1px 7px #020e19; }
+#hud .stick b { letter-spacing: .04em; }
+/* Shrink the chrome around the controls, never the surface under a thumb. */
+#hud.compact .flightbar > :not(#hudToggle,#tableTools),
+#hud.compact :is(#compass,#hint,#detail,#mode,.stick b,.stick small),
+#hud.compact #tableTools > :not(#cameraToggle),
+body:not(.cameraOn,.cameraPending) #hud.compact #tableTools { display: none; }
+#hud.compact { background: none; }
+#hud.compact #banner {
+  top: var(--top); left: calc(var(--left) + 50px);
+  width: min(362px,calc(100% - var(--left) - var(--right) - 50px));
+  padding: 7px 11px; border-radius: 11px;
+}
+:is(.cameraOn,.cameraPending) #hud.compact #banner { width: min(362px,calc(100% - var(--left) - var(--right) - 208px)); }
+#hud.compact .mode { gap: 2px 8px; }
+#hud.compact #round { margin-left: 0; }
+#hud.compact #guide { margin: 0; }
+#hud.compact #objective { font-size: 15px; line-height: 1.18; margin: 2px 0 0; }
+#hud.compact #action { display: none; }
+#hud.compact.important #banner:not(:has(#toast:not([hidden]))) #action { display: block; margin-top: 4px; }
+#hud.compact #banner #toast:not([hidden]) { margin-top: 4px; }
+#hud.compact #progress { margin-top: 4px; height: 2px; }
+#hud.compact .stick:not(.deflected):not(:active) .socket { opacity: .22; }
+#hud.compact .stick:not(.deflected):not(:active) i { opacity: .7; }
+#hud.compact .metrics { padding: 5px 8px; gap: 8px; border-radius: 8px; }
+#hud.compact .metrics span { display: inline-flex; width: auto; gap: 4px; align-items: baseline; letter-spacing: 0; }
+#hud.compact .metrics span+span { padding-left: 8px; }
+#hud.compact .metrics b { font-size: 14px; }
+#hud.compact #face { width: 44px; min-width: 44px; font-size: 0; gap: 0; padding: 0; }
+#hud.compact #face svg { display: block; }
+#hud.compact .bottom { bottom: calc(var(--bottom) + 14px); }
+@media (max-width: 562px) {
+  .flightbar #tableTools #cameraToggle span { display: none; }
+  .flightbar #tableTools #cameraToggle svg { display: block; }
+  :is(.cameraOn,.cameraPending) #hud.compact #banner { width: min(362px,calc(100% - var(--left) - var(--right) - 100px)); }
+  #hud .stick { bottom: calc(var(--bottom) + 46px); }
+  #hud .stick b { bottom: -18px; font-size: 11px; }
+  #hud .bottom { bottom: calc(var(--bottom) + 24px); }
+  #hud .metrics { border-radius: 9px; padding: 5px 4px; flex-direction: column; gap: 3px; }
+  #hud .metrics span { display: flex; justify-content: center; gap: 4px; align-items: baseline; width: 72px; letter-spacing: 0; }
+  #hud .metrics b { font-size: 14px; }
+  #hud .metrics span+span { border: 0; }
+  #hud #face { margin: 0 auto 6px; min-width: 74px; padding: 0 6px; }
+  #hud.compact .metrics { align-items: center; gap: 3px; padding: 4px 6px; }
+  #hud.compact .metrics span+span { padding: 0; }
+  #hud.compact .metrics span:last-child { display: none; }
+  #hud.compact .bottom { bottom: calc(var(--bottom) + 41px); }
 }
 @media (max-width: 369px) {
   .flightbar, #tableTools { gap: 4px; }
-  #tableTools #cameraToggle svg { display: block; }
-  #tableTools #cameraToggle span { display: none; }
+  body:not(.tableMode) #hud .flightbar #table span { display: none; }
+  body:not(.tableMode) #hud .flightbar #table svg { display: block; }
+  #hud:not(.compact) .flightbar #table { padding: 0; }
+  #hud .metrics span { width: 68px; }
 }
 @media (max-width: 562px) and (orientation: portrait) {
-  #face { min-width: 78px; }
   #face svg { display: none; }
-  .bottom { bottom: calc(var(--bottom) + 13px); }
 }
-@media (max-height: 540px) and (orientation: landscape) {
+@media (max-height:520px) and (orientation:portrait) {
+  #hud:not(.compact) .bottom { bottom: calc(var(--bottom) + 13px); }
+  #hud:not(.compact) #banner { padding: 7px 10px; }
+  #hud:not(.compact) #objective { font-size: 16px; }
+}
+@media (max-height:540px) and (orientation:landscape) {
   #banner, .tableMode #banner { width: min(266px,43vw); padding: 7px 9px; }
-  #banner #guide { font-size: 10px; gap: 2px; }
-  .stick { bottom: calc(var(--bottom) + 33px); }
+  #banner #guide { gap: 2px; }
   .attribution { bottom: var(--bottom); }
-  .bottom { bottom: max(8px,var(--bottom)); }
-  .metrics { padding: 5px 0; }
+  #hud .stick { bottom: calc(var(--bottom) + 40px); }
+  #hud .metrics { flex-direction: row; padding: 5px 4px; }
   .metrics b { font-size: 18px; }
+  #hud .bottom, #hud.compact .bottom {
+    display: flex; gap: 7px; align-items: center; bottom: var(--bottom); width: max-content;
+  }
+  #hud #face { margin: 0; }
+  #hud.compact #banner { width: min(300px,calc(100% - var(--left) - var(--right) - 190px)); }
+}
+@media (max-height:540px) and (max-width:640px) and (orientation:landscape) {
+  #hud #face { min-width: 44px; font-size: 0; gap: 0; padding: 0; }
+  #hud #face svg { display: block; }
+}
+@media (max-height:390px) and (orientation:landscape) {
+  #hud .stick b { display: none; }
+  #hud .stick { bottom: calc(var(--bottom) + 26px); }
 }

@@ -259,11 +259,17 @@ export const waterFragment=/* glsl */ `
     } else {
       reflected=skyline(wobble,sky,night);
     }
-    vec3 deep=mix(vec3(.006,.109,.148),vec3(.001,.025,.053),night);
-    vec3 shoal=mix(vec3(.026,.258,.274),vec3(.003,.099,.127),night);
-    vec3 body=mix(deep,shoal,clamp(.33+.13*breeze+.11*crest+.51*shore,0.,1.));
+    // Jade water along the sheltered quays. Shift to deeper blue in the
+    // basin and let wavelets break up the skyline towards the horizon.
+    vec3 deep=mix(vec3(.003,.086,.099),vec3(.001,.025,.053),night);
+    vec3 shoal=mix(vec3(.018,.337,.276),vec3(.003,.099,.127),night);
+    float currentBand=texture2D(uRipples,(p+vec2(t*.13,.0))/1180.).a;
+    vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
+      (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;
-    vec3 col=mix(body,reflected*vec3(.88,.98,1.),.32+.43*fresnel);
+    float scatter=mix(.19,.32,night);
+    vec3 col=mix(body,reflected*mix(vec3(.62,.95,.94),vec3(.88,.98,1.),night),scatter+(.54-.11*night)*fresnel);
+    col*=mix(vec3(1.),vec3(.50,.65,.81),occlusion(vPos)*(1.-night));
     col*=clamp(.99+.14*crest+.13*wobble.y,.74,1.26);
 
     // Sun glitter is long along the reflected light path and narrow across
@@ -286,6 +292,8 @@ export const waterFragment=/* glsl */ `
     float lightPath=track*(.12+.94*sparks)*exp(-2.4*max(.0,eye.y-.13));
     col+=peach*(1.84*shine+.35*ribbon+night*lightPath);
     col+=vec3(.023,.053,.06)*smoothstep(.51,.97,crest+abs(wobble.x)*.28);
+    float flecks=smoothstep(.43,.89,crest+.18*breeze+.38*c.g+.54*d.g);
+    col+=vec3(.13,.179,.166)*flecks*(1.-night)*(.4+.6*fresnel);
 
     // Wet edge, small capillary lines and sheltered reflections at the quays.
     float bank=shore*shore;

@@ -4,12 +4,14 @@
 import * as THREE from 'three';
 import { makeHarbourMap, makeWindField, waterFragment, reflectionStrip, installMirror } from './water.js';
 import { addDistrict } from './district.js';
+import { addPromenade } from './promenade.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
 import { plant } from './trees.js';
 import { terrainLight, daylightSurface, pavement, gardens } from './landscape.js';
 import { beds } from './parterre.js';
 import { avenue, junctions, traffic } from './avenues.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { sunMask } from './sunlight.js';
 
 const TMP_COLOR = new THREE.Color();
 
@@ -350,6 +352,7 @@ const HOLO = {
 };
 
 const HOLO_COMMON = /* glsl */ `
+  ${sunMask}
   uniform float uTime;
   uniform vec3 uFogColor;
   uniform float uFogNear;
@@ -375,7 +378,13 @@ const HOLO_COMMON = /* glsl */ `
     return mix(smoothstep(0.0, 300.0, -sd), 1.0, uSolid);
   }
   // opacity of a surface: "a" on the floating hologram (the room shows through), solid when life-size
-  float holoAlpha(float a, vec2 xz) { return mix(clamp(a, 0.0, 1.0), 1.0, uSolid) * edgeFade(xz); }
+  float holoAlpha(float a, vec2 xz) {
+    #ifdef SUNLIT
+      return 1.;
+    #else
+      return mix(clamp(a, 0.0, 1.0), 1.0, uSolid) * edgeFade(xz);
+    #endif
+  }
 `;
 
 const HOLO_VERT = /* glsl */ `
@@ -488,6 +497,9 @@ function makeSurfaceMap(data) {
 const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
 
 export const buildCity = (data) => {
+  // Each world owns its sun atlas, including when C3 and flight run in split view.
+  const sunHeight={value:null};
+  const lighting={...HOLO,uSunHeight:sunHeight};
   const group = new THREE.Group();
   group.name = 'MarinaBay';
   const [bx0, by0, bx1, by1] = data.meta.bounds;
@@ -495,7 +507,7 @@ export const buildCity = (data) => {
   const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
 
   // ----- daylight ("architect's model") materials
-  const envelope = architecture(HOLO_COMMON, HOLO, holoMaterial);
+  const envelope = architecture(HOLO_COMMON, lighting, holoMaterial);
   const mats = {
     walls: envelope.walls.day,
     roofs: envelope.roofs.day,
@@ -511,7 +523,7 @@ export const buildCity = (data) => {
   // ----- hologram materials
   const strip = reflectionStrip(data);
   const wash=new THREE.Vector4(0,0,0,0);
-  const mirror = {...strip.uniforms, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
+  const mirror = {...strip.uniforms, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
     uTime:HOLO.uTime, uNight:{value:0}, uRipples:{value:makeWindField()}};
   HOLO.uLightMap.value = makeSurfaceMap(data);
   HOLO.uShore.value = makeHarbourMap(data);
@@ -520,7 +532,7 @@ export const buildCity = (data) => {
   const gardenDusk = { value: 0 };
   let grove;
   const addGrove = plan => grove ??= beds(plan, group, {...HOLO, ...terrain.uniforms, uDusk:gardenDusk});
-  const groundUniforms = {...terrain.uniforms, uDay: {value: 0}};
+  const groundUniforms = {...terrain.uniforms, uSunHeight:sunHeight, uDay: {value: 0}};
   const holo = {
     walls: envelope.walls.dark,
     roofs: envelope.roofs.dark,
@@ -567,10 +579,12 @@ export const buildCity = (data) => {
   group.add(roads);
 
   const regular = [], special = [];
+  const pavilion=data.buildings.find(b=>b.n==='Crystal Pavilion North');
+  const setPromenade=pavilion && addPromenade(group,pavilion);
   for (const b of data.buildings) {
     // Sculpted MBS solids live in landmarks.js. The underlying OSM slabs
     // are retained in the flight field, including the elevated SkyPark.
-    if (/^(Marina Bay Sands Tower [123]|SkyPark)$/.test(b.n)) continue;
+    if (b===pavilion || /^(Marina Bay Sands Tower [123]|SkyPark)$/.test(b.n)) continue;
     if (isGroveLayer(b)) continue; // Preserve every layer in the height field below.
     (SPECIAL.test(b.n || '') ? special : regular).push(b);
   }
@@ -674,6 +688,7 @@ export const buildCity = (data) => {
     buildings.renderOrder = h ? -1 : 0;
     beacons.visible = h;
     setDistrict(h);
+    setPromenade?.(h);
     setCanopy(h);
     gardenDusk.value = +h;
     vehicles.setNight(h);
@@ -702,7 +717,7 @@ export const buildCity = (data) => {
 
   setStyle('day');
   return {
-    group, field, mats, wash, setStyle, setSolid, setPlinth, update, installReflections, setEconomy, addGrove,
+    group, field, mats, wash, sunHeight, setStyle, setSolid, setPlinth, update, installReflections, setEconomy, addGrove,
     layers: { roads, buildings, water, sea, parks },
     bounds: { x0: bx0, x1: bx1, z0: -by1, z1: -by0, cx, cz: -cy, width, depth },
   };

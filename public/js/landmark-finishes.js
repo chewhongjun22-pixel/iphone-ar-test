@@ -1,6 +1,7 @@
 // The hotel has thousands of windows. One 512² atlas, plus two tiled 256²
 // surfaces, are shared across the resort. No image downloads or canvas reads.
 import * as THREE from 'three';
+import { sunSky, weatherMap } from './atmosphere.js';
 
 const sat = a => Math.min(1, Math.max(0, a));
 const ramp = (a,b,x) => { const v=sat((x-a)/(b-a)); return v*v*(3-2*v); };
@@ -79,7 +80,8 @@ export function glaze(material, dusk, hotel=false) {
   material.customProgramCacheKey=()=>hotel?'bay-suites-v3':'bay-glazing-v3';
   material.onBeforeCompile=shader=>{
     shader.uniforms.uBayDusk=dusk;
-    shader.fragmentShader='uniform float uBayDusk;\n'+shader.fragmentShader;
+    shader.uniforms.weather={value:weatherMap()};
+    shader.fragmentShader=sunSky+'\nuniform float uBayDusk;\n'+shader.fragmentShader;
     if (hotel) shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','');
     const interior=hotel?`
       vec3 suiteTex=texture2D(map,vMapUv).rgb;
@@ -87,29 +89,33 @@ export function glaze(material, dusk, hotel=false) {
       float farRoom=smoothstep(330.0,1100.0,length(vViewPosition));
       vec3 tint=mix(diffuseColor.rgb,vec3(.028,.085,.16),occupied);
       tint=mix(tint,.42*tint+.58*vec3(.037,.072,.115),uBayDusk);
-      vec3 daylight=tint*(.35+.69*suiteTex.g)*(1.-.51*uBayDusk)+bayReflection*suiteTex.g;
+      vec3 daylight=tint*(.21+.41*suiteTex.g)*(1.-.37*uBayDusk)+bayReflection*(.85+.30*suiteTex.g);
       float lampField=mix(suiteTex.r,.38,farRoom);
       vec3 glow=mix(diffuseColor.rgb,vec3(.94,.55,.29),.37)*(.065+1.08*lampField);
       vec3 room=glow+bayReflection*.38;
       outgoingLight=mix(daylight,room,occupied*(.035+.94*uBayDusk))*suiteTex.b+totalSpecular;
     `:`
-      outgoingLight=outgoingLight*.76+bayReflection;
+      outgoingLight=outgoingLight*mix(.49,.76,uBayDusk)+bayReflection;
     `;
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 bayEye=normalize(vViewPosition);
       vec3 bayRay=inverseTransformDirection(reflect(-bayEye,normal),viewMatrix);
       float bayEdge=pow(1.0-clamp(dot(normal,bayEye),0.0,1.0),3.0);
-      float baySun=max(0.0,dot(bayRay,normalize(vec3(-1.0,.09,-.62))));
+      float baySun=max(0.0,dot(bayRay,normalize(vec3(-1.0,mix(.65,.09,uBayDusk),-.62))));
       float skyBand=smoothstep(-.01,.42,bayRay.y);
       vec3 zenith=mix(vec3(.18,.46,.76),vec3(.036,.092,.21),uBayDusk);
       vec3 horizon=mix(vec3(.55,.77,.91),vec3(.29,.27,.40),uBayDusk);
       vec3 baySky=mix(horizon,zenith,skyBand);
+      baySky=mix(reflectedSky(bayRay)*vec3(.57,.89,.99),baySky,uBayDusk);
       baySky+=vec3(1.0,.49,.22)*pow(baySun,12.0)*(.29+.65*uBayDusk);
       baySky+=vec3(1.0,.75,.47)*pow(baySun,175.0);
       float wallAngle=floor((bayRay.x+.35*bayRay.z)*34.0);
-      float height=.045+.09*fract(sin(wallAngle*47.2)*327.51);
-      float visibility=smoothstep(height-.03,height+.02,bayRay.y);
-      vec3 bayReflection=mix(vec3(.011,.03,.073),baySky,visibility)*(.33+.45*bayEdge);
+      vec3 world=cameraPosition-vViewPosition*mat3(viewMatrix);
+      float panes=fract(sin(wallAngle*47.2)*327.51);
+      float height=.058+.155*panes-.0013*world.y;
+      float visibility=smoothstep(height-.019,height+.017,bayRay.y);
+      vec3 low=mix(vec3(.018,.105,.147)*(.52+.69*panes),vec3(.011,.03,.073),uBayDusk);
+      vec3 bayReflection=mix(low,baySky,visibility)*(.46+.42*bayEdge);
       ${interior}
       #include <opaque_fragment>`);
   };

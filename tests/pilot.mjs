@@ -72,7 +72,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     document,window:globalThis,__THREE__:undefined,innerWidth:390,innerHeight:844,devicePixelRatio:1,
     location:new URL('https://pilot.invalid/'+(standalone?'ar/':'fly')+'?room=TEST27&quality=low'),isSecureContext:true,
     navigator:{vibrate(){},mediaDevices:{getUserMedia(){mediaRequests++;throw new DOMException('Blocked','NotAllowedError')}}},
-    matchMedia:q=>({matches:q.includes('coarse')}),WebSocket:Socket,PilotRenderer:Renderer,
+    matchMedia:q=>({matches:q.includes('coarse')||q.includes('max-width: 760px')}),WebSocket:Socket,PilotRenderer:Renderer,
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,String(v))},
     fetch:async path=>{assert.match(path,standalone?/^\.\/data\/\w+\.json$/:/^\/data\/\w+\.json$/);return {ok:true,json:async()=>JSON.parse(read(path))}},
     requestAnimationFrame:cb=>queue.push(cb),setTimeout:(cb,ms)=>delay(cb,ms).unref(),
@@ -96,6 +96,13 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal($('fault').hidden,true,$('fault').textContent);
   assert.equal($('launch').disabled,false);
+  if(standalone){
+    assert.equal(document.body.classList.contains('daylight'),true);
+    for(const id of ['light','tourTime','hangarTime']){
+      assert.equal($(id).getAttribute('aria-label'),'Switch to dusk');
+      assert.equal($(id).querySelector('use').getAttribute('href'),'#moon');
+    }
+  }
   assert.equal(frames,1);
   assert.ok(scene.getObjectByName('buildings'));
   const drone=scene.getObjectByName('D');
@@ -149,6 +156,11 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.equal(mode(),'Orbit');
   assert.equal(drone.visible,true);
   $('face').click();$('light').click();step();
+  if(standalone){
+    assert.equal(document.body.classList.contains('daylight'),false);
+    assert.equal($('light').getAttribute('aria-label'),'Switch to daylight');
+    $('light').click();step();
+  }
 
   // Rotate the model, recenter, and switch back without moving the aircraft.
   const sky=$('sky'),hover=drone.position.clone();
@@ -178,12 +190,36 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   step(30);
   assert.ok(drone.position.y>start.y+5);
   assert.ok(drone.position.z<start.z-10);
+  if(standalone){
+    assert.equal($('hudToggle').getAttribute('aria-expanded'),'false');
+    assert.equal($('hud').classList.contains('compact'),true);
+    for(const id of ['left','right']){
+      assert.ok($(id).classList.contains('deflected'));
+      assert.equal($(id).style['--travel'],1);
+      assert.equal($(id).style['--y'],-1);
+    }
+  }
   $('left').onpointercancel(down(1));
   $('right').onpointerup(down(2));
   step(65);
   assert.equal(Number($('speed').textContent),0);
+  if(standalone){
+    for(const id of ['left','right']){
+      assert.equal($(id).classList.contains('deflected'),false);
+      assert.equal($(id).style['--travel'],0);
+    }
+    key('KeyH');step();
+    assert.equal($('hudToggle').getAttribute('aria-expanded'),'true');
+    $('right').onpointerdown(down(7));step(2);
+    assert.equal($('hud').classList.contains('compact'),false,'explicitly restored details stay visible');
+    for(const cb of handlers.blur)cb();
+    assert.equal($('right').style['--travel'],0);
+    $('hudToggle').click();
+    assert.equal($('hud').classList.contains('compact'),true);
+  }
   $('exit').click();landed();
   launch('delivery');
+  if(standalone)assert.equal($('hud').classList.contains('compact'),false);
   assert.equal(mode(),'Chase');
   assert.match($('objective').textContent,/SkyPark/);
   assert.equal(Number($('alt').textContent),125);
@@ -201,6 +237,8 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     await new Promise(resolve=>setImmediate(resolve));
     assert.match($('toast').textContent,/Allow camera/);
     assert.equal($('cameraToggle').getAttribute('aria-pressed'),'false');
+    assert.equal(document.body.classList.contains('cameraPending'),false);
+    assert.equal($('cameraToggle').querySelector('use').getAttribute('href'),'#camera');
   }else{
     $('startTable').click();
     launch('sprint');

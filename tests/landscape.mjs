@@ -13,6 +13,8 @@ const hooks=registerHooks({resolve(name,context,next) {
 }});
 const {buildCity,HeightField}=await import('../public/js/city.js');
 const {buildLandmarks}=await import('../public/js/landmarks.js');
+const {daylight,bakeSun}=await import('../public/js/sunlight.js');
+const {crownAtlas}=await import('../public/js/canopy.js');
 hooks.deregister();
 const data=JSON.parse(readFileSync(asset('data/marina.json'),'utf8'));
 const oldDocument=globalThis.document;
@@ -37,6 +39,66 @@ function underwater(x,z){
     return inside;
   });
 }
+
+test('the daylight field projects actual triangles, respects openings, and keeps the highest surface',()=>{
+  const vertices=new Float32Array([
+    -280,65,-140, 0,65,-140, -280,65,140,
+    -380,130,-202, -100,130,-202, -380,130,78,
+  ]);
+  const mesh={geometry:{attributes:{position:{array:vertices,count:6}}}};
+  const raster=bakeSun([mesh],512).image;
+  const at=(x,z)=>raster.data[Math.floor((z+1536)/6.5)*512+Math.floor((x+1536)/6.5)]*320/255;
+  assert.ok(Math.abs(at(-100,-30)-130)<1);
+  assert.equal(at(72,174),0,'empty half of the projected bounding box');
+  assert.equal(at(-222,-30),0,'shadow is offset along the sun');
+  mesh.geometry.index={array:Uint16Array.of(3,4,5,0,1,2)};
+  assert.deepEqual(bakeSun([mesh],512).image.data,raster.data,'independent of submission order');
+});
+
+test('the shared solar atlas is lazy, reused on relight and covers the folded waterfront pavilion',()=>{
+  const glass=get('Pavilion · glass'),quay=get('Pavilion · boardwalk');
+  assert.ok(glass&&quay);
+  let triangles=0;
+  for(const mesh of [glass,quay]){
+    assert.ok(mesh.geometry.attributes.position.array.every(Number.isFinite));
+    triangles+=mesh.geometry.index.count/3;
+  }
+  assert.ok(triangles>1500&&triangles<5000);
+  assert.equal(city.field.at(-104,-127),14,'the surveyed obstacle stays in the flight grid');
+  const update=daylight(city,buildLandmarks(data,city.field));
+  update(true);
+  assert.equal(city.sunHeight.value,null);
+  update(false);
+  const solar=city.sunHeight.value;
+  const {data:heights,width,height}=solar.image;
+  assert.ok(heights.byteLength<=2.25*1024*1024);
+  assert.ok(heights.filter(v=>v>12).length>100000);
+  const sample=(x,z)=>heights[Math.floor((x+1536)/3328*width)+Math.floor((z+1536)/3328*height)*width];
+  assert.ok(sample(-79,-110)>10,'projected roof over the bay');
+  update(true);update(false);
+  assert.equal(city.sunHeight.value,solar);
+});
+
+test('foliage uses one instanced draw, dry locations and a repeatable cutout texture',()=>{
+  const layer=get('Bay canopy'),geo=layer.geometry,stand=geo.attributes.stand;
+  assert.ok(geo.isInstancedBufferGeometry);
+  assert.equal(geo.index.count,6);
+  assert.equal(stand.count,geo.instanceCount);
+  assert.ok(stand.count>2000&&stand.count<24000,'crown count '+stand.count);
+  for(let i=0;i<stand.count;i++){
+    const x=stand.getX(i),z=stand.getZ(i);
+    assert.equal(city.field.at(x,z),0,'tree on a building');
+    assert.ok(!underwater(x,z),'tree in the water');
+    assert.ok(stand.getW(i)>2&&stand.getY(i)<10);
+  }
+  const pixels=layer.material.uniforms.crowns.value.image.data;
+  assert.equal(pixels.byteLength,256*1024);
+  assert.deepEqual(pixels,crownAtlas().image.data);
+  const coverage=pixels.filter((v,i)=>i%4===3&&v===255).length/(pixels.length/4);
+  assert.ok(coverage>.37&&coverage<.76,'cutout coverage '+coverage);
+  city.setStyle('holo');assert.equal(layer.material.uniforms.uDusk.value,1);
+  city.setStyle('day');assert.equal(layer.material.uniforms.uDusk.value,0);
+});
 
 test('native meshes and day/dusk surface shaders share the same city light field',()=>{
   city.setStyle('day');

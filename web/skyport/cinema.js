@@ -43,18 +43,40 @@ function airframe(camera,drone,x,y,size,turn,pitch,bank,t,dt){
   drone.orient(dt,t);
 }
 
-export function lobbyPose(camera,drone,width,height,t,dt,{reduced=false,yaw=0}={}){
-  const aspect=width/height,compact=width<=680&&height>=width;
+export function lobbyPose(camera,drone,width,height,t,dt,{reduced=false,yaw=0,opening}={}){
+  const aspect=width/height,compact=height>=width&&(width<=680||!!opening);
   const short=height<=540&&!compact;
   const drift=reduced?0:Math.sin(t*.113),lift=reduced?0:Math.sin(t*.79);
   const track=reduced?0:Math.sin(t*.165);
-  const fov=compact?62:52;
-  const position=compact?[-106+drift*19,93,1,-825,19,-354,fov]:
-    [-72+drift*28,127+lift*1.4,71-track*25,-739,100,-78+drift*11,fov];
+  // Look across the water from the Esplanade side. Leave the entire
+  // cantilever and the museum in frame below the turntable on a phone.
+  let x=compact?-.045:short?.25:clamp(.164+(.16*(1.6-aspect)),.13,.24);
+  let y=short?.15:.205,size=short?Math.min(.373,aspect*.207):Math.min(.414,aspect*.259);
+  let position=[-524+drift*28,154+lift*2,-429+track*17,130,short?207:178,
+    (short?-261:-211)-90*clamp(aspect-1.6,0,.86)+drift*11,short?52:48];
+  if(compact){
+    const {top=56,bottom=height*.58}=opening??{};
+    const space=Math.max(138,bottom-top);
+    const focal=clamp(Math.min(width*1.49,space*1.72),height*.49,height*1.055);
+    const fov=Math.atan(height*.5/focal)*360/Math.PI;
+    // Place the museum just above the title, and reserve the band between
+    // the SkyPark roofline and the buttons for the rotating aircraft.
+    const waterline=bottom-clamp((space-190)*.22,8,68);
+    const down=Math.atan2(131,570)-Math.atan2(waterline-height*.5,focal);
+    const roof=height*.5+Math.tan(Math.atan2(-80,820)-down)*focal;
+    position=[-575+drift*20,131+lift*2,-427+track*24,84,131-Math.tan(down)*764,-40,fov];
+    y=.5-(top+roof+9)*.5/height;
+    size=clamp((roof-top-18)/(height*.67),.114,Math.min(.277,aspect*.47));
+    if(roof-top<62){
+      // On a short phone with both browser toolbars open, show the drone
+      // beside the towers instead of trying to stack both in the same gap.
+      position[5]=-129;
+      x=-.279;
+      y=.5-(top+space*.38)/height;
+      size=Math.min(.246*aspect,space*.58/height);
+    }
+  }
   shot(camera,position,aspect);camera.userData.closeup=true;
-  const x=compact?0:short?.251:clamp(.166+(.18*(1.6-aspect)),.151,.256);
-  const y=compact?clamp(155/height+.038,.19,.236):.048;
-  const size=compact?Math.min(.391,aspect*.59):short?Math.min(.55,aspect*.239):Math.min(.657,aspect*.325);
   airframe(camera,drone,x,y+lift*.008,size,.645+drift*.115+yaw,
     (compact?.32:.36)+lift*.022,.048+track*.044,t,dt);
 }

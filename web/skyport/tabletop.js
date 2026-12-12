@@ -39,10 +39,10 @@ export class Tabletop {
       this.zoomBy(Math.exp(-e.deltaY*.0015));
     };
   }
-  home(){
-    this.elevation=.88;
-    this.azimuth=-.39;
-    this.zoom=1;
+  home(bay=false){
+    this.elevation=bay?.68:.88;
+    this.azimuth=bay?-1.88:-.39;
+    this.zoom=bay?2.35:1;
     this.follow=false;
     this.pointers.clear();
   }
@@ -66,7 +66,12 @@ export class Tabletop {
     if(this.follow){
       range=Math.max(1080,820/aspect);
       this.pivot.copy(p);
-    } else this.pivot.set(bounds.cx,0,bounds.cz);
+    } else {
+      // Bring the basin into the centre when inspecting it. Zooming out
+      // restores the exact full-map framing, including the four corners.
+      const detail=clamp((this.zoom-1)/1.35,0,1);
+      this.pivot.set(bounds.cx-164*detail,38*detail,bounds.cz-120*detail);
+    }
     range=clamp(range/this.zoom,620,17300);
     camera.position.set(sin*Math.cos(b),Math.sin(b),cos*Math.cos(b)).multiplyScalar(range).add(this.pivot);
     camera.lookAt(this.pivot);

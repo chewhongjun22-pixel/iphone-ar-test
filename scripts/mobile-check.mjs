@@ -11,9 +11,10 @@ assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'Use a loc
 assert.ok(['chromium', 'webkit'].includes(engine));
 url.searchParams.set('quality', 'low');
 const layouts = [
-  [320,568], [360,640], [375,667], [390,844], [393,852], [412,915], [430,932],
+  [320,480], [320,568], [360,640], [375,547], [375,667], [390,844], [393,852], [412,915], [430,932],
+  [370,640], [423,900], [480,820], [540,720], [563,768],
   [568,320], [640,360], [667,375], [740,360], [812,375], [844,390], [932,430],
-  [768,1024], [1024,768], [1366,768], [1440,900], [390,664,true], [844,390,true],
+  [768,1024], [1024,768], [1366,768], [1440,900], [390,664,true], [844,390,true], [375,583,true],
 ];
 
 async function audit(withInsets) {
@@ -41,6 +42,10 @@ async function audit(withInsets) {
       problems.push(label(el) + ' clipped');
   }
   const panels = visible('button,.stick,.stick b,.stick small,.metrics,.attribution,#banner,#guide,#toast,#compass,#hint,#countdown.ready,#classic,header .brand,#turntable,h1,#privacy,#missionHint');
+  for(const button of visible('.flightbar button')){
+    if(!button.innerText.trim()&&!button.querySelector('svg')?.getClientRects().length)
+      problems.push(label(button)+' has no visible label or icon');
+  }
   for (const [i, left] of panels.entries()) for (const right of panels.slice(i + 1)) {
     if (left.contains(right) || right.contains(left)) continue;
     const a = left.getBoundingClientRect(), b = right.getBoundingClientRect();
@@ -53,7 +58,9 @@ async function audit(withInsets) {
 
 const browser = engine === 'webkit' ? await webkit.launch() : await chromium.launch({
   channel: process.env.CHROME_CHANNEL || 'chrome',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio'],
+  // Use the normal graphics backend where available. Software rendering is
+  // available on CI runners without a supported GPU.
+  args: ['--enable-unsafe-swiftshader', '--mute-audio'],
 });
 try {
   const page = await browser.newPage({
@@ -66,6 +73,8 @@ try {
   await page.goto(url.href);
   await page.waitForSelector('#launchAR:enabled', { timeout: 45000 });
   await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('daylight')), true);
+  assert.equal(await page.locator('#hangarTime').getAttribute('aria-label'), 'Switch to dusk');
   async function measure(state, sizes = layouts) {
     for (const [width, height, insets] of sizes) {
       await page.setViewportSize({ width, height });
@@ -78,9 +87,25 @@ try {
   await page.locator('#launch').click();
   await page.waitForSelector('#hud:not([hidden])');
   await measure('flight');
+  await page.locator('#hudToggle').click();
+  await measure('compact');
+  await page.locator('#hudToggle').click();
   await page.locator('#table').click();
   await page.waitForSelector('#tableTools:not([hidden])');
   await measure('table');
+  await page.locator('#hudToggle').click();
+  await measure('compact table');
+  // Exercise the persistent stop control with no live camera access.
+  await page.evaluate(()=>{
+    document.body.classList.add('cameraOn');
+    const camera=document.getElementById('cameraToggle');
+    camera.setAttribute('aria-pressed','true');
+    camera.querySelector('span').textContent='Stop camera';
+    camera.querySelector('use').setAttribute('href','#stopCamera');
+  });
+  await measure('compact camera');
+  await page.evaluate(()=>document.body.classList.remove('cameraOn'));
+  await page.locator('#hudToggle').click();
   await page.locator('#exit').click();
   await page.locator('[data-mission=sprint]').click();
   await page.locator('#launch').click();

@@ -7,7 +7,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Bay AR" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta id="chromeColor" name="theme-color" content="#ecf6fc" />
   <title>Skyport · Marina Bay AR</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
@@ -18,12 +18,13 @@
     {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
   </script>
 </head>
-<body>
+<body class="daylight">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="logo" viewBox="0 0 32 32"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M3 6h4l2-3h6l2 3h4v14H3z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="stopCamera" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="board" viewBox="0 0 24 24"><path d="m2 12 10-6 10 6-10 6zM2 16l10 6 10-6M12 2v10M8 4l4-2 4 2"/></symbol>
     <symbol id="sprint" viewBox="0 0 24 24"><path d="M4 21V4c5-4 10 4 16 0v10c-6 4-11-4-16 0M4 9c5-4 10 4 16 0M9 3v10m6-8v10"/></symbol>
     <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></symbol>
@@ -41,6 +42,8 @@
     <symbol id="next" viewBox="0 0 24 24"><path d="m8 5 7 7-7 7"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
     <symbol id="settingsIcon" viewBox="0 0 24 24"><path d="M4 7h3m4 0h9M4 17h9m4 0h3"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+    <symbol id="contract" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4M4 15h5v5m6 0v-5h5"/></symbol>
   </svg>
   <video id="lens" muted playsinline aria-hidden="true"></video>
   <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
@@ -54,8 +57,7 @@
     </header>
     <div id="turntable" role="slider" aria-label="Rotate drone" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0"></div>
     <form id="flightForm">
-      <p class="eyebrow"><span class="dot"></span> Singapore</p>
-      <h1>Marina Bay</h1>
+      <h1>Marina Bay<span class="cityName">Singapore</span></h1>
       <div id="missions" role="group" aria-label="Mission">
         <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
           <span>Explore<small>Scan five landmarks around the bay.</small></span></button>
@@ -96,7 +98,7 @@
       <select id="fidelity"><option value="auto">Auto</option><option value="high">Ultra</option><option value="low">Eco</option></select>
     </div>
     <div class="optionRow"><span>Lighting</span>
-      <button type="button" id="hangarTime" aria-label="Switch to daylight" disabled><svg><use href="#sun"/></svg><span>Daylight</span></button>
+      <button type="button" id="hangarTime" aria-label="Switch to dusk" disabled><svg><use href="#moon"/></svg><span>Dusk</span></button>
     </div>
     <div class="training">
       <button id="gentle" type="button" aria-pressed="false"><i></i>Gentle controls</button>
@@ -113,7 +115,7 @@
       <button type="button" id="playback" aria-label="Pause"><svg><use href="#pause"/></svg></button>
       <button type="button" id="nextSite" aria-label="Next view"><svg><use href="#next"/></svg></button>
       <button type="button" id="tourMusic" aria-label="Play music" aria-pressed="false"><svg><use href="#sound-off"/></svg></button>
-      <button type="button" id="tourTime" aria-label="Switch to daylight"><svg><use href="#sun"/></svg></button>
+      <button type="button" id="tourTime" aria-label="Switch to dusk"><svg><use href="#moon"/></svg></button>
       <button type="button" id="clean" aria-label="Hide controls" title="Hide controls"><svg><use href="#focus"/></svg></button>
     </div>
     <div class="tourProgress"><i id="tourLine"></i></div>
@@ -126,6 +128,7 @@
     </svg>
     <div class="flightbar">
       <button id="exit" title="Return to hangar (Esc)" aria-label="Return to hangar"><svg><use href="#close"/></svg></button>
+      <button id="hudToggle" title="Hide flight details (H)" aria-label="Hide flight details" aria-expanded="true"><svg><use href="#expand"/></svg></button>
       <div class="pilot" hidden><b id="identity"></b><div id="signal"></div></div>
       <button id="view" title="Cycle camera (C)"><svg><use href="#camera"/></svg><span>Chase</span></button>
       <div id="tableTools" hidden>
@@ -134,7 +137,7 @@
         <button id="followTable" title="Follow your drone" aria-label="Follow your drone" aria-pressed="false"><svg><use href="#align"/></svg><span>Follow</span></button>
       </div>
       <button id="table" title="Toggle tabletop (T)" aria-pressed="false"><svg><use href="#board"/></svg><span>Tabletop</span><span class="chaseLabel">3D</span></button>
-      <button id="light" aria-label="Switch day or night" title="Switch day or night"><svg><use href="#sun"/></svg></button>
+      <button id="light" aria-label="Switch to dusk" title="Switch to dusk"><svg><use href="#moon"/></svg></button>
       <button id="sound" aria-label="Toggle sound" title="Toggle sound"><svg><use href="#sound-off"/></svg></button>
       <button id="assist" hidden title="Ask command for help" aria-label="Ask command for help" disabled><svg><use href="#help"/></svg><span>Help</span></button>
     </div>
@@ -155,8 +158,14 @@
     <div id="compass" aria-label="Heading"><div></div><b id="heading"></b></div>
     <div id="peers"></div>
     <div id="sticks">
-      <div class="stick" id="left" aria-label="Yaw and lift"><i></i><b>Yaw / Lift</b><small>← ↑ ↓ →</small></div>
-      <div class="stick" id="right" aria-label="Move"><i></i><b>Move</b><small>W A S D</small></div>
+      <div class="stick" id="left" role="group" aria-label="Left stick. Turn and lift with the arrow keys.">
+        <div class="socket"><span></span></div><div class="shaft"></div><i></i>
+        <b>Yaw / Lift</b><small>← ↑ ↓ →</small>
+      </div>
+      <div class="stick" id="right" role="group" aria-label="Right stick. Move with W A S D.">
+        <div class="socket"><span></span></div><div class="shaft"></div><i></i>
+        <b>Pitch / Roll</b><small>W A S D</small>
+      </div>
     </div>
     <div class="bottom">
       <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg>Face goal</button>
