@@ -38,11 +38,11 @@ async function audit(withInsets) {
     if (!el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
       problems.push(label(el) + ' obscured');
   }
-  for (const el of visible('#objective,#action,#range,#missionHint,button,.metrics,#banner,#hangar')) {
+  for (const el of visible('#objective,#action,#range,#missionHint,button,.metrics,#banner,#hangar,#locationName,#counter')) {
     if (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)
       problems.push(label(el) + ' clipped');
   }
-  const panels = visible('button,.stick,.stick b,.stick small,.metrics,.attribution,#banner,#guide,#toast,#compass,#hint,#countdown.ready,#classic,header .brand,#turntable,h1,#privacy,#missionHint');
+  const panels = visible('button,.stick,.stick b,.stick small,.metrics,.attribution,#banner,#guide,#toast,#compass,#hint,#countdown.ready,#classic,header .brand,#turntable,h1,#privacy,#missionHint,#locationName,#counter');
   for(const button of visible('.flightbar button')){
     if(!button.innerText.trim()&&!button.querySelector('svg')?.getClientRects().length)
       problems.push(label(button)+' has no visible label or icon');
@@ -186,6 +186,25 @@ try {
     assert.equal(await page.evaluate(()=>document.getElementById('sky').getContext('webgl2').getError()),0);
     await visibleCity();
     console.log(engine+' restored the same flight after simulated graphics loss.');
+  }
+  // Exercise both incoming links with real touch events. Pause the camera
+  // before iterating so a slow compositor cannot advance the chapter.
+  for(const [key,title,next] of [
+    ['skyline','Raffles Place','Fullerton Bay'],['fullerton','Fullerton Bay','Last light']
+  ]){
+    const link=new URL(url);
+    link.searchParams.set('tour',key);
+    await page.goto(link.href);
+    await page.waitForSelector('#tour:not([hidden])',{timeout:45000});
+    await page.locator('#playback').tap();
+    const chapter=page.locator('#locationName');
+    assert.equal(await chapter.textContent(),title);
+    await page.evaluate(()=>document.fonts.ready);
+    await measure(title);
+    await page.locator('#nextSite').tap();
+    await page.waitForFunction(label=>document.getElementById('locationName').textContent===label,next);
+    await page.locator('#endTour').tap();
+    await page.locator('#hangar').waitFor({state:'visible'});
   }
   assert.deepEqual(errors, []);
   console.log(engine + ' passed ' + count + ' layout checks.');

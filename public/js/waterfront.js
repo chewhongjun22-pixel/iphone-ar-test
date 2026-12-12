@@ -38,7 +38,7 @@ export function waterfrontRoutes() {
 // The hull, deck, raised cabin, roof and railings share a single draw per
 // fleet. Curved bows are lofted between cross-sections along the +Z axis.
 function launchGeometry() {
-  const pos=[], colors=[], normals=[], indices=[], tint=new THREE.Color();
+  const pos=[], colors=[], normals=[], indices=[], widths=[], tint=new THREE.Color();
   const unit = new THREE.BoxGeometry();
   const box = (x,y,z,w,h,l,color)=>{
     const p=unit.attributes.position, n=unit.attributes.normal;
@@ -48,6 +48,9 @@ function launchGeometry() {
       pos.push(x+p.getX(i)*w,y+p.getY(i)*h,z+p.getZ(i)*l);
       normals.push(n.getX(i),n.getY(i),n.getZ(i));
       colors.push(tint.r,tint.g,tint.b);
+      // Measure the visible face, ignoring the thickness behind it. The
+      // broad red roof should remain clear when its white rim is subpixel.
+      widths.push(n.getX(i)?Math.min(h,l):n.getY(i)?Math.min(w,l):Math.min(w,h));
     }
     for(const v of unit.index.array)indices.push(start+v);
   };
@@ -57,6 +60,7 @@ function launchGeometry() {
     tint.set(color);
     for(const p of [a,b,c,d]) {
       pos.push(...p);normals.push(n.x,n.y,n.z);colors.push(tint.r,tint.g,tint.b);
+      widths.push(4);
     }
     indices.push(start,start+1,start+2,start,start+2,start+3);
   };
@@ -108,6 +112,7 @@ function launchGeometry() {
     return g;
   };
   const shell=asGeometry();
+  shell.setAttribute('beam',new THREE.Float32BufferAttribute(widths,1));
   for(const s of [-1,1]) {
     for(let i=0;i<6;i++) box(s*2.35,2.55,-5.23+i*1.83,0.10,1.05,1.50,i%3===0?0xc89761:0xffda9c);
   }
@@ -149,9 +154,13 @@ function contactShadows(buildings) {
 // Sample the actual overhead lamps in the batched quay geometry. Both
 // their glow and their broken light paths follow the existing boardwalk.
 function lampPositions(city) {
+  // Collyer Quay stores the modelled pier and hotel lamps directly. Reuse
+  // the same instanced water pass as the rest of the promenade.
+  const quay=city.group.getObjectByName('Fullerton · lights');
+  const points=quay?.userData.shoreLights?.slice()??[];
   const lamps=city.group.getObjectByName('quayLights');
-  if(!lamps)return [];
-  const attr=lamps.geometry.attributes.position,points=[];
+  if(!lamps)return points;
+  const attr=lamps.geometry.attributes.position;
   const bounds=new THREE.Box3(),tmp=new THREE.Vector3();
   const stride=24;
   for(let i=0;i+stride<=attr.count;i+=stride) {
@@ -314,6 +323,23 @@ export function createWaterfront(scene,city,data) {
   }
   const water=city.layers.water.userData.harbour, points=lampPositions(city);
   const wakes=makeWakes(count,water), glow=pierLights(points,water), shade=contactShadows(data.buildings);
+  // Railings, deck strips and vent blades can flash against the water.
+  // Blend each narrow face into the local deck tone as it leaves focus.
+  hulls.material.customProgramCacheKey=()=>'river-launch-v1';
+  hulls.material.onBeforeCompile=shader=>{
+    shader.uniforms.uLaunchNight=wakes.material.uniforms.night;
+    shader.uniforms.uLaunchPx=water.uPx;
+    shader.vertexShader='attribute float beam; varying float vBeam;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>',
+        'vBeam=beam*length(instanceMatrix[0].xyz);\n#include <begin_vertex>');
+    shader.fragmentShader='varying float vBeam; uniform float uLaunchNight,uLaunchPx;\n'+
+      shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float samples=vBeam*uLaunchPx*gl_FragCoord.w;
+        float weight=1.-smoothstep(.09,1.67,samples);
+        vec3 deck=mix(vec3(.172,.149,.121),vec3(.046,.038,.031),uLaunchNight);
+        outgoingLight=mix(outgoingLight,deck,.83*weight);
+        #include <opaque_fragment>`);
+  };
   const lights=pointLights(points,count,water), bulbs=lights.geometry.attributes.position;
   group.add(hulls,cabins,wakes,shade,glow,lights);
   scene.add(group);

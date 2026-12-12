@@ -7,6 +7,8 @@ import { addDistrict } from './district.js';
 import { addPromenade } from './promenade.js';
 import { museumShelter } from './signature.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
+import { glazingMap, roofHeight, skylinePlan } from './skyline.js';
+import { addQuay, quaySection } from './quay.js';
 import { plant } from './trees.js';
 import { terrainLight, daylightSurface, pavement, gardens } from './landscape.js';
 import { beds } from './parterre.js';
@@ -84,6 +86,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
   const edge = new Float32Array(total * 4);
   const seed = new Float32Array(total);
   const skyline = new Float32Array(total * 2);
+  const frontage = new Uint8Array(total * 4);
   const wallIndexCount = (wallVerts / 4) * 6;
   const index = new Uint32Array(wallIndexCount + roofIdx);
 
@@ -109,12 +112,13 @@ const buildingGeometry = (buildings, pickColor, field) => {
       along += len;
       const bottom=tris[bi].bases[i];
       if(bottom>=h)continue;
-      const v0 = bottom / TILE_H, v1 = h / TILE_H;
+      const left=roofHeight(b,a.x,-a.y),right=roofHeight(b,c.x,-c.y);
+      const v0 = bottom / TILE_H;
       const quad = [
-        [a.x, bottom, -a.y, u0, v0, 0, bottom-m],
-        [c.x, bottom, -c.y, u1, v0, len, bottom-m],
-        [c.x, h, -c.y, u1, v1, len, h - m],
-        [a.x, h, -a.y, u0, v1, 0, h - m],
+        [a.x, bottom, -a.y, u0, v0, 0, bottom-m, left-m],
+        [c.x, bottom, -c.y, u1, v0, len, bottom-m, right-m],
+        [c.x, right, -c.y, u1, right/TILE_H, len, right-m, right-m],
+        [a.x, left, -a.y, u0, left/TILE_H, 0, left-m, left-m],
       ];
       const base = v;
       // Bias toward the centre of each edge so a corner sample does
@@ -131,7 +135,8 @@ const buildingGeometry = (buildings, pickColor, field) => {
         nor.set([nx, 0, nz], v * 3);
         uv.set([q[3], q[4]], v * 2);
         col.set([TMP_COLOR.r, TMP_COLOR.g, TMP_COLOR.b], v * 3);
-        edge.set([q[5], len, q[6], h - m], v * 4);
+        edge.set([q[5], len, q[6], q[7]], v * 4);
+        if(b.frontage)frontage.set(b.frontage,v*4);
         seed[v] = sd;
         v++;
       }
@@ -148,7 +153,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
     const base = v;
     let minU=Infinity, maxU=-Infinity, minW=Infinity, maxW=-Infinity;
     for (const p of ring) {
-      pos.set([p.x, b.h, -p.y], v * 3);
+      pos.set([p.x, roofHeight(b,p.x,-p.y), -p.y], v * 3);
       nor.set([0, 1, 0], v * 3);
       uv.set([0, 0], v * 2);
       col.set([TMP_COLOR.r, TMP_COLOR.g, TMP_COLOR.b], v * 3);
@@ -187,6 +192,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
   g.setAttribute('edge', new THREE.BufferAttribute(edge, 4));
   g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
   g.setAttribute('skyline', new THREE.BufferAttribute(skyline, 2));
+  g.setAttribute('frontage', new THREE.BufferAttribute(frontage, 4));
   g.setIndex(new THREE.BufferAttribute(index.subarray(0, ii), 1));
   g.addGroup(0, wallIndexCount, 0);
   g.addGroup(wallIndexCount, ii - wallIndexCount, 1);
@@ -233,7 +239,7 @@ const clipLine = (pts, x0, y0, x1, y1) => {
 
 // bounds: roads are cut off at the edge of the map, so none hang out past the ground
 const ribbon = (roads, yBase, yBridge, bounds) => {
-  const pos = [], idx = [], road = []; // road = (metres along, -1/+1 across, random phase)
+  const pos = [], idx = [], decks = [], road = []; // road = (metres along, -1/+1 across, random phase)
   const layout = [], runs = [], radius = junctions(roads);
   let n = 0;
   const [bx0, by0, bx1, by1] = bounds;
@@ -254,7 +260,7 @@ const ribbon = (roads, yBase, yBridge, bounds) => {
       road.push(along, 1, phase, along, -1, phase);
       if (i > 0) {
         const a = base + (i - 1) * 2;
-        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        (r.b ? decks : idx).push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
       }
     }
     const start = r.b ? 0 : radius(pts[0]), finish = r.b ? 0 : radius(pts[pts.length-1]);
@@ -267,7 +273,7 @@ const ribbon = (roads, yBase, yBridge, bounds) => {
   g.setAttribute('road', new THREE.Float32BufferAttribute(road, 3));
   g.setAttribute('layoutInfo', new THREE.Float32BufferAttribute(layout, 4));
   g.userData.runs = runs;
-  g.setIndex(idx);
+  g.setIndex(idx.concat(decks));
   g.computeVertexNormals();
   // force up-facing normals regardless of winding
   const nn = g.attributes.normal;
@@ -287,7 +293,7 @@ export class HeightField {
     this.hiBottom = new Float32Array(this.w * this.h);
     this.hiTop = new Float32Array(this.w * this.h);
   }
-  addPolygon(flat, top, bottom = 0) {
+  addPolygon(flat, top, bottom = 0, profile = null) {
     const ring = ringFromFlat(flat);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of ring) {
@@ -310,10 +316,11 @@ export class HeightField {
         const gx1 = Math.min(this.w - 1, Math.floor((xs[k + 1] - this.x0) / c));
         for (let gx = gx0; gx <= gx1; gx++) {
           const i = gy * this.w + gx;
+          const cap=profile ? roofHeight(profile,this.x0+(gx+.5)*c,-y) : top;
           if (bottom > 8) {
-            if (top > this.hiTop[i]) this.hiTop[i] = top;
+            if (cap > this.hiTop[i]) this.hiTop[i] = cap;
             if (!this.hiBottom[i] || bottom < this.hiBottom[i]) this.hiBottom[i] = bottom;
-          } else if (top > this.data[i]) this.data[i] = top;
+          } else if (cap > this.data[i]) this.data[i] = cap;
         }
       }
     }
@@ -529,6 +536,7 @@ function makeSurfaceMap(data) {
 const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
 
 export const buildCity = (data) => {
+  data={...data,buildings:skylinePlan(data.buildings)};
   // Each world owns its sun atlas, including when C3 and flight run in split view.
   const sunHeight={value:null};
   const lighting={...HOLO,uSunHeight:sunHeight};
@@ -539,7 +547,7 @@ export const buildCity = (data) => {
   const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
 
   // ----- daylight ("architect's model") materials
-  const envelope = architecture(HOLO_COMMON, lighting, holoMaterial);
+  const envelope = architecture(HOLO_COMMON, lighting, holoMaterial, glazingMap(data.buildings));
   const mats = {
     walls: envelope.walls.day,
     roofs: envelope.roofs.day,
@@ -585,6 +593,10 @@ export const buildCity = (data) => {
   daylightSurface(mats.ground, holo.ground, 'plaza');
   daylightSurface(mats.park, holo.park, 'gardens');
   daylightSurface(mats.road, holo.road, 'avenue');
+  // Road ends overlap at intersections by design. Paint them in survey
+  // order, then the bridges, testing against buildings and traffic but
+  // never against a coplanar strip from this same draw.
+  mats.road.depthWrite = false;
 
   // Retain the ordinary daylight material for the offline SceneKit mesh
   // bake. The WebGL day pass shares the dusk renderer's water and optics.
@@ -609,9 +621,12 @@ export const buildCity = (data) => {
   group.add(roads);
 
   const regular = [];
+  const waterfront = new Set();
   const pavilion=data.buildings.find(b=>b.n==='Crystal Pavilion North');
   const setPromenade=pavilion && addPromenade(group,pavilion);
   for (const b of data.buildings) {
+    const shore=quaySection(b);
+    if(shore){waterfront.add(shore);continue;}
     // Sculpted MBS solids live in landmarks.js. The underlying OSM slabs
     // are retained in the flight field, including the elevated SkyPark.
     if (b===pavilion || /^(Marina Bay Sands Tower [123]|SkyPark)$/.test(b.n)) continue;
@@ -621,7 +636,7 @@ export const buildCity = (data) => {
     // in the landmark batch. Extra transparent hemispheres bled through.
     if (!SPECIAL.test(b.n || '')) regular.push(b);
   }
-  const setDistrict = addDistrict(group, data, regular);
+  const setDistrict = addDistrict(group, data, regular, HOLO.uPx);
 
   const pickColor = (b, out) => {
     if (b.c) {
@@ -636,8 +651,9 @@ export const buildCity = (data) => {
   const field = new HeightField(data.meta.bounds, 4);
   for (const b of data.buildings) {
     const h = /^(Flower Dome|Cloud Forest)$/.test(b.n) ? Math.max(b.h, 40) : b.h;
-    field.addPolygon(b.p, h, b.m || 0);
+    field.addPolygon(b.p, h, b.m || 0, b.site ? b : null);
   }
+  const setQuay=addQuay(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
   const bGeo = buildingGeometry(regular, pickColor, field);
   const buildings = new THREE.Mesh(bGeo, [mats.walls, mats.roofs]);
   buildings.castShadow = true;
@@ -664,7 +680,7 @@ export const buildCity = (data) => {
     let x = 0, y = 0;
     for (let k = 0; k < b.p.length; k += 2) { x += b.p[k]; y += b.p[k + 1]; }
     const n = b.p.length / 2;
-    bp.set([x / n, b.h + 4, -y / n], i * 3);
+    bp.set([x / n, roofHeight(b,x/n,-y/n) + 4, -y / n], i * 3);
     bs[i] = hash(i * 7.31);
   });
   const beaconGeo = new THREE.BufferGeometry();
@@ -704,7 +720,7 @@ export const buildCity = (data) => {
     sea.material = water.material = h ? holo.water : mats.water;
     parks.material = h ? holo.park : mats.park;
     roads.material = h ? holo.road : mats.road;
-    roads.renderOrder = h ? -3.5 : 0;
+    roads.renderOrder = h ? -3.5 : .25;
     // hologram surfaces blend with the camera behind them, so they are drawn bottom-up and before
     // everything else that is transparent (drone glows, trails, markers)
     slab.renderOrder = h ? -6 : 0;
@@ -714,6 +730,7 @@ export const buildCity = (data) => {
     buildings.renderOrder = h ? -1 : 0;
     beacons.visible = h;
     setDistrict(h);
+    setQuay?.(h);
     setPromenade?.(h);
     setCanopy(h);
     gardenDusk.value = +h;

@@ -219,6 +219,9 @@ function canopyMaterial(terrain,globals) {
         if(leaf>.5 && branches<.316+.371*fringe*fringe)discard;
         float variation=mix(bark,clamp(branches*2.36-.75,.35,1.68),leaf);
         vec3 base=vColor*variation;
+        if(vPos.x<-425. && vPos.z<680. && vPos.z>-468.){
+          base*=vec3(.52,.48,.49);
+        }
         vec3 sunlit=base*vec3(1.22,1.07,.72)*(direct+.16*sky)*(1.-.74*light.r);
         vec3 skyShade=base*vec3(.43,.62,.74)*(.5+.68*sky);
         vec3 colour=mix(sunlit+skyShade,sunlit*vec3(.31,.235,.16)+skyShade*vec3(.146,.253,.479),uDusk);

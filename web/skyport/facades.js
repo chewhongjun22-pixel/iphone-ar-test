@@ -2,6 +2,7 @@
 // Coordinates stay in metres. The same facade is occupied at noon and at dusk.
 import * as THREE from 'three';
 import { sunSky, weatherMap } from './atmosphere.js';
+import { curtain } from './curtain.js';
 
 // Keep all wings of a named property in the same architectural family,
 // but give each wing its own interiors. Towers without a name inherit a
@@ -99,6 +100,8 @@ const vertex = /* glsl */ `
   attribute vec4 edge;
   attribute float seed;
   attribute vec2 skyline;
+  attribute vec4 frontage;
+  varying vec4 vFrontage;
   varying vec4 vEdge;
   varying vec4 vBuilding;
   varying vec3 vN;
@@ -106,6 +109,7 @@ const vertex = /* glsl */ `
   varying float vDepth;
   void main() {
     vEdge=edge;
+    vFrontage=frontage;
     vBuilding=vec4(seed,uv.x*52.0,skyline);
     vN=normal;
     vPos=position;
@@ -135,6 +139,7 @@ const surface = /* glsl */ `
 `;
 
 const wall = /* glsl */ `
+  ${curtain}
   void main() {
     float id=floor(vBuilding.x*4096.+.5);
     float variant=fract(id*.618034);
@@ -154,6 +159,12 @@ const wall = /* glsl */ `
     float sun=max(orientation,0.) * smoothstep(-6.,10.,vPos.y-vBuilding.w);
     float exposure=.5+.5*smoothstep(-42.,56.,vPos.y-vBuilding.z);
     exposure*=.64+.36*street;
+    if(vFrontage.x>.5) {
+      vec3 elevation=curtainWall(n,eye,rim,sun,exposure);
+      gl_FragColor=vec4(withFog(elevation),holoAlpha(.99,vPos.xz));
+      #include <colorspace_fragment>
+      return;
+    }
 
     // Six families: flush glass, fluted stone, ribbon offices, bronze
     // fins, deep residential galleries and blue-green double skin.
@@ -402,8 +413,9 @@ const roof = /* glsl */ `
     #include <colorspace_fragment>
   }`;
 
-export function architecture(common,uniforms,material) {
-  const maps={uOffice:{value:officeMap()},uSkyline:{value:skylineMap()},weather:{value:weatherMap()}};
+export function architecture(common,uniforms,material,glazing) {
+  const maps={uOffice:{value:officeMap()},uSkyline:{value:skylineMap()},weather:{value:weatherMap()},
+    uGlazing:{value:glazing}};
   function create(name,fragment) {
     const dark=material(surface+fragment,{vertexShader:vertex,uniforms:maps});
     dark.name='Dusk '+name;

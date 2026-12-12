@@ -10,12 +10,20 @@ export const chapters=[
   ['ArtScience Museum',5.8,[-244,75,-253,-53,30,-245,43],[-164,58,-369,-33,37,-214,49]],
   ['Esplanade',5.4,[-292,94,-461,-404,31,-654,44],[-466,69,-425,-427,39,-633,46]],
   ['Merlion Park',5.3,[-464,32,-372,-565,12,-317,37],[-454,29,-274,-567,14,-321,35]],
-  ['Raffles Place',6.5,[-147,59,-108,-818,111,-289,55],[-289,83,-39,-929,126,-245,52]],
+  ['Raffles Place',6.5,[-57,122,-599,-697,119,-33,24.5],[-237,106,-358,-755,102,36,32.4]],
+  ['Fullerton Bay',6.8,[-398,85,249,-659,23,56,34],[-500,49,126,-654,16,54,31]],
   ['Last light',8.2,[702,377,211,15,129,20,49],[645,298,16,-74,152,-196,48]]
 ];
 export const duration=chapters.reduce((sum,x)=>sum+x[1],0);
 const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=(v,low,high)=>Math.max(low,Math.min(high,v));
+
+// Shared links open the two new waterfront views. The Watch button always
+// starts at the first shot, including when returning to the hangar.
+export function tourStart(view){
+  const title=view==='skyline'?'Raffles Place':view==='fullerton'?'Fullerton Bay':null;
+  return Math.max(0,chapters.findIndex(([label])=>label===title));
+}
 
 export function chapterTime(index) {
   let seconds=0;
@@ -93,6 +101,13 @@ export function tourPose(camera,drone,width,height,elapsed,dt){
   const aspect=width/height;
   pose[1]+=Math.sin(u*Math.PI)*2;
   pose[6]+=clamp((1.28-aspect)*31,0,27);
+  // Leave a strip of water for the transport controls on landscape
+  // phones. Ease in through rotation so ultrawide crops keep the crowns.
+  if(name==='Raffles Place'){
+    const wide=clamp((aspect-1.48)/.62,0,1);
+    pose[4]-=14*wide;
+    pose[6]+=1.6*wide;
+  }
   shot(camera,pose,aspect);
   camera.userData.closeup=index===0;
   drone.mesh.visible=false;
@@ -100,8 +115,8 @@ export function tourPose(camera,drone,width,height,elapsed,dt){
     airframe(camera,drone,.101*Math.cos(u*Math.PI),.035+.026*Math.sin(u*4.5),
       Math.min(aspect*.56,.582+.151*Math.sin(u*Math.PI)),.988-.627*u,.352+.023*Math.cos(u*6),
       .038+.062*Math.sin(u*5),t,dt);
-  }else if(index===1||index===10){
-    const last=index===10;
+  }else if(index===1||index===chapters.length-1){
+    const last=index===chapters.length-1;
     const size=last?mix(.39,.102,u):mix(.074,.191,u);
     airframe(camera,drone,(last?-.183:.23)*Math.sin(u*2+.4),-.103-.052*Math.cos(3*u),
       Math.min(size,aspect*.33),Math.PI+(last?.33:-.29)*Math.sin(u*Math.PI),.069,.123*Math.cos(u*5),t,dt);

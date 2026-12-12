@@ -20,6 +20,7 @@ const harmony=[
   [40,[56,59,61,66],[[.05,68,.73],[2.5,66,.61],[4,64,.72],[6,71,.62]]],
   [42,[57,61,64,68],[[.5,73,.94],[2,71,.63],[3.48,68,.75],[5.5,69,.67],[7,73,.72]]],
   [38,[54,57,61,64],[[0,74,.87],[1.5,76,.79],[3,78,.86],[4.55,76,.8],[6,71,.57],[7.46,68,.73]]],
+  [40,[52,57,59,66],[[.25,71,.77],[1.47,73,.69],[3.55,69,.79],[4.04,68,.81],[6.33,66,.65],[7.5,68,.61]]],
   [33,[52,57,59,61],[[0,69,.93],[1.5,64,.54],[3,61,.69],[4.52,57,.56]]]
 ];
 
@@ -29,11 +30,11 @@ function compose(){
     if(level<=0||t>=duration)return;
     score.push({type,t,key,length,level,pan,attack,decay,cents});
   };
-  const pulse=[0,.08,.42,.54,.57,.78,.18,.52,.79,1,0];
-  const depth=[.56,.70,.74,.78,.79,.92,.64,.75,.9,1,.72];
+  const pulse=[0,.08,.42,.54,.57,.78,.18,.52,.79,1,.43,0];
+  const depth=[.56,.70,.74,.78,.79,.92,.64,.75,.9,1,.82,.72];
   for(let i=0;i<harmony.length;i++){
     const [root,tones,melody]=harmony[i],start=chapterTime(i),beat=chapters[i][1]/8;
-    const lift=depth[i],drive=pulse[i],outro=i===10;
+    const lift=depth[i],drive=pulse[i],outro=i===chapters.length-1;
     const at=b=>start+b*beat;
     const keyAt=(b,k,v,pan)=>{
       const t=at(b);
@@ -57,7 +58,7 @@ function compose(){
     }
     for(const [b,k,v] of melody)keyAt(b,k,.115*v*(.74+.34*lift),-.12+.19*Math.sin(b+i));
     if(i===1||i===4||i===6||i===9||outro){
-      const tone=[0,57,0,0,54,0,52,0,0,57,52][i];
+      const tone=[0,57,0,0,54,0,52,0,0,57,0,52][i];
       note('bow',at(1.22),tone,beat*5.95,.065*lift,.37,1.12,.096,2);
     }
     if(!drive)continue;
@@ -80,7 +81,7 @@ function compose(){
       note('air',at(k+.527),0,.2,.020*drive*(k%2?.72:1),k%2?-.46:.46,.025,15);
     }
   }
-  for(const i of [1,3,5,7,9,10]){
+  for(const i of [1,3,5,7,9,chapters.length-1]){
     const edge=i%3===0?-.54:.52;
     note('swell',chapterTime(i)-2.3,0,3.9,.031,edge,2.25,.015);
     note('felt',chapterTime(i)-1.92,harmony[i][1][2],3.5,.039,-edge,1.89,.06,-5.3);

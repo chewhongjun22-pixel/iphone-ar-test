@@ -441,14 +441,17 @@ h1{font-size:clamp(51px,5.4vw,80px);margin:12px 0 24px;line-height:1.06;letter-s
  background:linear-gradient(180deg,#04091cb8,transparent 26%,transparent 73%,#04091699)}
 .tourHeading{width:100%;justify-content:space-between;text-shadow:0 1px 8px #07101d99}
 #counter{font:500 12px var(--mono);letter-spacing:.15em;color:#ffd4b4}
-#locationName{margin:5px 0;font-size:clamp(24px,3.4vw,52px);letter-spacing:-.055em;line-height:1.07}
+#locationName{margin:5px 0;font-size:clamp(24px,3.4vw,52px);letter-spacing:-.055em;line-height:1.24}
 .tourDock{padding:5px;gap:3px;border:1px solid #eff7ff31;border-radius:17px;background:#080f20c9;backdrop-filter:blur(14px)}
-#tour .tourDock button{width:44px;height:42px;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+#tour button{min-width:44px;height:44px}
+#tour .tourDock button{width:44px;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+#tour button:enabled:active{transform:none}
+#tour button:enabled:active svg{opacity:.68}
 #tour #playback{color:var(--orange);background:#fff1}
 #prevSite svg{transform:rotate(180deg)}
 #tourTime svg{color:#ffd9aa}
 #tourMusic[aria-pressed=true] svg{color:#ffad71}
-@media(max-width:380px){#tour .tourDock button{width:39px}}
+@media(max-width:350px){.tourDock{padding:4px;gap:2px}}
 .tourProgress{position:absolute;bottom:0;left:0;right:0;height:3px;background:#0d1927b0}
 #tourLine{background:#ffb77c;display:block;height:100%;transform-origin:left}
 #tour.clean{background:none;cursor:pointer}

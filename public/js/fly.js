@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lobbyPose,tourPose,duration,chapters,chapterTime } from './cinema.js';
+import { lobbyPose,tourPose,tourStart,duration,chapters,chapterTime } from './cinema.js';
 import { createWorld } from './world.js';
 import { Drone,droneView } from './drone.js';
 import { sfx } from './sfx.js';
@@ -670,9 +670,9 @@ function cleanTour(clean){
   byId('tour').classList.toggle('clean',clean);
   if(clean)byId('tour').focus?.();else byId('playback').focus?.();
 }
-function startTour(){
+function startTour(index=0){
   if(!world||game||tour)return;
-  tour={time:0,index:0,paused:false,clean:false};
+  tour={time:chapterTime(index),index,paused:false,clean:false};
   byId('hangar').hidden=true;byId('tour').hidden=false;
   playback(false);cleanTour(false);
   globalThis.deskMode?.('tour');
@@ -686,7 +686,7 @@ function seek(inc){
   const next=(tour.index+inc+chapters.length)%chapters.length;
   tour.index=next;tour.time=chapterTime(next);syncMusic();
 }
-byId('watch').onclick=startTour;
+byId('watch').onclick=()=>startTour();
 byId('endTour').onclick=endTour;
 byId('nextSite').onclick=()=>seek(1);
 byId('prevSite').onclick=()=>seek(-1);
@@ -1040,10 +1040,11 @@ async function start(){
     world.render(tour?tour.time+11:t);
     requestAnimationFrame(tick);
   }
+  // Share links should paint the requested shot on the first frame.
+  if(query.has('tour'))startTour(tourStart(query.get('tour')));
   tick(previous);
   byId('watch').disabled=byId('hangarTime').disabled=false;
   byId('launch').disabled=byId('lesson').disabled=false;
-  if(query.has('tour'))startTour();
   const ar=byId('launchAR');
   if(ar){
     ar.disabled=false;

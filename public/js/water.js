@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { roofHeight } from './skyline.js';
 
 // One map for the water shader, quays, and the land mask. Red measures
-// shoreline proximity and alpha identifies wet spots.
+// shoreline proximity, green stores soft shadows and alpha identifies wet spots.
 // The origin matches uBounds in city.js (west, north in east/south metres).
 export function makeHarbourMap(data) {
   const size=1024, pixels=new Uint8Array(size*size*4);
@@ -59,6 +60,8 @@ export function makeHarbourMap(data) {
 // elevation. Turning or zooming reuses the strip. Only movement requires an
 // update. RG holds facade shading and lit windows in 192 KiB.
 export function reflectionStrip({buildings}) {
+  const tones={sail:173,quay:115,centre:138,oue:62,tung:57,ocean:160,
+    maybank:146,bank:158,union:84,republic:97,raffles:199,land:174,uob:185};
   const width=1024, height=96, angle=width/(2*Math.PI), rise=height*2/Math.PI;
   const eye=new THREE.Vector3(), camera=new THREE.Vector3();
   const uniforms={uStrip:{value:null}, uStripEye:{value:eye}};
@@ -74,12 +77,16 @@ export function reflectionStrip({buildings}) {
       map.generateMipmaps=true;
       map.wrapS=THREE.RepeatWrapping;
       uniforms.uStrip.value=map;
-      for(const {p,h,m=0,n} of buildings) {
-        if(h<18)continue;
+      for(const building of buildings) {
+        const {p,h,m=0,n,site}=building;
+        if(h<18 && (h<8||p[0]<-830||p[0]>-550||Math.abs(p[1])>330))continue;
         let x=0,z=0;
         for(let i=0;i<p.length;i+=2){x+=p[i];z-=p[i+1];}
-        blocks.push({x:2*x/p.length,z:2*z/p.length,p,h,m,d:0,
-          seed:blocks.length+1,hotel:n?.startsWith('Marina Bay Sands Tower')});
+        const caps=site?new Float32Array(p.length/2):null;
+        if(caps)for(let k=0;k<p.length;k+=2)caps[k/2]=roofHeight(building,p[k],-p[k+1]);
+        const hotel=n?.startsWith('Marina Bay Sands Tower');
+        blocks.push({x:2*x/p.length,z:2*z/p.length,p,h,m,d:0,caps,
+          seed:blocks.length+1,hotel,tone:hotel?211:tones[site]??(h<20?188:89+blocks.length%87)});
       }
     } else if(shift<1 || (shift<900 && now-previous<132))return;
     previous=now;
@@ -93,14 +100,15 @@ export function reflectionStrip({buildings}) {
     }
     visible.sort((a,b)=>b.d-a.d);
     const altitude=Math.max(.01,eye.y-.35);
-    for(const {x,z,p,h,m,d,seed,hotel} of visible) {
+    for(const {x,z,p,h,m,d,seed,hotel,caps,tone} of visible) {
       const ax=(x-eye.x)/d,az=(z-eye.z)/d;
       // Tangent coordinates keep footprints spanning the wrap seam intact.
-      let left=0,right=0,near=d;
+      let left=0,right=0,near=d,lh=h,rh=h;
       for(let i=0;i<p.length;i+=2) {
         const dx=p[i]-x,dz=-p[i+1]-z;
         const side=az*dx-ax*dz;
-        left=Math.min(left,side);right=Math.max(right,side);
+        if(side<left){left=side;lh=caps?.[i/2]??h;}
+        if(side>right){right=side;rh=caps?.[i/2]??h;}
         near=Math.min(near,d+ax*dx+az*dz);
       }
       if(near<=0)continue;
@@ -108,16 +116,18 @@ export function reflectionStrip({buildings}) {
       const a=Math.round((middle+Math.atan2(left,d))*angle);
       const b=Math.round((middle+Math.atan2(right,d))*angle);
       const lo=Math.round(Math.atan2(altitude+m,d)*rise);
-      const hi=Math.round(Math.atan2(altitude+h,near)*rise);
-      const shade=175+seed%79;
+      const riseLeft=Math.atan2(altitude+lh,near)*rise;
+      const riseRight=Math.atan2(altitude+rh,near)*rise;
       const glow=hotel?225:h>170?128:91;
-      for(let row=lo;row<hi;row++) {
-        // A stable window pattern with a warmer band at each crown.
-        const crown=row===hi-1 && h>60;
-        for(let col=a;col<b;col++) {
+      for(let col=a;col<b;col++){
+        const u=(col+.5-a)/(b-a);
+        const hi=Math.min(height,Math.round(riseLeft+(riseRight-riseLeft)*u));
+        const shade=tone*(u<.23?.84:u>.86?1.07:1);
+        for(let row=lo;row<hi;row++){
+          const crown=row===hi-1 && h>60;
           const offset=2*(row*width+(col&(width-1)));
           const cell=Math.imul(Math.imul(row-lo+seed,393241)^(col-a),1597334677)>>>24;
-          pixels[offset]=shade;
+          pixels[offset]=Math.min(255,shade*(.93+.00079*cell)+(crown?21:0));
           pixels[offset+1]=crown?180:cell>132?glow:cell>>2;
         }
       }
@@ -187,14 +197,15 @@ export const waterFragment=/* glsl */ `
   vec3 skyline(vec2 wobble, vec3 sky, float night, float footprint) {
     vec3 ray=vPos-uStripEye;
     vec2 uv=vec2(atan(ray.x,ray.z+.00001)*.15915494,atan(-ray.y,length(ray.xz))*.63661977);
-    uv+=wobble*vec2(.0039,.042);
+    uv+=wobble*vec2(.0031,.038);
     // Resolve reflected panes in groups. A tiny wave can otherwise swap
     // one bright office for a dark window every frame on the same pixel.
-    float lod=.5+1.15*smoothstep(.04,1.12,footprint);
+    float lod=.48+.91*smoothstep(.04,1.42,footprint);
     vec2 facade=textureLod(uStrip,uv,lod).rg;
-    vec3 glass=facade.r*mix(vec3(.14,.245,.345),vec3(.014,.036,.072),night);
-    glass+=facade.g*mix(vec3(.095,.135,.16),vec3(.56,.25,.095),night);
-    return mix(sky,glass,smoothstep(.01,.72,facade.r));
+    vec3 stone=vec3(.343,.421,.428)*facade.r*facade.r;
+    vec3 glass=mix(stone,facade.r*vec3(.018,.041,.094),night);
+    glass+=facade.g*mix(vec3(.038,.05,.053),vec3(.65,.331,.126),night);
+    return mix(sky,glass,smoothstep(0.,.205,facade.r));
   }
 
   void main() {
@@ -275,16 +286,17 @@ export const waterFragment=/* glsl */ `
     }
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.
-    vec3 deep=mix(vec3(.019,.061,.066),vec3(.001,.025,.053),night);
-    vec3 shoal=mix(vec3(.06,.186,.147),vec3(.003,.099,.127),night);
+    vec3 deep=mix(vec3(.019,.051,.049),vec3(.001,.025,.053),night);
+    vec3 shoal=mix(vec3(.053,.122,.097),vec3(.003,.099,.127),night);
     float currentBand=texture2D(uRipples,(p+vec2(t*.13,.0))/1180.).a;
     vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
       (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;
-    float scatter=mix(.155,.32,night);
-    vec3 col=mix(body,reflected*mix(vec3(.81,.86,.81),vec3(.88,.98,1.),night),scatter+(.57-.14*night)*fresnel);
-    col*=mix(vec3(1.),vec3(.50,.65,.81),occlusion(vPos)*(1.-night));
-    col*=clamp(.99+.14*crest+.13*wobble.y,.74,1.26);
+    float scatter=mix(.183,.32,night);
+    vec3 col=mix(body,reflected*mix(vec3(.84,.87,.787),vec3(.88,.98,1.),night),scatter+(.51-.08*night)*fresnel);
+    float shadow=harbour.g*(1.-night);
+    col*=mix(vec3(1.),vec3(.738,.803,.887),shadow);
+    col*=clamp(1.+.09*crest+.082*wobble.y,.76,1.24);
 
     // Sun glitter is long along the reflected light path and narrow across
     // it. Broaden the lobe as a pixel grows, conserving its total brightness.
@@ -304,10 +316,10 @@ export const waterFragment=/* glsl */ `
     float glitter=.75*b.g+.42*c.b+.29*a.g+.33*crest;
     float sparks=smoothstep(.12,.72,glitter)+.55*smoothstep(.62,1.06,glitter);
     float lightPath=track*(.12+.94*sparks)*exp(-2.4*max(.0,eye.y-.13));
-    col+=peach*(1.84*shine+.35*ribbon+night*lightPath);
+    col+=peach*(1.56*shine+.31*ribbon+night*lightPath)*(1.-.84*shadow);
     col+=vec3(.023,.053,.06)*smoothstep(.51,.97,crest+abs(wobble.x)*.28);
     float flecks=smoothstep(.43,.89,crest+.18*breeze+.38*c.g+.54*d.g);
-    col+=vec3(.13,.179,.166)*flecks*(1.-night)*(.4+.6*fresnel)*(1.-smoothstep(.5,3.,footprint));
+    col+=vec3(.078,.099,.089)*flecks*(1.-night)*(.36+.64*fresnel)*(1.-smoothstep(.5,3.,footprint));
 
     // Wet edge, small capillary lines and sheltered reflections at the quays.
     float bank=shore*shore;

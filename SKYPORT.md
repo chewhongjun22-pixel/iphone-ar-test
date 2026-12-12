@@ -4,6 +4,10 @@ Fly a DL-01 over Marina Bay, race an eight-gate circuit or join friends in a sha
 
 **Start here.** Open [Skyport-Fly.html](preview/Skyport-Fly.html) in a WebGL 2 browser. Choose **Bay Sprint**, then **Chase** or **Tabletop AR** and **Launch flight**. No installation or account is needed for the single-player browser game. For two linked views on one laptop, open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view**.
 
+## See the waterfront
+
+Open [Raffles Place](https://chewhongjun.com/ar/?tour=skyline) to look across the bay or [Fullerton Bay](https://chewhongjun.com/ar/?tour=fullerton) to fly past the hotel, Clifford Pier and Customs House. These are views 10 and 11 of the 12-stop browser tour. Pause to inspect a building, switch between daylight and dusk with the moon button, or hide the controls for a clean view. Tap the scene to bring them back. Exit returns to the hangar.
+
 ## Race the bay
 
 In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Hold forward and tap **Face goal** or F after each gate to fly an accessible racing line. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
@@ -100,6 +104,12 @@ For a baseline timer comparison, append `--interval` to the endurance command an
 ## Landmark sources
 
 The five iPhone stamps use information from [ArtScience Museum](https://www.marinabaysands.com/museum/about-us/sustainability.html), [Visit Singapore](https://www.visitsingapore.com/neighbourhood/featured-neighbourhood/marina-bay/merlion-park/), [Singapore Flyer](https://www.singaporeflyer.com/en/fun-facts), [Gardens by the Bay](https://www.gardensbythebay.com.sg/content/dam/gbb-2021/image/book-a-venue/venues/silver-leaf/custom/GB_Venue_Spaces_Brochure_LoRes_%2820220307%29.pdf#page=3) and [Marina Bay Sands](https://www.marinabaysands.com/attractions/infinity-pool.html).
+
+### Raffles Place and Collyer Quay
+
+The browser renderer uses local OpenStreetMap footprints. The tower profiles, room layouts, reflections and pier details are modelled approximations. The camera for the skyline comparison was matched to [this 2017 photograph from The Straits Times](https://www.straitstimes.com/business/economy/singapore-to-release-q4-full-year-advance-gdp-estimates-on-jan-2). The skyline blends several dates. In particular, the model stops [8 Shenton Way](https://www.som.com/projects/8-shenton-way/) at a lower setback. The 155 m cut is an artistic choice and does not indicate current construction progress.
+
+Waterfront references include [DP Architects on The Fullerton Bay Hotel](https://www.dpa.com.sg/projects/the-fullerton-bay-hotel/), [an aerial photograph of its pool and terraces](https://secure.s.forbestravelguide.com/img/properties/the-fullerton-bay-hotel-singapore/extra-large/the-fullerton-bay-hotel-singapore-aerial.jpg), [URA on the Fullerton Building](https://www.ura.gov.sg/conservation/find-a-building/conservation-portal/071-fltbdg/) and [OUE Bayfront](https://www.ouereit.com/oue-bayfront.html). Tower references include [One Raffles Quay](https://www.kpf.com/project/one-raffles-quay), [The Sail](https://www.bouygues-construction.com/en/sectors/residential/new-build/the-sail-marina-bay), [Marina Bay Financial Centre](https://www.skyscrapercenter.com/complex/163), [Ocean Financial Centre](https://www.keppel.com/realestate/sg/Work/Ocean-Financial-Centre/), [CapitaGreen](https://capitagreensingapore.com/specifications.html) and [CapitaSpring](https://www.riba.org/explore/awards/international-awards/international-regional-awards/asia-pacific-awards/2025/capitaspring/). The browser generates its own glass and material textures. The reference photographs are neither packaged nor requested at runtime.
 
 ## Credits
 

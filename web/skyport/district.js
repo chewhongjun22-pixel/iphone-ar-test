@@ -2,9 +2,11 @@
 // is batched by material rather than per building, including the iOS export.
 import * as THREE from 'three';
 import { facadeSeed } from './facades.js';
+import { filterFixtures } from './quay-finishes.js';
 
 const box = new THREE.BoxGeometry();
 const deliveryPad = /^(One Raffles Place Tower 1|Marina Bay Financial Centre Tower 1|Millenia Tower)$/;
+const flatOfficeRoofs=new Set(['bank','tung','maybank','land','quay','union','oue','arcade','chevron','china']);
 const palette = [0xffc487, 0x99ccff, 0xffe3ba, 0x97c7cf, 0xff9969, 0xe9dfff];
 const metal = [0x859cac, 0xc2c3c1, 0x68849f, 0xb38058, 0xbfb9ae, 0x658a9b];
 const hash = x => { const h = Math.sin(x * 56.23) * 14812.56; return h - Math.floor(h); };
@@ -107,7 +109,10 @@ function highRiseScreen(side,h,bronze,solid,lights) {
 }
 
 function roofDetails(buildings, solid, lights) {
-  for (const { p, n, h, m = 0 } of buildings) {
+  for (const { p, n, h, m = 0, site } of buildings) {
+    // Selected flat roofs still have plant rooms. Sloped roofs and the
+    // planted crowns use their own architecture in the waterfront batch.
+    if(site&&!flatOfficeRoofs.has(site))continue;
     const height = h - m;
     if (height < 12 || h < 12) continue;
     const sides = edges(p);
@@ -123,7 +128,7 @@ function roofDetails(buildings, solid, lights) {
     const bronze=n==='Marina Bay Tower', lantern=n==='One Raffles Quay North Tower';
     // From CCW source polygons, exterior is to the right in (east,north)
     // and to the left in (east,south). Overhangs are limited to 0.8 m.
-    for (const { x, z, len, angle, dx, dz } of sides) {
+    if(!site)for (const { x, z, len, angle, dx, dz } of sides) {
       if (len < 6) continue;
       const mx = x + dx / 2, mz = z + dz / 2;
       if(bronze || lantern) highRiseScreen({x,z,len,angle,dx,dz},h,bronze,solid,lights);
@@ -187,7 +192,7 @@ function roofDetails(buildings, solid, lights) {
         const offset=v+.117*r;
         lights.block(cx-s*offset,h+1.44,cz+c*offset,r*1.18,.5,.22,a,0xffcc90,.31);
       }
-    } else if(kind===3||kind===4) {
+    } else if(!site&&(kind===3||kind===4)) {
       // A rooftop terrace, with a planted perimeter and brass path lights,
       // distinguishes residential and hospitality from the office roofs.
       deck(0,0,.22,r*1.44,r*1.10,.23,0x9d8a74);
@@ -235,13 +240,19 @@ function promenade(data, solid, lights) {
       const mx = x + dx/2, mz = z + dz/2;
       if (mx < xmin + 3 || -mz < zmin + 3 || mx > xmax - 3 || -mz > zmax - 3 || len < 1) continue;
       const central = mx < 350 && mz > -800 && mz < 410;
-      solid.block(mx, 0.65, mz, len+0.6, 1.32, central ? 6 : 3, angle, central ? 0xd2bca1 : 0x998e7e);
-      if (central) lights.block(mx, 1.36, mz, len, 0.15, 1.2, angle, 0xffba72, 0.48);
+      const quay=mx>-740 && mx<-495 && mz>-350 && mz<255;
+      // The original six-metre path wrapped the narrow piers as well as
+      // the promenade. Keep their piles exposed below a slim stone coping.
+      const pier=quay && mz>-19 && mz<182;
+      solid.block(mx, 0.65, mz, len+.28, 1.32, pier ? 1.14 : quay ? 3.34 : central ? 6 : 3, angle,
+        quay ? 0x9f9b8f : central ? 0xd2bca1 : 0x998e7e);
+      if (central) lights.block(mx, 1.36, mz, len, 0.15, quay?.25:1.2, angle, 0xffba72, 0.48);
+      if (pier && mx>-689) continue;
       const count = Math.round(len / (central ? 27 : 55));
       for (let i = 0; i < count; i++) {
         const q = (i+0.5)/count, u = x+dx*q, v = z+dz*q;
-        solid.block(u, 2.9, v, 0.42, 3.4, 0.42, angle, 0x49515a);
-        lights.block(u, 4.75, v, 1.5, 1.02, 1.5, angle, 0xffe0af, 1.45);
+        solid.block(u, 2.94, v, quay?.16:.42, 3.56, quay?.16:.42, angle, 0x49515a);
+        lights.block(u, 4.75, v, quay?.57:1.5, quay?.32:1.02, quay?.57:1.5, angle, 0xffe0af, 1.45);
       }
     }
   }
@@ -263,12 +274,13 @@ function promenade(data, solid, lights) {
   }
 }
 
-export function addDistrict(group, data, buildings) {
+export function addDistrict(group, data, buildings,px) {
   const roof = batch('roofscape'), crown = batch('crownLights', true);
   const edge = batch('boardwalk'), lamps = batch('quayLights', true);
   roofDetails(buildings, roof, crown);
   promenade(data, edge, lamps);
   const solids = [roof.mesh(), edge.mesh()], lights = [crown.mesh(), lamps.mesh()];
+  if(px)for(const fixtures of lights)filterFixtures(fixtures,px);
   group.add(...solids, ...lights);
   return night => {
     solids[0].material.color.set(night?0x8397b5:0xf2f4ff);

@@ -115,8 +115,26 @@ test('six launches animate on shared water materials and switch their lights wit
   const traffic=createWaterfront(scene,city,data);
   const wakes=scene.getObjectByName('Launch wakes'),pier=scene.getObjectByName('Pier reflections');
   const lights=scene.getObjectByName('Navigation and promenade lights');
+  const launch=scene.getObjectByName('Bay and river traffic').children.find(m=>m.geometry.attributes.beam);
+  const {beam,position}=launch.geometry.attributes;
+  assert.equal(beam.count,position.count);
+  assert.ok(beam.array.every(v=>Number.isFinite(v)&&v>0));
+  assert.ok(beam.array.some(v=>v<.1)&&beam.array.some(v=>v>4));
+  const hullProgram={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <opaque_fragment>'};
+  launch.material.onBeforeCompile(hullProgram);
+  assert.equal(hullProgram.uniforms.uLaunchNight,wakes.material.uniforms.night);
+  assert.equal(hullProgram.uniforms.uLaunchPx,city.layers.water.userData.harbour.uPx);
   assert.ok(pier.count>50);
   assert.equal(lights.geometry.attributes.position.count,pier.count+6*4);
+  const lanterns=city.group.getObjectByName('Fullerton · lights').userData.shoreLights;
+  const transform=new T.Matrix4(),point=new T.Vector3();
+  assert.ok(lanterns.length>=20 && lanterns.length<=32);
+  for(let i=0;i<lanterns.length;i++){
+    const {x,z}=lanterns[i];
+    pier.getMatrixAt(i,transform);
+    point.setFromMatrixPosition(transform);
+    assert.ok(Math.hypot(point.x-x,point.z-z)<.001,'light path must start at its modelled fixture');
+  }
   assert.equal(pier.material.uniforms.uShore,uShore);
   assert.equal(wakes.material.uniforms.uRipples,uRipples);
   traffic.update(0);

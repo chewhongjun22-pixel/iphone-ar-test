@@ -97,7 +97,7 @@ export function createSky() {
         vec3 dusk=mix(mix(horizon,vec3(.72,.46,.584),smoothstep(-.04,.155,h)),blue,smoothstep(.035,.295,h));
         dusk=mix(dusk,vec3(.038,.07,.186),1.-exp(-max(h-.244,0.)*3.8));
         dusk+=vec3(.445,.235,.08)*glow+vec3(.12,.044,.012)*sunward*exp(-h*5.);
-        vec3 day=mix(vec3(.915,.943,.967),vec3(.295,.578,.81),1.-exp(-h*4.65));
+        vec3 day=mix(vec3(.803,.846,.882),vec3(.242,.483,.687),1.-exp(-h*5.02));
         day=mix(day,vec3(.094,.297,.578),smoothstep(.19,.98,h));
         vec3 col=mix(day,dusk,night);
         // Small disc with a narrow aureole and a low scattering tail.
@@ -110,7 +110,7 @@ export function createSky() {
           vec3 wisps=texture2D(weather,high).rgb;
           float ice=smoothstep(.42,.76,wisps.r+.16*(wisps.g-.46));
           col=mix(col,vec3(.95,.992,1.),.38*ice*smoothstep(.046,.24,h));
-          vec3 clouds=mix(vec3(.54,.702,.817),vec3(1.,1.,.98),lit);
+          vec3 clouds=mix(vec3(.399,.513,.635),vec3(.977,.972,.958),lit);
           clouds+=vec3(.11,.076,.028)*sunward*(.42+lit)*(1.-cover*.48);
           col=mix(col,clouds,cover*(.96-.25*glow));
           col+=vec3(.12,.089,.049)*sunward*exp(-5.*h);
