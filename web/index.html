@@ -47,6 +47,13 @@
   </svg>
   <video id="lens" muted playsinline aria-hidden="true"></video>
   <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
+  <svg id="explorePlot" hidden aria-hidden="true">
+    <path id="circuitLine"/>
+    <path id="circuitStops"/>
+    <path id="upcoming"/>
+    <path id="flown"/>
+    <g id="stopPin"><circle r="5.5"/><circle r="2.5"/></g>
+  </svg>
   <dialog id="restoreScene" aria-labelledby="restoreTitle" aria-describedby="restoreHelp">
     <h2 id="restoreTitle">Restoring the city…</h2>
     <p id="restoreHelp">The game will resume automatically.</p>
@@ -65,7 +72,7 @@
       <h1>Marina Bay<span class="cityName">Singapore</span></h1>
       <div id="missions" role="group" aria-label="Mission">
         <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
-          <span>Explore<small>Scan five landmarks around the bay.</small></span></button>
+          <span>Explore<small>Follow the drone or fly to five landmarks.</small></span></button>
         <button type="button" data-mission="delivery" aria-pressed="false"><svg><use href="#delivery"/></svg>
           <span>Delivery<small>Carry parcels between rooftops.</small></span></button>
         <button type="button" data-mission="tag" aria-pressed="false"><svg><use href="#tag"/></svg>
@@ -73,10 +80,10 @@
         <button type="button" data-mission="sprint" aria-pressed="false"><svg><use href="#sprint"/></svg>
           <span>Sprint<small>Race through eight gates against the clock.</small></span></button>
       </div>
-      <p id="missionHint" aria-live="polite">Scan five landmarks around the bay.</p>
+      <p id="missionHint" aria-live="polite">Follow the drone or fly to five landmarks.</p>
       <div class="launches">
         <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Loading city…</span></button>
-        <button type="submit" id="launch" disabled><span>Fly in 3D</span><svg><use href="#arrow"/></svg></button>
+        <button type="submit" id="launch" disabled><span>Explore map</span><svg><use href="#arrow"/></svg></button>
       </div>
       <p id="privacy">AR uses your camera and motion. Video stays on your device.</p>
       <p id="fault" hidden role="alert"></p>
@@ -184,6 +191,10 @@
         <b id="stickAxis">Pitch / Roll</b><small>W A S D</small>
       </div>
     </div>
+    <div id="exploreDock" hidden>
+      <button id="pauseGuide" aria-label="Pause guided flight" title="Pause guided flight"><svg><use href="#pause"/></svg></button>
+      <button id="pilotGuide" title="Take the controls"><svg><use href="#align"/></svg>Fly</button>
+    </div>
     <div class="bottom">
       <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg><span id="faceLabel">Face goal</span></button>
       <div class="metrics">
@@ -201,7 +212,7 @@
       <button id="resumeFlight" aria-label="Resume flight"><svg><use href="#close"/></svg></button>
     </div>
     <div id="modeChoices"></div>
-    <p id="modeNote">Changing modes starts a new round and keeps your view.</p>
+    <p id="modeNote">Changing modes starts a new round. Explore opens a guided map. Move either stick to take control.</p>
   </dialog>
   <dialog id="complete">
     <p class="eyebrow">MISSION COMPLETE</p>

@@ -2,6 +2,8 @@
 
 Fly a DL-01 over Marina Bay, race an eight-gate circuit or join friends in a shared room. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
 
+**Explore on your phone.** Open [the floating map](https://chewhongjun.com/ar/?mission=explore). The drone starts tracing a loop over the skyline as soon as the city loads. Tap **Explore map** to follow the five stops, or **Start AR** to see the same flight over your camera view.
+
 **Start here.** Open [Skyport-Fly.html](preview/Skyport-Fly.html) in a WebGL 2 browser. Choose **Bay Sprint**, then **Chase** or **Tabletop AR** and **Launch flight**. No installation or account is needed for the single-player browser game. For two linked views on one laptop, open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view**.
 
 ## See the waterfront
@@ -21,7 +23,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. Choose **Start AR** to put the model over the camera view or **Fly in 3D** to launch without opening the camera. For a quick tabletop round without the camera, open [Air tag](https://chewhongjun.com/ar/?mission=tag&view=table) and tap **Tabletop**. Use the moon icon or open settings to switch to dusk.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. The dotted circuit links ArtScience Museum, Merlion Park, Singapore Flyer, Supertree Grove and Sands SkyPark. The orange dot marks the next stop. Drag the map to turn it, pinch to zoom, and use pause or play at any point. With reduced motion enabled, tap play to start the drone.
+
+**Take control.** In Explore, tap **Fly** to line up with the next landmark or move either stick to fly from the current position. Tap **3D** for a chase view. Guiding the drone is optional. Watching the loop earns no points. Once you take over, hover at each of the five stops to score. To restart the guide, select **Explore** again in the mode picker. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
+
+Delivery, Air tag and Sprint open in manual flight. For a quick tabletop round without the camera, open [Air tag](https://chewhongjun.com/ar/?mission=tag&view=table) and tap **Tabletop**. Use the moon icon or open settings to switch to dusk.
 
 In standalone tabletop, push the right stick in the direction you want to move on screen. That still works after you drag the map around or tilt the phone. Release to brake and hover. The left stick turns the nose and changes altitude. The small orange arrow marks the nose. The arrow beside the distance shows which way to push the right stick. In Air tag, get within 45 m of the blue drone in the cyan brackets. Match its height using the up or down cue.
 

@@ -26,7 +26,9 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 ## Standalone Skyport
 
-Skyport opens in daylight. Choose Explore, Delivery, Air tag or Sprint. **Start AR** requests camera and motion access on the tap. Denying access leaves the model usable by touch. Drag to orbit it, pinch inward for the full map, and use **Recenter** to return to the waterfront. **3D** switches to chase flight and stops the camera. **Fly in 3D** starts without requesting any device permissions. Open settings for dusk lighting, the flight lesson, gentle steering, colour and graphics options.
+[Explore](https://chewhongjun.com/ar/?mission=explore) opens in daylight with a drone flying over a floating map of Singapore. Tap **Explore map** for the guided circuit. Drag to orbit, pinch to zoom, or use **Recenter** to see the whole city again. Pause to look around. If reduced motion is enabled, press play to begin. Tap **Fly** or move either stick to take over and scan the five landmarks yourself.
+
+**Start AR** requests camera and motion access. Denying access leaves the map usable by touch. **3D** switches to manual chase flight and stops the camera. You can also [start Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase). Delivery, Air tag and Sprint still open in manual flight. Open settings for dusk lighting, the flight lesson, gentle steering, colour and graphics options.
 
 The left stick turns and climbs. The right stick moves forward, back and sideways. Release both to hover. On a small screen, steering tucks away the extra flight controls and idle sticks fade. Tap the corner icon at the top left or press **H** to restore the controls for this flight. In 3D you can also tap the scenery. The red stop button stays available while the camera is running.
 

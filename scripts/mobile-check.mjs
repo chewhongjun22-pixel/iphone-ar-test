@@ -116,8 +116,17 @@ try {
     }
   }
   await measure('hangar');
+  assert.equal((await page.locator('#launch').innerText()).trim(),'Explore map');
   await page.locator('#launch').click();
   await page.waitForSelector('#hud:not([hidden])');
+  await page.waitForSelector('.tableMode #hud.guided #exploreDock');
+  await measure('guided map');
+  const pause=page.locator('#pauseGuide');
+  const playLabel=await pause.getAttribute('aria-label');
+  await pause.tap();
+  assert.notEqual(await pause.getAttribute('aria-label'),playLabel);
+  await page.locator('#table').tap();
+  await page.waitForSelector('#exploreDock[hidden]',{state:'attached'});
   for(const [width,height] of [[393,710],[393,767],[767,393],[393,710]]){
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));

@@ -145,7 +145,35 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.ok(connections.every(c=>c.readyState===3));
   }
   if(!standalone)$('callsign').value='Kite 27';
+  else{
+    const start=drone.position.clone();
+    assert.equal($('launch').querySelector('span').textContent,'Explore map');
+    assert.ok(document.body.classList.contains('mapPreview'));
+    step(8,50);
+    assert.ok(start.distanceTo(drone.position)>20,'the hangar shows the moving aircraft');
+  }
   launch('explore');
+  if(standalone){
+    assert.equal($('exploreDock').hidden,false);
+    assert.ok(scene.getObjectByName('Floating bay').visible);
+    assert.equal($('plot').hasAttribute('hidden'),true);
+    assert.equal($('table').getAttribute('aria-pressed'),'true');
+    assert.equal($('pauseGuide').getAttribute('aria-label'),'Pause guided flight');
+    $('pauseGuide').click();
+    const held=drone.position.clone();
+    step(10,70);
+    assert.ok(held.distanceTo(drone.position)<.001);
+    assert.equal($('pauseGuide').getAttribute('aria-label'),'Resume guided flight');
+    $('pauseGuide').click();step(5,60);
+    assert.ok(held.distanceTo(drone.position)>10);
+    $('pauseGuide').click();
+    const at=drone.position.clone();
+    $('table').click();step();
+    assert.ok(at.distanceTo(drone.position)<.001,'3D starts at the paused map position');
+    assert.equal($('exploreDock').hidden,true);
+    assert.ok(!scene.getObjectByName('Floating bay').visible);
+    assert.equal(Number($('score').textContent),0);
+  }
   assert.equal(allocations,1);
   assert.deepEqual(viewport,[0,0,390,844]);
   globalThis.innerHeight=710;step();
@@ -223,6 +251,12 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('faceLabel').textContent,'Line up');
     assert.doesNotMatch(html,/<g id="plotPilot"><circle/,'no badge covers the aircraft');
     const rotated=camera.position.clone();
+    $('centerTable').click();step();
+    assert.ok(home.distanceTo(camera.position)<.01);
+    assert.ok(hover.distanceTo(drone.position)<.01);
+    sky.onpointerdown({pointerId:6,clientX:150,clientY:200});
+    sky.onpointermove({pointerId:6,clientX:280,clientY:220});
+    sky.onpointerup({pointerId:6});step();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
     assert.equal($('modeChoices').childNodes.length,4);
     $('hudToggle').click();
@@ -237,20 +271,30 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.equal($('modePicker').open,false);
       assert.match($('objective').textContent,title);
       assert.equal($('hud').classList.contains('compact'),true);
-      assert.ok(camera.position.distanceTo(rotated)<.01);
+      if(id==='explore')assert.equal($('exploreDock').hidden,false);
+      else assert.ok(camera.position.distanceTo(rotated)<.01);
       assert.equal($('countdown').hidden,id!=='sprint');
       assert.equal($('round').textContent,id==='sprint'?'0:00.00':'');
       assert.equal(choices.find(c=>c.dataset.mission===id).getAttribute('aria-pressed'),'true');
     }
     assert.equal(mediaRequests,0);
-    key('KeyM');step();
+    const stopped=drone.position.clone();
+    key('KeyM');step(20);
+    assert.ok(stopped.distanceTo(drone.position)<.001,'the picker pauses the guide');
     assert.equal(pick('explore').getAttribute('aria-pressed'),'true');
     $('resumeFlight').click();
     $('hudToggle').click();
+    $('pauseGuide').click();
+    $('pilotGuide').click();step();
+    assert.equal($('exploreDock').hidden,true);
+    assert.equal(Number($('score').textContent),0);
+    assert.match($('objective').textContent,/Scan/);
+    assert.ok(stopped.distanceTo(drone.position)<.001);
+  }else{
+    $('centerTable').click();step();
+    assert.ok(home.distanceTo(camera.position)<.01);
+    assert.ok(hover.distanceTo(drone.position)<.01);
   }
-  $('centerTable').click();step();
-  assert.ok(home.distanceTo(camera.position)<.01);
-  assert.ok(hover.distanceTo(drone.position)<.01);
   key('KeyT');step();
   assert.equal($('tableTools').hidden,true);
   assert.ok(!camera.view?.enabled);
@@ -261,6 +305,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   if(standalone){
     // Start another normal flight to test automatic compact mode on first input.
     $('exit').click();landed();launch('explore');
+    $('table').click();step();
   }
 
   const down=pointerId=>({pointerId,clientX:50,clientY:14,preventDefault(){}});

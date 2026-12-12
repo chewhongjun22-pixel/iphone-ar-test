@@ -52,6 +52,7 @@ export class Tabletop {
     this.zoom=bay?4:1;
     this.detailAt=2.35;
     this.follow=false;
+    this.panel=null;
     this.alignment=null;
     this.tracking=false;
     if(bay&&p)this.aim(p,heading,true);
@@ -89,7 +90,7 @@ export class Tabletop {
     this.alignment=null;
     this.zoom=clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
   }
-  pose(camera,bounds,p,width,height,attitude,dt=0) {
+  pose(camera,bounds,p,width,height,attitude,dt=0,panel=this.panel) {
     const turn=this.alignment;
     if(turn){
       turn.t=Math.min(1,turn.t+dt/(.22+Math.abs(turn.arc)*.13));
@@ -112,7 +113,28 @@ export class Tabletop {
       const along=x*sin+z*cos;
       const dx=Math.abs(x*cos-z*sin);
       const dy=Math.abs(along*Math.sin(b));
-      range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*aspect*.90),dy/(slope*.78)));
+      const horizontal=panel?panel.width/height:aspect*.90;
+      const vertical=panel?panel.height/height:.78;
+      range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*horizontal),(dy+(panel?102:0))/(slope*vertical)));
+    }
+    let shiftX=0,shiftY=0;
+    if(panel&&!this.follow){
+      // The nearer edge of an oblique model appears wider. Centre its
+      // projected footprint in the opening, allowing for the base as well.
+      const focal=height*.5/slope;
+      for(let pass=0;pass<3;pass++){
+        let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+        for(let i=0;i<8;i++){
+          const x=(i&1?1:-1)*bounds.width*.5,z=(i&2?1:-1)*bounds.depth*.5,y=i&4?0:-115;
+          const along=x*sin+z*cos;
+          const k=focal/(range-along*Math.cos(b)-y*Math.sin(b));
+          const u=k*(x*cos-z*sin),v=k*(along*Math.sin(b)-y*Math.cos(b));
+          left=Math.min(left,u);right=Math.max(right,u);top=Math.min(top,v);bottom=Math.max(bottom,v);
+        }
+        shiftX=(left+right)*.5;
+        shiftY=(top+bottom)*.5;
+        if(pass<2)range*=.22+.78*Math.max((right-left)/panel.width,(bottom-top)/panel.height);
+      }
     }
     if(this.follow){
       range=this.bay?Math.max(830,570/aspect):Math.max(1080,820/aspect);
@@ -129,13 +151,16 @@ export class Tabletop {
       this.pivot.lerpVectors(this.centre,this.focus,detail);
       if(this.bay)range=MathUtils.lerp(range,4*bayDistance(aspect),detail);
     }
-    range=clamp(range/this.zoom,620,17300);
+    range=clamp(range/this.zoom,620,panel?21500:17300);
     camera.position.set(sin*Math.cos(b),Math.sin(b),cos*Math.cos(b)).multiplyScalar(range).add(this.pivot);
     camera.lookAt(this.pivot);
     const {pitch,yaw,roll}=attitude;
     this.motion.setFromEuler(this.orbit.set(pitch,yaw,roll,'YXZ'));
     camera.quaternion.multiply(this.motion);
-    camera.setViewOffset(width,height,0,compact?-.035*height:0,width,height);
+    const bias=1-clamp((this.zoom-1)/1.35,0,1);
+    const ox=panel&&!this.follow?(width*.5-panel.x+shiftX)*bias:0;
+    const oy=panel&&!this.follow?(height*.5-panel.y+shiftY)*bias:compact?-.035*height:0;
+    camera.setViewOffset(width,height,ox,oy,width,height);
     camera.updateMatrixWorld();
     return range;
   }
@@ -185,7 +210,7 @@ export function tableBearing(camera,p,target){
 // toward a readable minimum on a wide view of the three-kilometre board.
 // The two airframes use the same perspective and nearly the same size.
 const practiceScale=.86;
-export function framePilot(camera,mesh,w,h,practice=false) {
+export function framePilot(camera,mesh,w,h,practice=false,minimum=0) {
   const {frame,beacons,tablePilot}=mesh.userData;
   const depth=-point.copy(mesh.position).applyMatrix4(camera.matrixWorldInverse).z;
   tablePilot.value=true;
@@ -194,7 +219,7 @@ export function framePilot(camera,mesh,w,h,practice=false) {
   const focal=h*.5*camera.projectionMatrix.elements[5];
   const native=frame.userData.radius*focal/depth;
   const unit=clamp(Math.min(w,h)/420,.92,1.42);
-  const radius=Math.min(27*unit,Math.sqrt(native*native+48*unit*native+88*unit*unit))*(practice?practiceScale:1);
+  const radius=Math.max(minimum,Math.min(27*unit,Math.sqrt(native*native+48*unit*native+88*unit*unit))*(practice?practiceScale:1));
   frame.scale.setScalar(radius/native);
   return radius;
 }
