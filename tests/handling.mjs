@@ -17,6 +17,40 @@ function hold(flight, hz, seconds, input = {}) {
   for (let i = 0; i < Math.round(seconds * hz); i++) flight.step(1 / hz, sticks);
 }
 
+test('Blocked altitude controls explain the roof, overhead deck and flight limits',()=>{
+  for(const [floor,ceiling,alt,lift,hint] of [
+    [65,Infinity,71,-1,/roof/],
+    [0,193,187,1,/deck/],
+    [0,Infinity,10,-1,/Minimum/],
+    [0,Infinity,380,1,/Maximum/],
+  ]){
+    const f=new Flight('delivery',{delivery:[{name:'Pier',x:50,y:18,z:20,radius:20,hold:1}]},
+      {around:()=>({floor,ceiling})});
+    f.p.y=alt;
+    hold(f,60,.3,{lift});
+    assert.equal(f.p.y,alt);
+    assert.match(f.guidance().hint,hint);
+    hold(f,60,.8);
+    assert.doesNotMatch(f.guidance().hint,hint);
+  }
+});
+
+test('Chase camera does not flicker into and out of cockpit view along a wall',()=>{
+  const flight=create(false),rig=new ChaseRig();
+  let wall=14;
+  flight.field={around:(x,z)=>({floor:z>=flight.p.z+wall?200:0,ceiling:Infinity})};
+  const sample=()=>rig.sample(flight,1/30,0,50,33,false);
+  sample();
+  assert.equal(rig.obstructed,true);
+  wall=18;
+  for(let i=0;i<30;i++)sample();
+  assert.ok(rig.fraction*50>11);
+  assert.equal(rig.obstructed,true);
+  wall=30;
+  for(let i=0;i<12;i++)sample();
+  assert.equal(rig.obstructed,false);
+});
+
 for (const gentle of [false, true]) {
   const mode = gentle ? 'Gentle' : 'Standard';
   const horizontal = gentle ? 42 : 68;

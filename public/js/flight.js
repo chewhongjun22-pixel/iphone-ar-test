@@ -20,6 +20,7 @@ export class ChaseRig {
   }
   reset() {
     this.fraction=1;
+    this.obstructed=false;
     this.leadX=this.leadY=this.leadZ=this.fovKick=0;
   }
   sample(game,dt,angle,arm,rise,reduced) {
@@ -40,6 +41,9 @@ export class ChaseRig {
       }
     }
     this.fraction=Math.min(free,this.fraction+(free-this.fraction)*(1-Math.exp(-4*dt)));
+    // A wall along the edge of a grid cell can alternately clear and block
+    // the boom. Leave cockpit view only once there is space for the drone.
+    this.obstructed=this.fraction*arm<(this.obstructed?16:11);
     const k=1-Math.exp(-5*dt);
     this.fovKick=reduced?0:this.fovKick+(Math.min(4.5,game.speed*.066)-this.fovKick)*k;
     this.leadX=reduced?0:this.leadX+(v.x*.135-this.leadX)*k;
@@ -53,11 +57,14 @@ export class Flight {
   constructor(mission, routes, field, options={}) {
     this.mission = mission;
     this.route = routes[mission] || [];
+    // The standalone game's horizontal scan ring has an independent height
+    // allowance. Event, delivery and relay ranges remain three-dimensional.
+    this.scanZone=mission==='explore' && !!options.scanZone;
     this.field = field;
     this.p = { x:-245, y:125, z:80 };
     this.v = { x:0, y:0, z:0 };
     this.yaw = this.turn = this.pitch = this.roll = this.elapsed = 0;
-    this.dwell = this.stage = this.points = this.blockedUntil = 0;
+    this.dwell = this.stage = this.points = this.blockedUntil = this.verticalUntil = 0;
     this.practiceScore = this.practiceTime = this.nextCatch = 0;
     this.separated = true;
     this.peers = [];
@@ -89,6 +96,17 @@ export class Flight {
   get cargo() { return this.mission==='delivery' && this.stage%2===1; }
   get complete() { return this.mission!=='tag' && this.stage===this.route.length; }
   get goal() { return this.order || this.checkpoint; }
+  get scanning() { return this.scanZone && !this.order && !!this.checkpoint; }
+  get range() {
+    const g=this.goal;
+    if(!g)return Infinity;
+    return this.scanning?Math.hypot(this.p.x-g.x,this.p.z-g.z):distance(this.p,g);
+  }
+  get scanLift() {
+    if(!this.scanning)return 0;
+    const dy=this.goal.y-this.p.y;
+    return Math.abs(dy)<=this.goal.radius?0:dy-Math.sign(dy)*this.goal.radius;
+  }
   get chasing() { return this.mission==='tag' && !!(this.bot || this.me?.it); }
   get cooldown() {
     if(this.bot) return Math.max(0,Math.ceil(this.nextCatch-this.practiceTime));
@@ -145,7 +163,15 @@ export class Flight {
     }
     const cell=this.clearance(p.x,p.z), y=p.y+v.y*dt;
     p.y=Math.min(cell.ceiling,Math.max(cell.floor,y));
-    if(y!==p.y) v.y=0;
+    if(y!==p.y) {
+      if(lift*v.y>0){
+        this.verticalUntil=this.elapsed+.65;
+        this.verticalHint=lift<0
+          ? (cell.floor>10?'Move clear of the roof to descend':'Minimum altitude reached')
+          : (cell.ceiling<380?'Move out from below the deck':'Maximum altitude reached');
+      }
+      v.y=0;
+    }
   }
   step(dt,stick) {
     if (this.complete) return;
@@ -171,12 +197,12 @@ export class Flight {
     if(this.mission==='tag') this.tag(dt);
     else {
       const target=this.checkpoint;
-      const range=distance(this.p,target);
-      const hovering=!this.order && range<=target.radius && this.speed<=this.limit;
+      const range=this.range;
+      const hovering=!this.order && range<=target.radius && !this.scanLift && this.speed<=this.limit;
       if(this.mission==='delivery') this.approach(dt,range,hovering);
       if(hovering) this.dwell+=dt;
       else this.dwell=0;
-      if(this.dwell>=target.hold) {
+      if(this.dwell+1e-9>=target.hold) {
         if(this.mission==='delivery') {
           // Skill ratings are feedback only. The shared mission points stay
           // identical to iOS, and no student loses a delivery for flying fast.
@@ -284,7 +310,7 @@ export class Flight {
   guidance() {
     if(this.mission==='lesson') return this.lessonGuidance();
     if(this.sprint) return this.sprint.guidance(this);
-    const goal=this.goal, d=goal ? distance(this.p,goal) : Infinity;
+    const goal=this.goal, d=this.range;
     let title='', mode='', hint='', progress=0;
     if(this.order) {
       mode='C3 assignment';
@@ -307,12 +333,26 @@ export class Flight {
       mode=(scan?'Explore':'Delivery')+' · '+(this.stage+1)+' / '+this.route.length;
       title=(scan?'Scan ':this.cargo?'Deliver to ':'Collect at ')+goal.name;
       progress=this.dwell/goal.hold;
-      if(!scan && d<2*goal.radius && d>goal.radius && this.speed>this.limit) hint='Ease off for a smoother approach';
+      if(this.scanning){
+        const lift=this.scanLift;
+        if(lift) hint=(lift>0?'Climb ':'Descend ')+Math.ceil(Math.abs(lift))+' m to scan';
+        else if(d>2*goal.radius) hint='Fly into the ring and release the sticks';
+        else if(d>goal.radius) hint='Move '+Math.ceil(d-goal.radius)+' m closer';
+        else if(this.speed>this.limit) hint='Release the sticks to scan';
+        else hint='Scanning… Hold still';
+      }
+      else if(!scan && d<2*goal.radius && d>goal.radius && this.speed>this.limit) hint='Ease off for a smoother approach';
+      else if(!scan && d>goal.radius && Math.hypot(this.p.x-goal.x,this.p.z-goal.z)<goal.radius){
+        const dy=goal.y-this.p.y;
+        const allowance=Math.sqrt(Math.max(0,goal.radius**2-(this.p.x-goal.x)**2-(this.p.z-goal.z)**2));
+        hint=(dy>0?'Climb ':'Descend ')+Math.ceil(Math.abs(dy)-allowance)+' m to reach the pad';
+      }
       else if(d>goal.radius) hint='Fly within '+goal.radius+' m and hover';
       else if(this.speed>this.limit) hint='Release the sticks to hover';
       else hint=scan?'Scanning landmark…':this.cargo?'Unloading parcel…':'Loading parcel…';
     }
-    if(this.elapsed<this.blockedUntil) hint='Path blocked · climb or turn';
+    if(this.elapsed<this.blockedUntil && !this.dwell) hint='Path blocked · climb or turn';
+    else if(this.elapsed<this.verticalUntil && !this.dwell) hint=this.verticalHint;
     return {mode,title,hint,progress};
   }
 }

@@ -11,8 +11,8 @@ const hooks=registerHooks({resolve(key,ctx,next) {
 }});
 const T=await import('three');
 const { buildLandmarks }=await import('../public/js/landmarks.js');
-const { deckPoint }=await import('../public/js/signature.js');
-const { isGroveLayer }=await import('../public/js/city.js');
+const { deckPoint, museumShelter }=await import('../public/js/signature.js');
+const { isGroveLayer,isExpoStep }=await import('../public/js/city.js');
 hooks.deregister();
 const input=JSON.parse(readFileSync(asset('data/marina.json'),'utf8'));
 const discs=[];
@@ -120,6 +120,9 @@ test('The Flyer rotates, all 28 cabins stay upright and a day switch turns the b
 });
 
 test('The grove replaces only the mapped tree stacks, and all three Shoppes vaults have glazed bands',()=>{
+  assert.equal(input.buildings.filter(isExpoStep).length,44);
+  const canopies=input.buildings.filter(b=>museumShelter(b,input.landmarks.artScience));
+  assert.deepEqual(canopies.map(b=>b.h).sort(),[3,3,6]);
   const levels=input.buildings.filter(isGroveLayer);
   assert.equal(levels.length,40);
   assert.ok(levels.every(b=>!b.n && b.p.length>=16));

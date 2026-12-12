@@ -100,6 +100,26 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
   for(let z=-north;z<-south;z+=11)for(let x=west;x<east;x+=11){
     plant(x+random()*8,z+random()*8,'coast');
   }
+  // Rows between the Shoppes and the boardwalk. Keep the open event plaza,
+  // bridge landings and museum approaches clear. The same shore and building
+  // tests used elsewhere clip the ends of the planted strips.
+  for(const [x,z,toX,toZ] of [[-244,238,-104,84],[-255,230,-129,98],
+    [-76,15,-23,-98],[-87,11,-40,-86],[-14,-112,14,-181],[20,-189,75,-214]]){
+    const length=Math.hypot(toX-x,toZ-z);
+    for(let d=3;d<length;d+=6.7){
+      plant(x+(toX-x)*d/length+random()*1.8,z+(toZ-z)*d/length+random()*1.8,'quay');
+    }
+  }
+  // Interlocking crowns around the conservatories soften the isolated
+  // model trees at flight altitude, still in one instanced draw.
+  for(const park of parks){
+    for(let z=Math.max(-288,park.minZ);z<Math.min(570,park.maxZ);z+=6.2){
+      for(let x=Math.max(220,park.minX);x<Math.min(940,park.maxX);x+=6.2){
+        const u=x+random()*6,v=z+random()*6;
+        if(inside(u,v,park))plant(u,v,'garden');
+      }
+    }
+  }
 
   const geometry=new T.InstancedBufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));

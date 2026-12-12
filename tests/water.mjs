@@ -48,6 +48,30 @@ test('the water mask follows the mapped bay and river, with dry towers and wet q
   }
 });
 
+test('Water filters travel and turns per frame, with no lag across a camera cut',()=>{
+  city.setStyle('holo');
+  const camera=new T.PerspectiveCamera(), sweep=water.material.uniforms.uSweep.value;
+  camera.position.set(0,105,0);
+  const sample=()=>city.update(4,300,null,camera);
+  sample();
+  assert.deepEqual(sweep.toArray(),[0,0]);
+  camera.position.x+=1.2;
+  camera.rotateY(.019);
+  sample();
+  assert.equal(sweep.x,1.2);
+  assert.ok(Math.abs(sweep.y-.019)<1e-6);
+  sample();
+  assert.ok(sweep.x>0 && sweep.x<1.2);
+  for(let i=0;i<30;i++)sample();
+  assert.ok(sweep.length()<.001);
+  camera.position.z+=110;
+  sample();
+  assert.deepEqual(sweep.toArray(),[0,0]);
+  camera.rotateX(1.2);
+  sample();
+  assert.deepEqual(sweep.toArray(),[0,0]);
+});
+
 test('the low preset projects each hotel tower, reuses the strip for turns, and refreshes after moving',()=>{
   city.setStyle('holo');
   const {uStrip,uStripEye}=water.material.uniforms;
@@ -59,6 +83,8 @@ test('the low preset projects each hotel tower, reuses the strip for turns, and 
   const map=uStrip.value;
   const {data:pixels,width,height}=map.image;
   assert.equal(map.format,T.RGFormat);
+  assert.equal(map.minFilter,T.LinearMipmapLinearFilter);
+  assert.equal(map.generateMipmaps,true);
   assert.equal(map.wrapS,T.RepeatWrapping);
   assert.equal(pixels.byteLength,192*1024);
   const towers=data.buildings.filter(b=>b.n?.startsWith('Marina Bay Sands Tower'));

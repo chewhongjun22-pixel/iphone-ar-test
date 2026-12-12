@@ -74,6 +74,37 @@ try {
   await page.goto(url.href);
   await page.waitForSelector('#launchAR:enabled', { timeout: 45000 });
   await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() => {
+    const canvas=document.getElementById('sky');
+    window.surfaceChanges=0;
+    new MutationObserver(changes=>window.surfaceChanges+=changes.length)
+      .observe(canvas,{attributes:true,attributeFilter:['width','height']});
+    canvas.addEventListener('webglcontextlost',()=>window.surfaceChanges++);
+  });
+  // readPixels can still return good data when WebKit has dropped the
+  // presented layer. Inspect the composited frame between the HUD panels.
+  async function visibleCity() {
+    const {width,height}=page.viewportSize();
+    const clip={x:Math.floor(width*.38),y:Math.floor(height*.43),
+      width:Math.floor(width*.24),height:Math.floor(height*.18)};
+    const png=await page.screenshot({clip});
+    const contrast=await page.evaluate(async src=>{
+      const img=new Image();
+      img.src='data:image/png;base64,'+src;
+      await img.decode();
+      const ctx=document.createElement('canvas').getContext('2d');
+      ctx.drawImage(img,0,0,96,64);
+      const pixels=ctx.getImageData(0,0,96,64).data;
+      let sum=0,squares=0;
+      for(let i=0;i<pixels.length;i+=4){
+        const value=(pixels[i]+2*pixels[i+1]+pixels[i+2])/4;
+        sum+=value;squares+=value*value;
+      }
+      const count=pixels.length/4;
+      return Math.sqrt(squares/count-(sum/count)**2);
+    },png.toString('base64'));
+    assert.ok(contrast>6,'Missing or flat city at '+width+'×'+height+', contrast '+contrast);
+  }
   assert.equal(await page.locator('body').evaluate(el=>el.classList.contains('daylight')), true);
   assert.equal(await page.locator('#hangarTime').getAttribute('aria-label'), 'Switch to dusk');
   async function measure(state, sizes = layouts) {
@@ -87,6 +118,11 @@ try {
   await measure('hangar');
   await page.locator('#launch').click();
   await page.waitForSelector('#hud:not([hidden])');
+  for(const [width,height] of [[393,710],[393,767],[767,393],[393,710]]){
+    await page.setViewportSize({width,height});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    await visibleCity();
+  }
   await measure('flight');
   await page.locator('#hudToggle').click();
   await measure('compact');
@@ -129,6 +165,28 @@ try {
   await page.locator('#play-delivery').tap();
   assert.equal(await page.locator('#view span').textContent(),'Cockpit');
   await measure('cockpit delivery',phones);
+  assert.equal(await page.evaluate(()=>window.surfaceChanges),0,'real flight resized or lost its WebGL surface');
+  // Finished the normal run. Where the driver supports deliberate context
+  // loss, verify the page keeps this mission, its score and the visible city.
+  const saved=await page.evaluate(()=>{
+    const sky=document.getElementById('sky');
+    const ext=sky.getContext('webgl2')?.getExtension('WEBGL_lose_context');
+    if(!ext)return null;
+    window.restoreGraphics=()=>ext.restoreContext();
+    const values=['mode','objective','score'].map(id=>document.getElementById(id).textContent);
+    ext.loseContext();
+    return values;
+  });
+  if(saved){
+    await page.waitForSelector('#restoreScene[open]');
+    await page.evaluate(()=>window.restoreGraphics());
+    await page.waitForSelector('#restoreScene',{state:'hidden'});
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.deepEqual(await page.evaluate(()=>['mode','objective','score'].map(id=>document.getElementById(id).textContent)),saved);
+    assert.equal(await page.evaluate(()=>document.getElementById('sky').getContext('webgl2').getError()),0);
+    await visibleCity();
+    console.log(engine+' restored the same flight after simulated graphics loss.');
+  }
   assert.deepEqual(errors, []);
   console.log(engine + ' passed ' + count + ' layout checks.');
 } finally {

@@ -50,10 +50,17 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   const read=path=>readFileSync(asset(path),'utf8');
   const html=read(standalone?'index.html':'fly.html'),document=controls(html),$=document.getElementById;
   const queue=[],handlers={},connections=[],storage=new Map();
-  let camera,scene,frames=0,mediaRequests=0;
+  let camera,scene,frames=0,mediaRequests=0,allocations=0,viewport;
   class Renderer{
     constructor({canvas}){assert.equal(canvas,$('sky'));this.domElement=canvas}
-    setDrawingBufferSize(w,h,dpr){this.domElement.width=w*dpr;this.domElement.height=h*dpr}
+    setDrawingBufferSize(w,h,dpr){
+      allocations++;
+      this.domElement.width=w*dpr;this.domElement.height=h*dpr;
+    }
+    setViewport(x,y,w,h){
+      assert.ok(w>0&&h>0&&w<=this.domElement.width&&h<=this.domElement.height);
+      viewport=[x,y,w,h];
+    }
     setClearAlpha(){}
     render(s,c){
       scene=s;camera=c;frames++;
@@ -139,6 +146,36 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   }
   if(!standalone)$('callsign').value='Kite 27';
   launch('explore');
+  assert.equal(allocations,1);
+  assert.deepEqual(viewport,[0,0,390,844]);
+  globalThis.innerHeight=710;step();
+  assert.deepEqual(viewport,[0,0,390,710]);
+  globalThis.innerWidth=844;globalThis.innerHeight=390;step();
+  assert.deepEqual(viewport,[0,0,844,390]);
+  globalThis.innerWidth=390;globalThis.innerHeight=844;step();
+  assert.equal(allocations,1,'toolbar and rotation keep the live drawing buffer');
+  if(standalone){
+    assert.equal($('scanPin').hidden,false);
+    const zone=scene.getObjectByName('Mission ring');
+    assert.equal(zone.scale.x,64);
+    assert.equal(zone.rotation.x,-Math.PI/2);
+    const before=frames;
+    const objective=$('objective').textContent;
+    let prevent=false;
+    $('sky').onwebglcontextlost({preventDefault(){prevent=true}});
+    assert.equal(prevent,true);
+    assert.equal($('restoreScene').open,true);
+    assert.equal($('restartScene').hidden,true);
+    for(let i=0;i<3;i++)queue.shift()(now+=50);
+    assert.equal(frames,before,'no rendering into a lost context');
+    viewport=undefined;
+    $('sky').onwebglcontextrestored();
+    step();
+    assert.equal($('restoreScene').open,false);
+    assert.equal($('objective').textContent,objective);
+    assert.deepEqual(viewport,[0,0,390,844]);
+    assert.equal(allocations,1,'restoring the viewport does not resize the canvas');
+  }
   assert.equal($('identity').textContent,standalone?'Pilot':'Kite 27');
   assert.match($('objective').textContent,/ArtScience/);
   if(standalone)assert.equal(connections.length,0);

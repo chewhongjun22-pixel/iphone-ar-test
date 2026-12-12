@@ -19,7 +19,7 @@ export function createStraits(bounds,night) {
     }
     vec3 haze(vec3 ray) {
       float s=pow(max(dot(ray.xz,normalize(vec2(-1.,-.62)))*.5+.5,0.),4.);
-      return mix(vec3(.85,.918,.99),mix(vec3(.974,.661,.591),vec3(1.,.854,.554),s),night);
+      return mix(vec3(.876,.909,.944),mix(vec3(.974,.661,.591),vec3(1.,.854,.554),s),night);
     }
     vec4 film(vec3 col){
       return sRGBTransferEOTF(vec4(clamp(col,0.,1.),1.));
@@ -43,7 +43,8 @@ export function createStraits(bounds,night) {
         float coast=min(1382.-p.y,217.-p.y-(p.x-1558.)*.64);
         if(p.x<1558.)coast=1382.-p.y+max(0.,-p.x-881.)*.52;
         coast-=sin(p.x*.0045+p.y*.005)*40.;
-        float crest=hash(floor(p*vec2(.061,.67)));
+        vec2 cell=p*vec2(.061,.67);
+        float crest=mix(hash(floor(cell)),.5,smoothstep(.4,2.,length(fwidth(cell))));
         vec2 block=fract((p+sin(p.yx*.0013)*120.)/vec2(119.,182.));
         vec2 st=min(block,1.-block);
         float sf=1.-smoothstep(.006,.048,min(st.x,st.y));

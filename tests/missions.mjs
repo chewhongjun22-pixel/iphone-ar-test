@@ -129,6 +129,56 @@ for (const [mission, count] of [['explore', 5], ['delivery', 4]]) {
   });
 }
 
+test('solo museum scan accepts a 53 m approach 43 m above the beacon, only after hovering', () => {
+  for(const hz of [10,30,60,120]){
+    const f=new Flight('explore',routes,field,{scanZone:true});
+    Object.assign(f.p,{x:-59,y:157,z:-276.2});
+    assert.equal(Math.round(distance(f.p,f.goal)),68);
+    assert.equal(Math.round(f.range),53);
+    assert.equal(f.scanLift,0);
+    assert.match(f.guidance().hint,/Scanning/);
+    hold(f,1-1/hz,{},hz);
+    assert.equal(f.score,0);
+    assert.ok(f.guidance().progress>=.89);
+    hold(f,1/hz,{},hz);
+    assert.equal(f.score,100);
+    assert.equal(f.stage,1);
+    assert.equal(f.goal.name,'Merlion Park');
+  }
+  const event=create('explore');
+  Object.assign(event.p,{x:-59,y:157,z:-276.2});
+  hold(event,1.2);
+  assert.equal(event.score,0,'shared event scoring retains the spherical radius');
+});
+
+test('solo scan calls out the exact remaining height or ground distance, and never scores a fly-through', () => {
+  const f=new Flight('explore',routes,field,{scanZone:true});
+  const g=f.goal;
+  Object.assign(f.p,{x:g.x-64.01,y:g.y,z:g.z});
+  assert.equal(f.guidance().hint,'Move 1 m closer');
+  hold(f,1.1);
+  assert.equal(f.dwell,0);
+  Object.assign(f.p,{x:g.x-64,y:g.y+64,z:g.z});
+  hold(f,.5);
+  assert.ok(f.dwell>.4,'the rim and top of the cylinder are inclusive');
+  f.p.y+=1.5;
+  assert.equal(f.guidance().hint,'Descend 2 m to scan');
+  hold(f,1.1);
+  assert.equal(f.dwell,0);
+  f.p.y=g.y-68;
+  assert.equal(f.guidance().hint,'Climb 4 m to scan');
+  hold(f,1.1);
+  assert.equal(f.score,0);
+  const flyby=new Flight('explore',routes,field,{scanZone:true});
+  hold(flyby,5.6,{forward:1});
+  assert.match(flyby.guidance().hint,/Release/);
+  hold(flyby,2,{forward:1});
+  assert.equal(flyby.score,0);
+  const delivery=new Flight('delivery',routes,field,{scanZone:true});
+  assert.equal(delivery.scanning,false);
+  assert.equal(delivery.range,distance(delivery.p,delivery.goal));
+});
+
 test('a high-speed pass cannot scan and a C3 diversion cancels a partial hold', () => {
   const f = create('explore'), original = f.goal;
   hold(f, 5.6, { forward: 1 });

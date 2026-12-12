@@ -11,7 +11,7 @@ const aliases=new Map([
 const hooks=registerHooks({resolve(name,context,next) {
   return aliases.has(name)?{shortCircuit:true,url:aliases.get(name)}:next(name,context);
 }});
-const {buildCity,HeightField}=await import('../public/js/city.js');
+const {buildCity,HeightField,wallBases}=await import('../public/js/city.js');
 const {buildLandmarks}=await import('../public/js/landmarks.js');
 const {daylight,bakeSun}=await import('../public/js/sunlight.js');
 const {crownAtlas}=await import('../public/js/canopy.js');
@@ -28,6 +28,30 @@ try {
   else globalThis.document=oldDocument;
 }
 const get=name=>city.group.getObjectByName(name);
+
+test('Overlapping wall segments keep the exposed parts and their original facade grid',()=>{
+  const a={x:-765.3,y:213.2},b={x:-769.2,y:221.5},c={x:-784.9,y:229.5};
+  const part=(base,top,ring=[a,b,c])=>({base,top,ring});
+  const pieces=[part(46.8,175),part(18,175),part(160,190),part(203,220),part(18,175,[c,b,a])];
+  assert.equal(wallBases(pieces),12);
+  assert.deepEqual(pieces.map(p=>p.bases[0]),[175,18,175,203,18]);
+  assert.deepEqual(pieces.map(p=>p.base),[46.8,18,160,203,18]);
+});
+
+test('Real Marina Bay facade triangles never share a same-facing edge over an overlapping height',()=>{
+  const g=get('buildings').geometry, p=g.attributes.position;
+  const spans=new Map();
+  for(let i=0;i<g.groups[0].count;i+=6){
+    const j=g.index.getX(i);
+    const key=[p.getX(j),p.getZ(j),p.getX(j+1),p.getZ(j+1)].join(',');
+    const lo=p.getY(j),hi=p.getY(j+2);
+    assert.ok(hi>lo);
+    const bands=spans.get(key)||[];
+    for(const [a,b] of bands)assert.ok(hi<=a||lo>=b,'duplicate glass at '+key);
+    bands.push([lo,hi]);spans.set(key,bands);
+  }
+  assert.ok(spans.size>10000);
+});
 
 function underwater(x,z){
   return [...data.sea,...data.water].some(p=>{

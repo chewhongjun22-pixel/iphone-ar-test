@@ -51,7 +51,10 @@ function suite(s,t) {
   const glass=.68+.22*bevel+(curtain?.045+w*.28:0);
   const edge=Math.min(u,1-u,v,1-v,abs(u-.48)*1.45,abs(v-.83)*1.45);
   const frame=ramp(.012,.025,edge);
-  return [radiance*frame,glass*frame,.17+.83*frame];
+  // Roll off the shadow at each floor. The upper bevel catches a sliver
+  // of daylight, then disappears into the mip levels at viewing distance.
+  if(v<.115)return [.024,.38,.4+.49*ramp(.035,.078,v)-.21*ramp(.095,.115,v)];
+  return [radiance*frame,glass*frame,.26+.74*frame];
 }
 function teak(u,v,x,y) {
   const row=floor(u*16);
@@ -77,7 +80,7 @@ function pool(u,v) {
 // suitable for the native bake, which never executes the shader additions.
 export function glaze(material, dusk, hotel=false) {
   if (hotel) material.map=map('Sands · curtain and suite atlas',512,suite);
-  material.customProgramCacheKey=()=>hotel?'bay-suites-v3':'bay-glazing-v3';
+  material.customProgramCacheKey=()=>hotel?'bay-suites-v5':'bay-glazing-v5';
   material.onBeforeCompile=shader=>{
     shader.uniforms.uBayDusk=dusk;
     shader.uniforms.weather={value:weatherMap()};
@@ -87,15 +90,33 @@ export function glaze(material, dusk, hotel=false) {
       vec3 suiteTex=texture2D(map,vMapUv).rgb;
       float occupied=step(.55,diffuseColor.r);
       float farRoom=smoothstep(330.0,1100.0,length(vViewPosition));
-      vec3 tint=mix(diffuseColor.rgb,vec3(.028,.085,.16),occupied);
+      // Project the west-facing glass onto the low expo roof plane. The
+      // highlight stays attached to the stepped vaults as the pilot moves.
+      vec2 roof=world.xz+bayRay.xz*max(0.,world.y-33.)/max(.045,-bayRay.y)-vec2(139.,-2.);
+      float across=dot(roof,vec2(.921,.389));
+      float along=dot(roof,vec2(.389,-.921));
+      float span=min(min(abs(along+270.)/113.,abs(along+53.)/78.),abs(along-90.)/61.);
+      float width=max(2.5,fwidth(across));
+      float vaulted=1.-smoothstep(36.-width,36.+width,abs(across+111.+max(0.,-along-120.)*.17));
+      vaulted*=1.-smoothstep(.91,1.06,span);
+      vaulted*=smoothstep(.065,.17,-bayRay.y)*smoothstep(32.,48.,world.y);
+      float ribs=.5+.5*cos(.57*across)*(1.-smoothstep(2.,8.,width));
+      bayReflection=mix(bayReflection,vec3(.42,.468,.462)*(.65+.35*ribs),.78*vaulted*(1.-uBayDusk));
+      vec3 tint=mix(diffuseColor.rgb,vec3(.041,.101,.14),occupied);
       tint=mix(tint,.42*tint+.58*vec3(.037,.072,.115),uBayDusk);
-      vec3 daylight=tint*(.21+.41*suiteTex.g)*(1.-.37*uBayDusk)+bayReflection*(.85+.30*suiteTex.g);
+      vec3 daylight=tint*(.29+.49*suiteTex.g)*(1.-.37*uBayDusk)+bayReflection*(.77+.33*suiteTex.g);
       float lampField=mix(suiteTex.r,.38,farRoom);
       vec3 glow=mix(diffuseColor.rgb,vec3(.94,.55,.29),.37)*(.065+1.08*lampField);
       vec3 room=glow+bayReflection*.38;
-      outgoingLight=mix(daylight,room,occupied*(.035+.94*uBayDusk))*suiteTex.b+totalSpecular;
+      float frame=mix(suiteTex.b,.84,.27*farRoom);
+      outgoingLight=mix(daylight,room,occupied*(.023+.94*uBayDusk))*frame+totalSpecular;
     `:`
-      outgoingLight=outgoingLight*mix(.49,.76,uBayDusk)+bayReflection;
+      // Frosted clerestories scatter daylight under the white roof lips.
+      // Keeping their return close in value to the glazing avoids hot
+      // subpixel stripes on every vault during a slow camera glide.
+      vec3 frosted=vec3(.33,.397,.408)*mix(1.,.15,uBayDusk);
+      outgoingLight=mix(outgoingLight*mix(.49,.76,uBayDusk)+bayReflection,
+        frosted+.17*bayReflection,smoothstep(.5,.7,diffuseColor.r));
     `;
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 bayEye=normalize(vViewPosition);
@@ -106,15 +127,20 @@ export function glaze(material, dusk, hotel=false) {
       vec3 zenith=mix(vec3(.18,.46,.76),vec3(.036,.092,.21),uBayDusk);
       vec3 horizon=mix(vec3(.55,.77,.91),vec3(.29,.27,.40),uBayDusk);
       vec3 baySky=mix(horizon,zenith,skyBand);
-      baySky=mix(reflectedSky(bayRay)*vec3(.57,.89,.99),baySky,uBayDusk);
+      baySky=mix(reflectedSky(bayRay)*vec3(.70,.91,.94),baySky,uBayDusk);
       baySky+=vec3(1.0,.49,.22)*pow(baySun,12.0)*(.29+.65*uBayDusk);
       baySky+=vec3(1.0,.75,.47)*pow(baySun,175.0);
-      float wallAngle=floor((bayRay.x+.35*bayRay.z)*34.0);
+      // Blend across a reflected building boundary. A hard floor() on
+      // the view ray could change a whole bank of windows in one frame.
+      float angle=(bayRay.x+.35*bayRay.z)*34.;
+      float wallAngle=floor(angle);
+      float edge=clamp(fwidth(angle),.075,.5);
       vec3 world=cameraPosition-vViewPosition*mat3(viewMatrix);
-      float panes=fract(sin(wallAngle*47.2)*327.51);
+      vec2 buildings=fract(sin(vec2(wallAngle,wallAngle+1.)*47.2)*327.51);
+      float panes=mix(buildings.x,buildings.y,smoothstep(1.-edge,1.,fract(angle)));
       float height=.058+.155*panes-.0013*world.y;
       float visibility=smoothstep(height-.019,height+.017,bayRay.y);
-      vec3 low=mix(vec3(.018,.105,.147)*(.52+.69*panes),vec3(.011,.03,.073),uBayDusk);
+      vec3 low=mix(vec3(.044,.109,.137)*(.64+.57*panes),vec3(.011,.03,.073),uBayDusk);
       vec3 bayReflection=mix(low,baySky,visibility)*(.46+.42*bayEdge);
       ${interior}
       #include <opaque_fragment>`);

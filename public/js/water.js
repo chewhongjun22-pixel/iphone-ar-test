@@ -69,7 +69,9 @@ export function reflectionStrip({buildings}) {
     const shift=camera.distanceToSquared(eye), now=performance.now();
     if(!uniforms.uStrip.value) {
       const map=new THREE.DataTexture(new Uint8Array(width*height*2),width,height,THREE.RGFormat);
-      map.magFilter=map.minFilter=THREE.LinearFilter;
+      map.magFilter=THREE.LinearFilter;
+      map.minFilter=THREE.LinearMipmapLinearFilter;
+      map.generateMipmaps=true;
       map.wrapS=THREE.RepeatWrapping;
       uniforms.uStrip.value=map;
       for(const {p,h,m=0,n} of buildings) {
@@ -180,12 +182,16 @@ export const waterFragment=/* glsl */ `
   uniform vec4 uWash;
   uniform sampler2D uStrip;
   uniform vec3 uStripEye;
+  uniform vec2 uSweep;
 
-  vec3 skyline(vec2 wobble, vec3 sky, float night) {
+  vec3 skyline(vec2 wobble, vec3 sky, float night, float footprint) {
     vec3 ray=vPos-uStripEye;
     vec2 uv=vec2(atan(ray.x,ray.z+.00001)*.15915494,atan(-ray.y,length(ray.xz))*.63661977);
     uv+=wobble*vec2(.0039,.042);
-    vec2 facade=texture2D(uStrip,uv).rg;
+    // Resolve reflected panes in groups. A tiny wave can otherwise swap
+    // one bright office for a dark window every frame on the same pixel.
+    float lod=.5+1.15*smoothstep(.04,1.12,footprint);
+    vec2 facade=textureLod(uStrip,uv,lod).rg;
     vec3 glass=facade.r*mix(vec3(.14,.245,.345),vec3(.014,.036,.072),night);
     glass+=facade.g*mix(vec3(.095,.135,.16),vec3(.56,.25,.095),night);
     return mix(sky,glass,smoothstep(.01,.72,facade.r));
@@ -209,10 +215,19 @@ export const waterFragment=/* glsl */ `
     float breeze=texture2D(uRipples,(p+vec2(.48,.61)*t)/690.).a*2.-1.;
     uv+=8.*sin(flow.yx*vec2(.019,.033)+2.*breeze)+vec2(13.,5.)*breeze;
     flow+=5.*sin(p*vec2(.037,.027)+1.71*breeze)+vec2(-5.,7.)*breeze;
-    vec4 a=texture2D(uRipples,(uv+vec2(.53,-1.93)*t)/336.)*2.-1.;
-    vec4 b=texture2D(uRipples,(flow+vec2(-.24,1.19)*t)/119.)*2.-1.;
-    vec4 c=texture2D(uRipples,(uv+vec2(.16,-.76)*t)/39.+a.rg*.007)*2.-1.;
-    vec4 d=texture2D(uRipples,(flow+vec2(-.1,-.43)*t)/12.+b.rg*.008)*2.-1.;
+    // A fast pass can cross several wave crests per frame. Filter the
+    // slopes before they deflect a bright reflection, using both projected
+    // pixel size and travel between frames. At rest the mip bias is zero.
+    float pixel=max(length(dFdx(p)),length(dFdy(p)));
+    float sweep=min(4.,uSweep.x+uSweep.y*length(cameraPosition-vPos));
+    float footprint=length(vec2(pixel,1.15*sweep));
+    float bias=clamp(log2(footprint/max(pixel,.001)),0.,4.);
+    vec4 a=texture2D(uRipples,(uv+vec2(.53,-1.93)*t)/336.,bias)*2.-1.;
+    vec4 b=texture2D(uRipples,(flow+vec2(-.24,1.19)*t)/119.,bias)*2.-1.;
+    vec4 c=texture2D(uRipples,(uv+vec2(.16,-.76)*t)/39.+a.rg*.007,bias)*2.-1.;
+    vec4 d=texture2D(uRipples,(flow+vec2(-.1,-.43)*t)/12.+b.rg*.008,bias)*2.-1.;
+    d*=1.-smoothstep(.09,.65,footprint);
+    c*=1.-smoothstep(.38,2.2,footprint);
     float gust=clamp(.85+.16*a.w+.09*b.w+.24*breeze-.11*shore,.42,1.35);
     vec2 slope=(vec2(.24,.45)*a.xy+vec2(.24,.53)*c.xy)*wind;
     slope+=(vec2(.22,.38)*b.xy+vec2(.18,.40)*d.xy)*current;
@@ -231,7 +246,6 @@ export const waterFragment=/* glsl */ `
     vec3 r=reflect(-eye,n);
     float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.7);
     float crest=(a.b*.30+b.b*.39+c.b*.50+d.b*.31)*gust;
-    float footprint=max(length(dFdx(p)),length(dFdy(p)));
 
     vec3 sun=normalize(vec3(-1.,mix(.65,.078,night),-.62));
     float toward=clamp(dot(r,sun),0.,1.);
@@ -257,25 +271,25 @@ export const waterFragment=/* glsl */ `
                          texture2D(uMirror,clamp(st-blur,0.,1.)).rgb);
       reflected=mix(sky,city,smoothstep(0.,.045,inside)*step(.001,q.w));
     } else {
-      reflected=skyline(wobble,sky,night);
+      reflected=skyline(wobble,sky,night,footprint);
     }
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.
-    vec3 deep=mix(vec3(.003,.086,.099),vec3(.001,.025,.053),night);
-    vec3 shoal=mix(vec3(.018,.337,.276),vec3(.003,.099,.127),night);
+    vec3 deep=mix(vec3(.019,.061,.066),vec3(.001,.025,.053),night);
+    vec3 shoal=mix(vec3(.06,.186,.147),vec3(.003,.099,.127),night);
     float currentBand=texture2D(uRipples,(p+vec2(t*.13,.0))/1180.).a;
     vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
       (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;
-    float scatter=mix(.19,.32,night);
-    vec3 col=mix(body,reflected*mix(vec3(.62,.95,.94),vec3(.88,.98,1.),night),scatter+(.54-.11*night)*fresnel);
+    float scatter=mix(.155,.32,night);
+    vec3 col=mix(body,reflected*mix(vec3(.81,.86,.81),vec3(.88,.98,1.),night),scatter+(.57-.14*night)*fresnel);
     col*=mix(vec3(1.),vec3(.50,.65,.81),occlusion(vPos)*(1.-night));
     col*=clamp(.99+.14*crest+.13*wobble.y,.74,1.26);
 
     // Sun glitter is long along the reflected light path and narrow across
     // it. Broaden the lobe as a pixel grows, conserving its total brightness.
     vec3 halfDir=normalize(eye+sun+vec3(.0,.0001,.0));
-    float width=clamp(footprint*.0014,0.,.033);
+    float width=clamp(footprint*.006,0.,.033);
     float variance=(.037+width)*(.037+width);
     float shine=exp(-max(0.,1.-dot(n,halfDir))/variance)*(.00137/variance);
     float ribbon=pow(toward,48.)*(.44+.28*crest);
@@ -293,7 +307,7 @@ export const waterFragment=/* glsl */ `
     col+=peach*(1.84*shine+.35*ribbon+night*lightPath);
     col+=vec3(.023,.053,.06)*smoothstep(.51,.97,crest+abs(wobble.x)*.28);
     float flecks=smoothstep(.43,.89,crest+.18*breeze+.38*c.g+.54*d.g);
-    col+=vec3(.13,.179,.166)*flecks*(1.-night)*(.4+.6*fresnel);
+    col+=vec3(.13,.179,.166)*flecks*(1.-night)*(.4+.6*fresnel)*(1.-smoothstep(.5,3.,footprint));
 
     // Wet edge, small capillary lines and sheltered reflections at the quays.
     float bank=shore*shore;

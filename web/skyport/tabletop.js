@@ -144,7 +144,8 @@ export function plotFlight(camera,game,w,h,marker,destination,line,radius=0) {
   const practice=radius&&game.bot&&game.goal===game.bot;
   const gap=here&&there?Math.hypot(point.x-goal.x,point.y-goal.y):Infinity;
   const near=radius&&gap<radius+22;
-  const bearing=near&&gap>2&&Math.hypot(p.x-game.goal.x,p.y-game.goal.y,p.z-game.goal.z)>(game.goal.radius||45);
+  const range=game.range??(game.goal?Math.hypot(p.x-game.goal.x,p.y-game.goal.y,p.z-game.goal.z):Infinity);
+  const bearing=near&&gap>2&&range>(game.goal.radius||45);
   destination.style.display=there&&!practice&&(!near||bearing)?'':'none';
   if(bearing&&!practice){
     const k=(radius+20)/gap;

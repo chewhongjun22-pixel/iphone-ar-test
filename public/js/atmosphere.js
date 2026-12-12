@@ -97,8 +97,8 @@ export function createSky() {
         vec3 dusk=mix(mix(horizon,vec3(.72,.46,.584),smoothstep(-.04,.155,h)),blue,smoothstep(.035,.295,h));
         dusk=mix(dusk,vec3(.038,.07,.186),1.-exp(-max(h-.244,0.)*3.8));
         dusk+=vec3(.445,.235,.08)*glow+vec3(.12,.044,.012)*sunward*exp(-h*5.);
-        vec3 day=mix(vec3(.86,.946,.988),vec3(.145,.575,.85),1.-exp(-h*5.5));
-        day=mix(day,vec3(.035,.288,.614),smoothstep(.19,.98,h));
+        vec3 day=mix(vec3(.915,.943,.967),vec3(.295,.578,.81),1.-exp(-h*4.65));
+        day=mix(day,vec3(.094,.297,.578),smoothstep(.19,.98,h));
         vec3 col=mix(day,dusk,night);
         // Small disc with a narrow aureole and a low scattering tail.
         col+=vec3(1.,.68,.32)*.18*exp(-d*14.)+vec3(.49,.39,.24)*exp(-d*28.);
@@ -114,7 +114,7 @@ export function createSky() {
           clouds+=vec3(.11,.076,.028)*sunward*(.42+lit)*(1.-cover*.48);
           col=mix(col,clouds,cover*(.96-.25*glow));
           col+=vec3(.12,.089,.049)*sunward*exp(-5.*h);
-          col=mix(col,vec3(.847,.929,.976),1.-smoothstep(-.021,.038,v.y));
+          col=mix(col,vec3(.876,.909,.944),1.-smoothstep(-.021,.038,v.y));
           col+=(noise(gl_FragCoord.xy)-.5)/255.;
           gl_FragColor=sRGBTransferEOTF(vec4(clamp(col,0.,1.),1.));
           #include <colorspace_fragment>

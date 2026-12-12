@@ -47,6 +47,11 @@
   </svg>
   <video id="lens" muted playsinline aria-hidden="true"></video>
   <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
+  <dialog id="restoreScene" aria-labelledby="restoreTitle" aria-describedby="restoreHelp">
+    <h2 id="restoreTitle">Restoring the city…</h2>
+    <p id="restoreHelp">The game will resume automatically.</p>
+    <button id="restartScene" type="button" hidden>Reload and restart</button>
+  </dialog>
   <main id="hangar">
     <header>
       <strong class="brand"><svg aria-hidden="true"><use href="#logo"/></svg>SKYPORT</strong>
@@ -121,6 +126,13 @@
     <div class="tourProgress"><i id="tourLine"></i></div>
   </section>
   <section id="hud" hidden aria-label="Flight controls">
+    <div id="scanPin" hidden aria-hidden="true">
+      <svg viewBox="0 0 32 40">
+        <path d="M16 38C13 32 2 24 2 16a14 14 0 0 1 28 0c0 8-11 16-14 22Z"/>
+        <circle cx="16" cy="16" r="7"/>
+        <circle cx="16" cy="16" r="2.5"/>
+      </svg>
+    </div>
     <svg id="plot" hidden aria-hidden="true">
       <path id="routeLine"/>
       <g id="plotGoal"><circle r="11"/><circle r="5"/></g>

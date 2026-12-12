@@ -56,6 +56,7 @@ function choose(id) {
 for(const b of choices) b.onclick=()=>choose(b.dataset.mission);
 choose(query.get('mission'));
 const standalone=!!byId('launchAR');
+const recovery=byId('restoreScene');
 let world,routes,drone,parcel,buoy,ring,game,name,code,view=0,night=!standalone;
 let resume,seq,phase;
 const rig=new ChaseRig();
@@ -179,8 +180,10 @@ function toggleTable(){
   if(table.active)flash('Drag to rotate. Pinch or scroll to zoom.');
 }
 byId('table').onclick=toggleTable;
-function flash(text,ms=2200) {
+let rewardNotice=false;
+function flash(text,ms=2200,reward=false) {
   clearTimeout(toastTimer);
+  rewardNotice=reward;
   byId('toast').hidden=false;
   put('toast',text);
   toastTimer=setTimeout(()=>{byId('toast').hidden=true},ms);
@@ -299,6 +302,7 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pagehide',disconnect);
 addEventListener('pageshow',e=>{if(e.persisted && game && !game.sprint && game.mission!=='lesson')connect()});
 addEventListener('keydown',e=>{
+  if(recovery?.open)return;
   if(tour)return tourKeys(e);
   if(!game || game.complete || modePicker?.open || e.metaKey || e.altKey || e.ctrlKey) return;
   if(e.code.startsWith('Arrow')) e.preventDefault();
@@ -369,7 +373,9 @@ function enter(lesson=false,keepView=false) {
   if(room){storage.save('pilot',name);storage.save('room',code)}
   resume=undefined;phase=null;rig.reset();
   const sprint=!lesson && selected==='sprint';
-  game=new Flight(lesson?'lesson':selected,routes,world.field,{gentle,ghost:sprint?storage.read(sprintKey()):null});
+  game=new Flight(lesson?'lesson':selected,routes,world.field,{
+    gentle,scanZone:standalone,ghost:sprint?storage.read(sprintKey()):null
+  });
   if(sprint && game.sprint.best){
     ghost=new Drone(world.scene,{color:peerColor,trail:true,name:'Personal best'});
     ghost.lockHeading=ghost.quiet=true;
@@ -590,7 +596,7 @@ qualityPicker.onchange=()=>{
 const music=createScore();
 let soundtrack=false;
 function syncMusic(){
-  if(!tour||tour.paused||document.hidden||!soundtrack)music.pause();
+  if(!tour||tour.paused||document.hidden||recovery?.open||!soundtrack)music.pause();
   else if(!music.play(tour.time))soundtrack=false;
   symbol('tourMusic',soundtrack?'sound-on':'sound-off');
   byId('tourMusic').setAttribute('aria-pressed',String(soundtrack));
@@ -676,7 +682,7 @@ function positionCamera(t,dt) {
   const fraction=rig.sample(game,dt,angle,arm,rise,reduceMotion);
   camera.fov=(orbit?48:innerWidth<innerHeight?78:63)+rig.fovKick;
   camera.updateProjectionMatrix();
-  const cockpit=view===1||fraction*arm<11;
+  const cockpit=view===1||rig.obstructed;
   drone.mesh.visible=!cockpit;
   if(cockpit) {
     camera.position.copy(p);camera.position.y+=2;
@@ -746,8 +752,13 @@ function guidance(t) {
   put('action',staging?'Push forward to start the race.':hint);
   if(hudToggle){
     const approach=game.mission==='delivery'?2:1.55;
-    const close=!game.sprint && game.goal && distance(game.p,game.goal)<(game.goal.radius??45)*approach;
-    hud.classList.toggle('important',!!(staging||game.elapsed<game.blockedUntil||game.cooldown||close));
+    const close=!game.sprint && game.goal && game.range<(game.goal.radius??45)*approach;
+    const blocked=game.elapsed<game.blockedUntil||game.elapsed<game.verticalUntil;
+    if(rewardNotice&&(blocked||game.dwell)){
+      byId('toast').hidden=true;
+      rewardNotice=false;
+    }
+    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||close));
   }
   const training=game.mission==='lesson';
   byId('left').classList.toggle('teaching',training && game.stage<2);
@@ -792,6 +803,8 @@ function guidance(t) {
     if(!reduceMotion) buoy.position.y+=Math.sin(t*2)*.7;
   }
   ring.visible=!!goal;
+  const pin=byId('scanPin');
+  if(pin)pin.hidden=!game.scanning || table.active || game.range<=goal.radius;
   byId('guide').hidden=!goal;
   byId('face').disabled=!goal;
   if(game.sprint){
@@ -799,14 +812,44 @@ function guidance(t) {
     course.update(game,t);
   }
   if(!goal) return;
-  const d=distance(game.p,goal), dy=Math.round(goal.y-game.p.y);
+  const d=game.range, dy=Math.round(goal.y-game.p.y);
   target.copy(goal);
   ring.position.copy(target);
-  ring.quaternion.copy(camera.quaternion);
-  ring.rotateZ(reduceMotion?0:t*.26);
-  const scale=(goal.radius||45)*(game.sprint?1:.58);
+  const scan=game.scanning;
+  const scale=(goal.radius||45)*(game.sprint||scan?1:.58);
   ring.scale.setScalar(scale);
-  ring.visible=!game.sprint&&d>scale*.9&&!(standalone&&table.active&&game.bot);
+  const strength=ring.children[0].material.uniforms.power;
+  if(scan){
+    // This level circle is the actual scan footprint. A camera-facing hoop
+    // looked like a race gate and grew across the screen on final approach.
+    ring.rotation.set(-Math.PI/2,0,0);
+    strength.value=.3+.7*THREE.MathUtils.smoothstep(d,scale*.78,scale*1.55);
+  }else{
+    ring.quaternion.copy(camera.quaternion);
+    ring.rotateZ(reduceMotion?0:t*.26);
+    strength.value=1;
+  }
+  ring.visible=!game.sprint&&(scan||d>scale*.9)&&!(standalone&&table.active&&game.bot);
+  const guide=byId('guide');
+  const turn=wrap(game.yaw-game.bearing(goal));
+  if(standalone){
+    // In the web HUD the arrow lives next to the range. It is a bearing
+    // relative to the drone's nose, independent of camera orbit or zoom.
+    const lift=scan?game.scanLift:Math.abs(dy)>10?dy:0;
+    const inside=scan && d<=goal.radius && !lift;
+    if(pin&&!pin.hidden){
+      const p=tmp.copy(target).project(camera);
+      const x=(1+p.x)*innerWidth*.5,y=(1-p.y)*innerHeight*.5;
+      pin.hidden=p.z< -1||p.z>1||Math.abs(p.x)>1||Math.abs(p.y)>1;
+      if(!pin.hidden){
+        pin.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
+        pin.style.opacity=THREE.MathUtils.smoothstep(d,goal.radius,goal.radius*1.5);
+      }
+    }
+    guide.querySelector('svg').style.transform='rotate('+((inside?0:turn*180/Math.PI)-45)+'deg)';
+    put('range',(inside?'In range':Math.ceil(d)+' m')+(lift?' · '+(lift>0?'↑':'↓')+Math.ceil(Math.abs(lift))+' m':''));
+    return;
+  }
   const pos=tmp.copy(target).project(camera);
   const behind=pos.z>1||pos.z<0;
   const w=innerWidth,h=innerHeight;
@@ -816,13 +859,11 @@ function guidance(t) {
   y-=table.active?38:Math.min(radiusPx+26,h*.21);
   const off=behind||x<78||x>w-78||y<80||y>h-130;
   if(off) {
-    const turn=wrap(game.yaw-game.bearing(goal));
     if(behind || x<78 || x>w-78) { x=turn>0?w-84:84; y=h*.49; }
     else y=dy>0?h*.32:h*.62;
     if(x<335 && y<220) { x=w*.5;y=Math.max(h*.51,Math.min(h-100,224)); }
   }
   const rot=off?Math.atan2(dx,dy2)*180/Math.PI-45:(table.active?135:-45);
-  const guide=byId('guide');
   guide.style.transform='translate('+clamp(x,70,w-70)+'px,'+clamp(y,70,h-85)+'px) translate(-50%,-50%)';
   guide.querySelector('svg').style.transform='rotate('+rot+'deg)';
   put('range',Math.round(d)+' m'+(Math.abs(dy)>10?' · '+(dy>0?'↑':'↓')+Math.abs(dy)+' m':''));
@@ -873,10 +914,10 @@ function flying(t,dt) {
     if(game.sprint){
       flash('Gate '+game.stage+' · '+raceTime(game.sprint.splits.at(-1)),1050);
     } else if(game.mission==='delivery') {
-      flash((game.cargo?'Parcel collected':'Delivered')+' · Handling '+game.ratings.at(-1)+'/100');
+      flash((game.cargo?'Parcel collected':'Delivered')+' · Handling '+game.ratings.at(-1)+'/100',2200,true);
     } else if(game.bot && game.practiceScore%300===0) {
       flash('Three catches! Practice set '+game.practiceScore/300+' complete',3200);
-    } else flash('+'+(game.score-before)+' points');
+    } else flash('+'+(game.score-before)+' points',2200,true);
   }
   if(!game.complete) sfx.hum(.52,game.speed/76);
   if(!table.active)droneView.scale=1;
@@ -904,7 +945,38 @@ async function start(){
   ring=makeRing(world.scene);
   const effect=groundEffect(world.scene,world.city);
   let previous=performance.now();
+  // Browsers sometimes evict a WebGL context on app switch. Three
+  // rebuilds its GPU resources. Keep the same flight and animation loop.
+  if(recovery){
+    const reload=byId('restartScene');
+    let timer;
+    recovery.oncancel=e=>e.preventDefault();
+    reload.onclick=()=>location.reload();
+    byId('sky').addEventListener('webglcontextlost',e=>{
+      e.preventDefault();
+      world.invalidateSurface();
+      release();
+      table.pointers.clear();
+      sfx.hum(0);
+      reload.hidden=true;
+      put('restoreHelp','The game will resume automatically.');
+      recovery.showModal();
+      if(tour)syncMusic();
+      timer=setTimeout(()=>{
+        put('restoreHelp','Still waiting for graphics. You can reload to start a new flight.');
+        reload.hidden=false;
+      },8000);
+    });
+    byId('sky').addEventListener('webglcontextrestored',()=>{
+      clearTimeout(timer);
+      release();
+      previous=performance.now();
+      recovery.close();
+      if(tour)syncMusic();
+    });
+  }
   function tick(now){
+    if(recovery?.open){requestAnimationFrame(tick);return}
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
     if(!game)hangar(t,dt);

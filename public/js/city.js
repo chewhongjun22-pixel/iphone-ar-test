@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { makeHarbourMap, makeWindField, waterFragment, reflectionStrip, installMirror } from './water.js';
 import { addDistrict } from './district.js';
 import { addPromenade } from './promenade.js';
+import { museumShelter } from './signature.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
 import { plant } from './trees.js';
 import { terrainLight, daylightSurface, pavement, gardens } from './landscape.js';
@@ -22,6 +23,11 @@ export const toWorld = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
 export const isGroveLayer = b => !b.n && b.h >= 13 && b.h <= 50 &&
   b.p[0] > 425 && b.p[0] < 565 && b.p[1] < -155 && b.p[1] > -310;
 
+// The 44 surveyed steps occupy the same space as the three curved vaults.
+// Keep their flight clearances, but don't draw a second set of roof faces.
+export const isExpoStep = b => !b.n && b.c==='#506674' && b.m===18 && b.h>=26 && b.h<=36 &&
+  b.p[0]>-247 && b.p[0]<121 && b.p[1]>-300 && b.p[1]<190;
+
 const ringFromFlat = (flat) => {
   const pts = [];
   for (let i = 0; i < flat.length; i += 2) pts.push(new THREE.Vector2(flat[i], flat[i + 1]));
@@ -32,19 +38,43 @@ const ringFromFlat = (flat) => {
 const TILE_W = 52;
 const TILE_H = 43.2;
 
+// Several OSM building parts share an outward wall over part of their
+// height. Two independently shaded quads at exactly the same depth flicker
+// with camera motion. Process each directed edge from the ground up, keeping
+// the full-height facade coordinates even when only the top is exposed.
+export function wallBases(parts) {
+  const tops=new Map();
+  let count=0;
+  const ordered=parts.slice().sort((a,b)=>a.base-b.base || b.top-a.top);
+  for(const part of ordered){
+    const {ring,base,top}=part;
+    part.bases=ring.map((p,i)=>{
+      const q=ring[(i+1)%ring.length];
+      const key=p.x+','+p.y+'|'+q.x+','+q.y;
+      const bottom=Math.max(base,tops.get(key)??base);
+      if(bottom<top){
+        tops.set(key,top);
+        count++;
+      }
+      return bottom;
+    });
+  }
+  return count;
+}
+
 const buildingGeometry = (buildings, pickColor, field) => {
   // Two material groups keep all walls and all roofs in shared buffers.
-  let wallVerts = 0, roofIdx = 0, roofVerts = 0;
+  let roofIdx = 0, roofVerts = 0;
   const tris = [];
   for (const b of buildings) {
     const ring = ringFromFlat(b.p);
-    wallVerts += ring.length * 4;
     let faces;
     try { faces = THREE.ShapeUtils.triangulateShape(ring, []); } catch { faces = []; }
-    tris.push({ ring, faces });
+    tris.push({ ring, faces, base:b.m||0, top:b.h });
     roofVerts += ring.length;
     roofIdx += faces.length * 3;
   }
+  const wallVerts = wallBases(tris) * 4;
   const total = wallVerts + roofVerts;
   const pos = new Float32Array(total * 3);
   const nor = new Float32Array(total * 3);
@@ -77,10 +107,12 @@ const buildingGeometry = (buildings, pickColor, field) => {
       }
       const u0 = along / TILE_W, u1 = (along + len) / TILE_W;
       along += len;
-      const v0 = m / TILE_H, v1 = h / TILE_H;
+      const bottom=tris[bi].bases[i];
+      if(bottom>=h)continue;
+      const v0 = bottom / TILE_H, v1 = h / TILE_H;
       const quad = [
-        [a.x, m, -a.y, u0, v0, 0, 0],
-        [c.x, m, -c.y, u1, v0, len, 0],
+        [a.x, bottom, -a.y, u0, v0, 0, bottom-m],
+        [c.x, bottom, -c.y, u1, v0, len, bottom-m],
         [c.x, h, -c.y, u1, v1, len, h - m],
         [a.x, h, -a.y, u0, v1, 0, h - m],
       ];
@@ -516,14 +548,12 @@ export const buildCity = (data) => {
     park: new THREE.MeshStandardMaterial({ color: 0x8fbf7a, roughness: 1 }),
     water: new THREE.MeshStandardMaterial({ color: 0x3f8fc4, roughness: 0.25, metalness: 0.1, emissive: 0x0a2a44, emissiveIntensity: 0.2 }),
     road: new THREE.MeshStandardMaterial({ color: 0xb4ada0, roughness: 1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0xbfe6ff, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.55, emissive: 0x5fb7ff, emissiveIntensity: 0 }),
-    dome: new THREE.MeshStandardMaterial({ color: 0xc9b9a3, roughness: 0.6, metalness: 0.3, flatShading: true, emissive: 0xffc27a, emissiveIntensity: 0 }),
   };
 
   // ----- hologram materials
   const strip = reflectionStrip(data);
   const wash=new THREE.Vector4(0,0,0,0);
-  const mirror = {...strip.uniforms, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
+  const mirror = {...strip.uniforms, uSweep:{value:new THREE.Vector2()}, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
     uTime:HOLO.uTime, uNight:{value:0}, uRipples:{value:makeWindField()}};
   HOLO.uLightMap.value = makeSurfaceMap(data);
   HOLO.uShore.value = makeHarbourMap(data);
@@ -578,15 +608,18 @@ export const buildCity = (data) => {
   roads.name = 'roads';
   group.add(roads);
 
-  const regular = [], special = [];
+  const regular = [];
   const pavilion=data.buildings.find(b=>b.n==='Crystal Pavilion North');
   const setPromenade=pavilion && addPromenade(group,pavilion);
   for (const b of data.buildings) {
     // Sculpted MBS solids live in landmarks.js. The underlying OSM slabs
     // are retained in the flight field, including the elevated SkyPark.
     if (b===pavilion || /^(Marina Bay Sands Tower [123]|SkyPark)$/.test(b.n)) continue;
-    if (isGroveLayer(b)) continue; // Preserve every layer in the height field below.
-    (SPECIAL.test(b.n || '') ? special : regular).push(b);
+    // Preserve every layer in the height field below.
+    if (isGroveLayer(b) || isExpoStep(b) || museumShelter(b,data.landmarks?.artScience)) continue;
+    // The two conservatories and both Esplanade halls have complete shells
+    // in the landmark batch. Extra transparent hemispheres bled through.
+    if (!SPECIAL.test(b.n || '')) regular.push(b);
   }
   const setDistrict = addDistrict(group, data, regular);
 
@@ -619,13 +652,6 @@ export const buildCity = (data) => {
   }
   const vehicles = traffic(group, roads.geometry, terrain, field, HOLO);
   terrain.finish(group, field);
-
-  // Special shapes: Esplanade "durians" and the Gardens domes
-  for (const b of special) {
-    if (/^Esplanade/.test(b.n)) continue; // Glass shells are in the landmark batch.
-    const mesh = specialDome(b, /Esplanade/.test(b.n) ? mats.dome : mats.glass, /Esplanade/.test(b.n));
-    group.add(mesh);
-  }
 
   // ----- hologram dressing: a map frame around the plinth and warning lights on the towers
   const frame = new THREE.Mesh(frameGeometry(bx0, -by1, bx1, -by0), new THREE.MeshBasicMaterial({ color: 0x53d8ff, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
@@ -694,14 +720,23 @@ export const buildCity = (data) => {
     vehicles.setNight(h);
     frame.visible = false;
     buildings.castShadow = !h;
-    mats.glass.emissiveIntensity = h ? 0.9 : 0;
-    mats.glass.color.set(h ? 0x2a6c96 : 0xbfe6ff);
-    mats.dome.emissiveIntensity = h ? 0.55 : 0;
-    mats.dome.color.set(h ? 0x5a4a38 : 0xc9b9a3);
   };
 
   // per frame: animate the hologram and keep point sizes and fog in step with the view
-  const update = (t, px, fog) => {
+  const lastEye=new THREE.Vector3(), lastView=new THREE.Quaternion();
+  let sampled=false;
+  const update = (t, px, fog, camera) => {
+    if(camera){
+      // Measure displacement per presented frame, including free look.
+      // Reset across cuts and ease back to fine ripples after braking.
+      const d=lastEye.distanceTo(camera.position), turn=lastView.angleTo(camera.quaternion);
+      const sweep=mirror.uSweep.value;
+      if(!sampled || d>16 || turn>.24)sweep.set(0,0);
+      else sweep.set(Math.max(d,sweep.x*.78),Math.max(turn,sweep.y*.78));
+      lastEye.copy(camera.position);
+      lastView.copy(camera.quaternion);
+      sampled=true;
+    }
     HOLO.uTime.value = t;
     vehicles.update(t);
     HOLO.uPx.value = px;
@@ -758,47 +793,4 @@ const TMP_GLASS = new THREE.Color(0.55, 0.68, 0.8);
 const hash = (n) => {
   const s = Math.sin(n) * 43758.5453;
   return s - Math.floor(s);
-};
-
-const specialDome = (b, mat, spiky) => {
-  const pts = ringFromFlat(b.p);
-  // principal axis of the footprint
-  let mx = 0, my = 0;
-  for (const p of pts) { mx += p.x; my += p.y; }
-  mx /= pts.length; my /= pts.length;
-  let sxx = 0, syy = 0, sxy = 0;
-  for (const p of pts) { const dx = p.x - mx, dy = p.y - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
-  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-  const ca = Math.cos(ang), sa = Math.sin(ang);
-  let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
-  for (const p of pts) {
-    const dx = p.x - mx, dy = p.y - my;
-    const u = dx * ca + dy * sa, v = -dx * sa + dy * ca;
-    a0 = Math.min(a0, u); a1 = Math.max(a1, u); b0 = Math.min(b0, v); b1 = Math.max(b1, v);
-  }
-  const ra = (a1 - a0) / 2, rb = (b1 - b0) / 2;
-  const cu = (a0 + a1) / 2, cv = (b0 + b1) / 2;
-  const cxw = mx + cu * ca - cv * sa, cyw = my + cu * sa + cv * ca;
-  const geo = spiky
-    ? new THREE.IcosahedronGeometry(1, 3)
-    : new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2);
-  if (spiky) {
-    // keep the top hemisphere and push vertices out to make the faceted shell
-    const p = geo.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      let y = p.getY(i);
-      if (y < 0) y = 0;
-      const k = 1 + (Math.sin(i * 12.9898) * 0.5 + 0.5) * 0.08;
-      p.setXYZ(i, p.getX(i) * k, y * k, p.getZ(i) * k);
-    }
-    geo.computeVertexNormals();
-  }
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.scale.set(ra * 0.98, spiky ? b.h * 1.1 : b.h * 1.25, rb * 0.98);
-  mesh.position.set(cxw, 0, -cyw);
-  mesh.rotation.y = ang;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.name = b.n;
-  return mesh;
 };

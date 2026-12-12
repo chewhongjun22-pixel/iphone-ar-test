@@ -58,13 +58,16 @@ button, #classic { font-variation-settings: "wght" 600; }
 #classic svg { width: 16px; height: 16px; transform: rotate(-40deg); color: var(--orange); }
 
 /* Show customization only on request. Native dialog handles focus and Escape. */
-#options, #modePicker {
+#options, #modePicker, #restoreScene {
   color: var(--paper); background: #0e1a2cf7; width: min(400px,calc(100% - 24px));
   border: 1px solid var(--line); padding: 16px 20px; border-radius: 22px;
   max-height: calc(100dvh - var(--top) - var(--bottom)); overflow: auto;
   overscroll-behavior: contain; box-shadow: 0 18px 60px #03081888;
 }
-#options::backdrop, #modePicker::backdrop { background: #020814a6; }
+#options::backdrop, #modePicker::backdrop, #restoreScene::backdrop { background: #020814a6; }
+#restoreScene h2 { margin: 0 0 8px; font-size: 21px; }
+#restoreHelp { margin: 0; line-height: 1.45; }
+#restartScene { width: 100%; margin-top: 12px; }
 .optionsHead, .optionRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .optionsHead { padding-bottom: 12px; }
 .optionsHead h2 { font-size: 23px; }
@@ -209,6 +212,10 @@ button, #classic { font-variation-settings: "wght" 600; }
 #switchMode svg { width: 15px; height: 15px; stroke-width: 2.5; transform: rotate(90deg); }
 #modeStage:empty { display: none; }
 #banner #round:empty { display: none; }
+#scanPin { position: absolute; inset: 0 auto auto 0; pointer-events: none; }
+#scanPin svg { display: block; width: 30px; height: 38px; fill: #ff802e; stroke: #152433; stroke-width: 2; }
+#scanPin circle { fill: #142331; stroke: #fff9ee; }
+#scanPin circle+circle { fill: #fff9ee; stroke: none; }
 #banner #guide {
   position: static; transform: none !important; padding: 0; margin-left: auto;
   font-size: 11px; background: none; border: none; letter-spacing: 0; text-transform: none;
@@ -291,7 +298,8 @@ body.daylight:has(#launchAR:disabled) #sky {
 .daylight #launch { background: #112f46; border-color: transparent; color: #fff; }
 .daylight #complete .eyebrow { color: #006378; }
 .daylight #fault { color: #982716; }
-.daylight #options, .daylight #modePicker { background: #f4fafc; }
+.daylight #options, .daylight #modePicker, .daylight #restoreScene { background: #f4fafc; }
+.daylight #restartScene { background: #07566f; color: white; }
 .daylight #modeChoices [aria-pressed=true] { background: #ddf2f5; }
 .daylight #fidelity option { color: var(--paper); background: var(--ink); }
 .daylight #options .training button { background: transparent; }

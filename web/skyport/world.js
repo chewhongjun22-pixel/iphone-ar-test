@@ -38,7 +38,9 @@ export function renderBudget({mirrors=false, adaptive=true, mobile=false}={}) {
 
 export function graphicsProfile(name,{mobile=false,saveData=false,cores=6,memory=8,adaptive=true}={}) {
   const locked=name==='high',limited=name==='low'||(!locked&&(saveData||memory<=4||cores<=2));
-  const mirrors=locked||(!limited&&(!mobile||cores>=8));
+  // Changing the full-frame colour grade and the water pass while flying
+  // looks like an exposure flash. On handhelds reserve both for Ultra.
+  const mirrors=locked||(!limited&&!mobile);
   const budget=renderBudget({mirrors,mobile,adaptive:adaptive&&!locked});
   return {
     name,limited,budget,
@@ -76,7 +78,7 @@ function frameMonitor(enabled,budget,renderer) {
     elapsed+=ms;
     return true;
   }
-  function end(reflectionEnabled){
+  function end(reflectionEnabled,ratio){
     if(badge) {
       draws+=renderer.info.render.calls;
       triangles+=renderer.info.render.triangles;
@@ -88,7 +90,7 @@ function frameMonitor(enabled,budget,renderer) {
       badge.textContent=[
         Math.round(1000/mean)+' fps', mean.toFixed(1)+' ms', 'p95 '+p95.toFixed(1)+' ms',
         Math.round(draws/n)+' draws', Math.round(triangles/n/1000)+'k tris',
-        renderer.getPixelRatio().toFixed(2)+'× DPR',reflectionEnabled?'mirror on':'mirror off'
+        ratio.toFixed(2)+'× DPR',reflectionEnabled?'mirror on':'mirror off'
       ].join(' · ');
     }
     budget.record(mean);
@@ -151,13 +153,50 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,adaptive:query.get('adaptive')!=='0'};
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let profile,budget,monitor,mirror=null,film=null;
-  let width,height,ratio,last=0;
+  let width,height,ratio,last=0,renderHeight,effectiveRatio;
+  const stableSurface=handheld&&tabletop;
+  // Safari can stop presenting a live WebGL canvas after a backing store
+  // resize, even with a healthy context. Allocate once. At reduced quality
+  // render into the lower left of that same buffer and fit just that region
+  // to the display. CSS layout (and therefore pointer coordinates) stays put.
+  function fitSurface(w,h,nextRatio){
+    if(!stableSurface){
+      renderer.setDrawingBufferSize(w,h,nextRatio);
+      renderHeight=canvas.height;
+      return nextRatio;
+    }
+    if(width===undefined){
+      // A bounded square leaves room for either orientation. Only the
+      // active rectangle is shaded. Keep the low-memory preset bounded too.
+      const cap=profile.name==='high'?1920:profile.limited?1024:1280;
+      const side=Math.min(cap,Math.ceil(Math.max(w,h)*nextRatio));
+      renderer.setDrawingBufferSize(side,side,1);
+      canvas.style.transformOrigin='bottom left';
+    }
+    // The Ultra film pass samples the whole surface. With a CSS-sized
+    // canvas the camera aspect, not the buffer shape, sets the projection.
+    const full=profile.name==='high';
+    const rw=full?canvas.width:Math.min(canvas.width,Math.max(1,Math.round(w*nextRatio)));
+    renderHeight=full?canvas.height:Math.min(canvas.height,Math.max(1,Math.round(h*nextRatio)));
+    renderer.setViewport(0,0,rw,renderHeight);
+    canvas.style.transform=full?'none':'scale('+canvas.width/rw+','+canvas.height/renderHeight+')';
+    return Math.sqrt(rw*renderHeight/(w*h));
+  }
   function setQuality(name){
     if(!['high','auto','low'].includes(name))name='auto';
     if(name===profile?.name)return;
     monitor?.dispose();
     profile=graphicsProfile(name,options);budget=profile.budget;
+    // Auto and Ultra can have the same DPR but use different viewports.
+    ratio=undefined;
     monitor=frameMonitor(query.has('stats'),budget,renderer);
+  }
+  function invalidateSurface(){
+    // Release render targets before Three rebuilds the context. Disposing
+    // stale handles afterwards can invalidate the first recovered frame.
+    ratio=undefined;
+    mirror?.();mirror=null;
+    film?.dispose();film=null;
   }
   setQuality(globalThis.skyportQuality||requested);
   function render(t){
@@ -168,8 +207,8 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
     const nextRatio=profile.ratio(w,h,devicePixelRatio,globalThis.deskSplit);
     if(width!==w||height!==h||ratio!==nextRatio){
+      effectiveRatio=fitSurface(w,h,nextRatio);
       width=w;height=h;ratio=nextRatio;
-      renderer.setDrawingBufferSize(w,h,ratio);
       camera.aspect=w/h;camera.updateProjectionMatrix();
     }
     sky.position.copy(camera.position);
@@ -178,14 +217,14 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     landmarks.update(t,dt);
     city.setEconomy(profile.limited||budget.economy);
     waterfront.update(reduced.matches?0:t,profile.limited||budget.economy);
-    city.update(t,canvas.height*.5*camera.projectionMatrix.elements[5],scene.fog);
+    city.update(t,renderHeight*.5*camera.projectionMatrix.elements[5],scene.fog,camera);
     renderer.render(scene,camera);
     if(!onTable&&budget.mirror&&!query.has('nofilm')&&renderer.copyFramebufferToTexture){
       film??=createFilm(renderer);
       film.apply(sky.material.uniforms.night.value,!!camera.userData.closeup);
     }else if(film) {film.dispose();film=null}
-    if(sampled)monitor.end(!!mirror);
+    if(sampled)monitor.end(!!mirror,effectiveRatio);
   }
-  function release(){mirror?.();mirror=null;film?.dispose();film=null;monitor.dispose();waterfront.dispose();city.sunHeight.value?.dispose()}
-  return {renderer,scene,camera,city,landmarks,field:city.field,render,setNight,setTable,setQuality,release,data};
+  function release(){invalidateSurface();monitor.dispose();waterfront.dispose();city.sunHeight.value?.dispose()}
+  return {renderer,scene,camera,city,landmarks,field:city.field,render,setNight,setTable,setQuality,invalidateSurface,release,data};
 }
