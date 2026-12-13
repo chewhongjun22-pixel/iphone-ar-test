@@ -132,9 +132,12 @@ try {
       count++;
     }
   }
-  const games=['explore','tour','race'];
+  const games=['tour','explore','race'];
   assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission)),games);
+  assert.equal(await page.locator('#missions [aria-pressed=true]').getAttribute('data-mission'),'tour');
+  assert.equal(await page.locator('#launch').innerText(),'Start tour');
   await measure('hangar');
+  await page.locator('[data-mission=explore]').tap();
   const flightAction=async id=>{
     await page.locator('#flightMenu').tap();
     await page.locator('#flightPanel[open] #'+id).tap();

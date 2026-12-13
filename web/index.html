@@ -72,17 +72,17 @@
     <form id="flightForm">
       <h1>Marina Bay<span class="cityName">Singapore</span></h1>
       <div id="missions" role="group" aria-label="Mission">
-        <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
-          <span>Explore<small>Open the map, then tap a drone to ride along.</small></span></button>
-        <button type="button" data-mission="tour" aria-pressed="false"><svg><use href="#foldMap"/></svg>
+        <button type="button" data-mission="tour" aria-pressed="true"><svg><use href="#foldMap"/></svg>
           <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
+        <button type="button" data-mission="explore" aria-pressed="false"><svg><use href="#explore"/></svg>
+          <span>Explore<small>Open the map, then tap a drone to ride along.</small></span></button>
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
           <span>Race<small>Race Kite, an AI drone, through seven gates.</small></span></button>
       </div>
-      <p id="missionHint" aria-live="polite">Open the map, then tap a drone to ride along.</p>
+      <p id="missionHint" aria-live="polite">Drag with a finger or mouse to turn the map.</p>
       <div class="launches">
         <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Loading city…</span></button>
-        <button type="submit" id="launch" disabled><span>Explore map</span><svg><use href="#arrow"/></svg></button>
+        <button type="submit" id="launch" disabled><span>Start tour</span><svg><use href="#arrow"/></svg></button>
       </div>
       <p id="privacy">AR uses your camera and motion. Video stays on your device.</p>
       <p id="fault" hidden role="alert"></p>
@@ -197,7 +197,7 @@
       </div>
       <div class="mapStops">
         <button id="mapPrev" aria-label="Previous stop"><svg><use href="#next"/></svg></button>
-        <div aria-live="polite" aria-atomic="true"><small id="mapCount"></small><strong id="mapPlace"></strong></div>
+        <div aria-live="polite" aria-atomic="true"><small id="mapCount"></small><span id="mapHint">Drag with a finger or mouse</span><strong id="mapPlace"></strong></div>
         <button id="mapNext" aria-label="Next stop"><svg><use href="#next"/></svg></button>
       </div>
     </div>

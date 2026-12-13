@@ -114,7 +114,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.equal(frames,1);
   assert.ok(scene.getObjectByName('buildings'));
   const drone=scene.getObjectByName('D');
-  assert.ok(drone?.visible);
+  assert.equal(drone?.visible,!standalone);
 
   let now=performance.now();
   function step(n=1,ms=1000/60){
@@ -146,6 +146,10 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   }
   if(!standalone)$('callsign').value='Kite 27';
   else{
+    assert.equal($('launch').querySelector('span').textContent,'Start tour');
+    assert.equal(choices[0].dataset.mission,'tour');
+    assert.equal(choices[0].getAttribute('aria-pressed'),'true');
+    choices.find(el=>el.dataset.mission==='explore').click();step();
     const start=drone.position.clone();
     assert.equal($('launch').querySelector('span').textContent,'Explore map');
     assert.ok(document.body.classList.contains('mapPreview'));
@@ -280,7 +284,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     sky.onpointermove({pointerId:6,clientX:280,clientY:220});
     sky.onpointerup({pointerId:6});step();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
-    const games=['explore','tour','race'];
+    const games=['tour','explore','race'];
     assert.deepEqual(choices.map(c=>c.dataset.mission),games);
     assert.deepEqual($('modeChoices').childNodes.map(b=>b.id),games.map(id=>'play-'+id));
     $('hudToggle').click();

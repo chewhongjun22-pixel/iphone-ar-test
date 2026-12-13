@@ -54,11 +54,12 @@ function launchLabel(){
 }
 function choose(id) {
   if(standalone&&id==='delivery')id='tour';
+  if(standalone&&(id==='tag'||id==='sprint'||(!id&&manualStart)))id='explore';
   const button=choices.find(b=>b.dataset.mission===id)||choices[0];
   selected=button.dataset.mission;
   if(standalone&&document.body.classList.contains('mapPreview'))byId('explorePlot').toggleAttribute('hidden',selected!=='explore');
   for(const b of choices) b.setAttribute('aria-pressed',String(b===button));
-  put('missionHint',button.querySelector('small').textContent);
+  put('missionHint',selected==='tour'?'Drag with a finger or mouse to turn the map.':button.querySelector('small').textContent);
   launchLabel();
   if(room){
     room.disabled=selected==='sprint';
@@ -784,6 +785,41 @@ function updateParcel(dt) {
 
 let turn=0,targetTurn=0,grab=null,tour=null;
 const rotating=byId('turntable');
+// Mouse movement adds a small viewing offset, independent of drag and
+// phone orientation. Never move a pin away while someone aims at it.
+const hover={yaw:0,pitch:0,x:0,y:0};
+function restHover(){
+  hover.x=hover.y=0;
+}
+function mapHover(dt){
+  if(lens.active||requesting||reduceMotion)return null;
+  const k=1-Math.exp(-11*dt);
+  hover.yaw+=(hover.x-hover.yaw)*k;
+  hover.pitch+=(hover.y-hover.pitch)*k;
+  return hover;
+}
+function dismissMapHint(){
+  byId('mapDock').classList.remove('teaching');
+}
+if(standalone&&!reduceMotion){
+  const sky=byId('sky');
+  for(const surface of [rotating,sky])surface.addEventListener('pointerleave',restHover);
+  addEventListener('pointermove',e=>{
+    if(selected!=='tour'||tour||lens.active||requesting||modePicker.open)return;
+    const preview=e.target===rotating&&previewMap;
+    if(!preview&&(e.target!==sky||mapStop===null))return;
+    if(e.pointerType!=='mouse'||e.buttons||table.pointers.size||grab)return;
+    if(!preview&&stops.some(s=>!s.pin.hidden&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<34)){
+      hover.x=hover.yaw;
+      hover.y=hover.pitch;
+      return;
+    }
+    const panel=preview?mapPanel:table.panel;
+    const w=panel?.width||innerWidth,h=panel?.height||innerHeight;
+    hover.x=-.075*clamp(2*(e.clientX-(panel?.x??innerWidth/2))/w,-1,1);
+    hover.y=.04*clamp(2*(e.clientY-(panel?.y??innerHeight/2))/h,-1,1);
+  });
+}
 // The browser toolbar, safe areas and wrapping copy can all change the
 // height of the opening. Only measure when the layout actually changes.
 let opening,mapPanel;
@@ -935,6 +971,8 @@ function fitExplore(){
     w:innerWidth,h:innerHeight,elevation:mapElevation()};
 }
 function resetMap(){
+  restHover();
+  hover.yaw=hover.pitch=0;
   table.home(true);
   table.azimuth=mapAngle;
   table.elevation=mapElevation();
@@ -952,6 +990,7 @@ const stops=standalone?chapters.slice(1,-1).map(([name,,from,to],index)=>{
 
 function visit(index,reframe=false){
   mapStop=(index+stops.length)%stops.length;
+  if(mapStop)dismissMapHint();
   const site=stops[mapStop];
   put('mapPlace',site.name);
   put('mapCount',mapStop?mapStop+' / '+(stops.length-1):'OVERVIEW');
@@ -979,7 +1018,7 @@ function selectPin(x,y){
 }
 function renderMap(dt){
   const {camera,city}=world;
-  table.pose(camera,city.bounds,table.focus,innerWidth,innerHeight,lens.sample(dt));
+  table.pose(camera,city.bounds,table.focus,innerWidth,innerHeight,lens.sample(dt),dt,table.panel,mapHover(dt));
   for(let i=1;i<stops.length;i++){
     const site=stops[i],pin=site.pin;
     const point=tmp.copy(site.focus).project(camera);
@@ -1012,11 +1051,13 @@ function openMap(){
   showTable(true);
   base(true,night);
   table.onTap=selectPin;
+  table.onManipulate=dismissMapHint;
+  byId('mapDock').classList.add('teaching');
   visit(0);
 }
 function closeMap(){
   mapStop=null;
-  table.onTap=null;
+  table.onTap=table.onManipulate=null;
   table.pointers.clear();
   hud.classList.remove('touring');
   hud.classList.remove('exploring');
@@ -1203,7 +1244,7 @@ function sightseeing(t,dt,preview){
   turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
   table.azimuth=mapAngle-turn;
   if(mapPanel)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
-  table.pose(camera,city.bounds,p,innerWidth,innerHeight,level,0,mapPanel);
+  table.pose(camera,city.bounds,p,innerWidth,innerHeight,level,0,mapPanel,overview?mapHover(dt):null);
   droneView.scale=1;
   drone.mesh.visible=!overview;
   if(overview)return;

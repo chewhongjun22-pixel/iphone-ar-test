@@ -18,6 +18,7 @@ export class Tabletop {
     this.centre=new Vector3();
     this.ride=null;
     this.onTap=null;
+    this.onManipulate=null;
     this.home();
     const points=this.pointers;
     let tap;
@@ -32,11 +33,12 @@ export class Tabletop {
       const old=points.get(e.pointerId);
       if(!old || !this.active)return;
       if(tap){
-        if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<10)return;
+        if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<(e.pointerType==='mouse'?3:10))return;
         tap=null;
       }
       const dx=e.clientX-old[0],dy=e.clientY-old[1];
       if(points.size===1) {
+        this.onManipulate?.();
         if(this.ride)this.ride.drag(dx,dy);
         else{
           this.azimuth-=dx*.006;
@@ -106,11 +108,12 @@ export class Tabletop {
     }
   }
   zoomBy(factor){
+    this.onManipulate?.();
     if(this.ride){this.ride.zoomBy(factor);return}
     this.alignment=null;
     this.zoom=clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
   }
-  pose(camera,bounds,p,width,height,attitude,dt=0,panel=this.panel) {
+  pose(camera,bounds,p,width,height,attitude,dt=0,panel=this.panel,hover=null) {
     const turn=this.alignment;
     if(turn){
       turn.t=Math.min(1,turn.t+dt/(.22+Math.abs(turn.arc)*.13));
@@ -120,7 +123,7 @@ export class Tabletop {
       this.focus.lerpVectors(turn.from,turn,amount);
       if(turn.t===1)this.alignment=null;
     }
-    const a=this.azimuth,b=this.elevation;
+    const a=this.azimuth+(hover?.yaw??0),b=this.elevation+(hover?.pitch??0);
     const sin=Math.sin(a), cos=Math.cos(a);
     const aspect=width/height;
     camera.fov=fieldOfView(aspect);
