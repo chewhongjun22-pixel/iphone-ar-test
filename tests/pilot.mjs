@@ -42,7 +42,7 @@ function controls(html){
   }
   return {body:element('body'),hidden:false,createElement:element,getElementById:id=>ids.get(id),
     querySelector:sel=>sel[0]==='#'?ids.get(sel.slice(1)):element(sel),
-    querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){},removeEventListener(){}};
+    querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){},removeEventListener(){},dispatchEvent(){}};
 }
 
 for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot flies the bay, orbits the tabletop and completes a race',async t=>{
@@ -60,6 +60,13 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     setViewport(x,y,w,h){
       assert.ok(w>0&&h>0&&w<=this.domElement.width&&h<=this.domElement.height);
       viewport=[x,y,w,h];
+    }
+    async compileAsync(visible,c,world){
+      assert.equal(frames,0);
+      assert.equal($('launch').disabled,true);
+      assert.ok(visible.children.includes(world.getObjectByName('buildings')));
+      assert.ok(!visible.children.includes(world.getObjectByName('D')));
+      assert.ok(visible.children.every(mesh=>mesh.parent!==visible));
     }
     setClearAlpha(){}
     render(s,c){
@@ -101,6 +108,12 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   }});
   t.after(()=>hooks.deregister());
   await import(standalone?'../web/skyport/fly.js':'../public/js/fly.js');
+  if(standalone){
+    assert.equal($('launch').disabled,true);
+    assert.equal($('missions').inert,false);
+    queue.shift()(0);
+    queue.shift()(16);
+  }
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal($('fault').hidden,true,$('fault').textContent);
   assert.equal($('launch').disabled,false);

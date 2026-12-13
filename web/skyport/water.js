@@ -196,11 +196,12 @@ export const waterFragment=/* glsl */ `
   uniform sampler2D uStrip;
   uniform vec3 uStripEye;
   uniform vec2 uSweep;
+  uniform float uWaterTime;
 
   vec3 skyline(vec2 wobble, vec3 sky, float night, float footprint, float sweep) {
     vec3 ray=vPos-uStripEye;
     vec2 uv=vec2(atan(ray.x,ray.z+.00001)*.15915494,atan(-ray.y,length(ray.xz))*.63661977);
-    uv+=wobble*vec2(.0031,.038)*(1.-.38*smoothstep(.04,.88,footprint));
+    uv+=wobble*vec2(.0022,.019)*(1.-.38*smoothstep(.04,.88,footprint));
     // Resolve reflected panes in groups. A tiny wave can otherwise swap
     // one bright office for a dark window every frame on the same pixel.
     // A fast turn can move the reflection farther than the width of a
@@ -219,28 +220,29 @@ export const waterFragment=/* glsl */ `
     vec4 harbour=texture2D(uShore,(p-uBounds.xy)/(uBounds.zw-uBounds.xy));
     float shore=harbour.r;
     vec2 light=surfaceLight(p);
-    // Travelling swell, a crossing current, wind chop, and fine capillaries.
-    // Opposing phases animate the surface without translating the whole bay.
+    // Keep the shelter, depth and swell anchored in survey metres. Only
+    // the small wave slopes oscillate, with no accumulating UV offset.
     mat2 wind=mat2(.527,.850,-.850,.527);
     mat2 current=mat2(.929,.37,-.37,.929);
     vec2 uv=wind*p, flow=current*p;
-    float t=uTime;
-    // Small variations in wind direction bend the wave fronts around the
-    // basin. Use a longer, independently drifting field for the shelter.
-    float breeze=texture2D(uRipples,(p+vec2(.48,.61)*t)/690.).a*2.-1.;
+    float t=uWaterTime;
+    float breeze=texture2D(uRipples,p/690.).a*2.-1.;
     uv+=8.*sin(flow.yx*vec2(.019,.033)+2.*breeze)+vec2(13.,5.)*breeze;
     flow+=5.*sin(p*vec2(.037,.027)+1.71*breeze)+vec2(-5.,7.)*breeze;
     // A fast pass can cross several wave crests per frame. Filter the
     // slopes before they deflect a bright reflection, using both projected
     // pixel size and travel between frames. At rest the mip bias is zero.
     float pixel=max(length(dFdx(p)),length(dFdy(p)));
-    float sweep=min(4.,uSweep.x+uSweep.y*length(cameraPosition-vPos));
+    // A tabletop orbit moves the camera by hundreds of metres without
+    // crossing the water. Avoid changing mip levels on every drag/release.
+    float aerial=smoothstep(420.,1050.,cameraPosition.y);
+    float sweep=(1.-aerial)*min(4.,uSweep.x+uSweep.y*length(cameraPosition-vPos));
     float footprint=length(vec2(pixel,1.15*sweep));
     float bias=clamp(log2(footprint/max(pixel,.001)),0.,4.);
-    vec4 a=texture2D(uRipples,(uv+vec2(.53,-1.93)*t)/336.,bias)*2.-1.;
-    vec4 b=texture2D(uRipples,(flow+vec2(-.24,1.19)*t)/119.,bias)*2.-1.;
-    vec4 c=texture2D(uRipples,(uv+vec2(.16,-.76)*t)/39.+a.rg*.007,bias)*2.-1.;
-    vec4 d=texture2D(uRipples,(flow+vec2(-.1,-.43)*t)/12.+b.rg*.008,bias)*2.-1.;
+    vec4 a=texture2D(uRipples,uv/336.,bias)*2.-1.;
+    vec4 b=texture2D(uRipples,flow/119.,bias)*2.-1.;
+    vec4 c=texture2D(uRipples,(uv+vec2(.09,-.24)*sin(1.21*t+3.*a.b))/39.+a.rg*.007,bias)*2.-1.;
+    vec4 d=texture2D(uRipples,(flow+vec2(-.06,.12)*sin(1.86*t+4.*b.b))/12.+b.rg*.008,bias)*2.-1.;
     d*=1.-smoothstep(.09,.65,footprint);
     c*=1.-smoothstep(.38,2.2,footprint);
     float gust=clamp(.85+.16*a.w+.09*b.w+.24*breeze-.11*shore,.42,1.35);
@@ -257,7 +259,8 @@ export const waterFragment=/* glsl */ `
       slope+=local/max(dist,.1)*ridge*weight*1.76;
       spray=weight*smoothstep(.26,.92,ridge+.36*a.x+.44*b.z);
     }
-    vec3 n=normalize(vec3(slope.x*.158,1.,slope.y*.158));
+    slope*=1.-.62*aerial;
+    vec3 n=normalize(vec3(slope.x*.137,1.,slope.y*.137));
     vec3 r=reflect(-eye,n);
     float fresnel=pow(1.-clamp(dot(eye,n),0.,1.),3.7);
     float crest=(a.b*.30+b.b*.39+c.b*.50+d.b*.31)*gust;
@@ -274,10 +277,14 @@ export const waterFragment=/* glsl */ `
     vec2 wobble=vec2(dot(slope,vec2(viewMatrix[0].x,viewMatrix[2].x)),
                     dot(slope,vec2(viewMatrix[0].z,viewMatrix[2].z)));
     vec3 reflected;
-    if(uGlass>.5) {
+    // The local skyline strip has a finite radius. Fade it out before
+    // distant buildings can pop in and out as the board turns.
+    if(aerial>=1.) {
+      reflected=sky;
+    } else if(uGlass>.5) {
       vec4 q=uReflect*vec4(vPos,1.);
       vec2 base=.5+.5*q.xy/max(q.w,.001);
-      vec2 st=base+wobble*vec2(.014,.068)*(.72+.42*eye.y);
+      vec2 st=base+wobble*vec2(.009,.033)*(.72+.42*eye.y);
       float inside=min(min(st.x,1.-st.x),min(st.y,1.-st.y));
       vec3 city=texture2D(uMirror,clamp(st,0.,1.)).rgb;
       // Flanking samples stretch individual lights into broken strips.
@@ -288,11 +295,12 @@ export const waterFragment=/* glsl */ `
     } else {
       reflected=skyline(wobble,sky,night,footprint,sweep);
     }
+    reflected=mix(reflected,sky,aerial);
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.
     vec3 deep=mix(vec3(.019,.051,.049),vec3(.001,.025,.053),night);
     vec3 shoal=mix(vec3(.053,.122,.097),vec3(.003,.099,.127),night);
-    float currentBand=texture2D(uRipples,(p+vec2(t*.13,.0))/1180.).a;
+    float currentBand=texture2D(uRipples,p/1180.).a;
     vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
       (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;

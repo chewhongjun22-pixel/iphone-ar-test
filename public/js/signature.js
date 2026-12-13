@@ -162,7 +162,7 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
   }
   // Low, pale service enclosures interrupt the line of palms. Recess the
   // dark ventilation band behind the cap and keep it below flight clearance.
-  for(const [s,len] of [[-162,16],[46,17]]){
+  for(const [s,len] of [[-162,16],[37,10]]){
     const p=(u,v,y)=>deckPoint(s+u*len,v,y);
     for(const [lo,hi,c] of [[207,211.22,0xe8e6de],[211.22,211.71,0x78848a],[211.71,212.1,ivory]]){
       for(const v of [.52,.84])solid.quad(c,p(0,v,lo),p(1,v,lo),p(1,v,hi),p(0,v,hi));
@@ -170,7 +170,7 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
     }
     solid.quad(0xd7d6d0,p(0,.52,212.1),p(1,.52,212.1),p(1,.84,212.1),p(0,.84,212.1));
   }
-  // Pool on the bay side. Double coping, submerged lights and three floating dividers.
+  // Pool on the bay side, split into three sections by two walkways.
   const ribbon = (out, color, s0, s1, l, r, h) =>
     out.strip(color, Math.ceil((s1-s0)/7), (u,v) => deckPoint(mix(s0,s1,u), v ? r : l, h));
   ribbon(solid, 0xf0ece0, -146, 14, .005, .395, 207.15);
@@ -185,7 +185,7 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
   ribbon(solid, 0x25667c, -145, 13, .353, .369, 207.33);
   ribbon(solid, 0x976446, -145, 13, .397, .408, 207.3);
   ribbon(solid, 0x557961, -181, 91, .72, .89, 207.15);
-  ribbon(solid, ivory, -176, 112, .594, .65, 207.15);
+  ribbon(solid, ivory, -176, 46, .594, .65, 207.15);
   for (const s of [-92,-39]) ribbon(solid, ivory, s, s+1.2, .015, .39, 207.4);
   // Deck furniture has a soft contact patch even with mobile shadows off.
   const patch=(s,r,dx,dr,y=207.08)=>{
@@ -219,7 +219,7 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
     }
   }
   // Slatted sun roofs with an inset clerestory over the open-sided pavilions.
-  for (const [s0,s1,edge] of [[-188,-158,.15],[22,43,.13],[56,79,.55]]) {
+  for (const [s0,s1,edge] of [[-188,-158,.15],[22,43,.13]]) {
     for (let s = s0; s < s1; s += 6) {
       for (const t of [edge,edge+.28]) {
         solid.rod(ivory, deckPoint(s,t,207), deckPoint(s,t,211.7), .5);
@@ -233,8 +233,8 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
         deckPoint(s+.67,edge+.276,212.6),deckPoint(s+.67,edge,212.6));
     }
   }
-  // Three sunken garden beds, paths and a raised circular observation deck.
-  const gardens = [[-186,-154,.62],[22,49,.71],[54,89,.19]];
+  // Garden beds flank the pool and the public terrace.
+  const gardens = [[-186,-154,.62],[22,37,.71],[66,89,.12]];
   for (const [start,finish,edge] of gardens) {
     ribbon(solid,ivory,start,finish,edge-.02,edge+.23,207.32);
     ribbon(solid,0x2b5844,start+.4,finish-.4,edge,edge+.21,207.45);
@@ -243,15 +243,51 @@ function resort({ solid, glass, lamp, warm, wood, water, shade }) {
       solid.ring(noise(s)>.5 ? 0x769754 : 0x4e8051,p,2.36,1.35+noise(s),6,.08);
     }
   }
-  const lookout = deckPoint(107,.5,207.06);
-  solid.ring(0xddcdb5,lookout,10.2,1.36,24,10.05);
-  solid.ring(0xbb9674,lookout.clone().setY(208.42),10.05,.01,24,.01);
-  warm.ring(0xffdf96,lookout.clone().setY(208.5),10,.27,24);
-  glass.ring(0x426077,lookout.clone().setY(208.78),10,.96,24);
-  solid.ring(ivory,lookout.clone().setY(209.74),10,.21,24);
+  // Safdie's north pavilion has two overlapping, round-ended canopies.
+  // The timber observation deck continues around the terrace to the bow.
+  function terrace(start,end,center,radius,height,wall,cap) {
+    const at=(angle,y)=>deckPoint(end+radius*37*cos(angle),center+radius*sin(angle),y);
+    const mid=deckPoint(end,center,height);
+    const lo=center-radius,hi=center+radius;
+    ribbon(solid,cap,start,end,lo,hi,height);
+    solid.quad(wall,deckPoint(start,lo,207),deckPoint(start,hi,207),
+      deckPoint(start,hi,height),deckPoint(start,lo,height));
+    for(const side of [lo,hi]){
+      const p=(s,y)=>deckPoint(s,side,y);
+      solid.quad(wall,p(start,207),p(end,207),p(end,height-.39),p(start,height-.39));
+      solid.quad(ivory,p(start,height-.39),p(end,height-.39),p(end,height),p(start,height));
+    }
+    for(let i=0;i<20;i++){
+      const a=(i/20-.5)*Math.PI,b=((i+1)/20-.5)*Math.PI;
+      solid.tri(cap,at(a,height),mid,at(b,height));
+      solid.quad(wall,at(a,207),at(b,207),at(b,height-.39),at(a,height-.39));
+      solid.quad(ivory,at(a,height-.39),at(b,height-.39),at(b,height),at(a,height));
+      if(i%2===0)solid.rod(nickel,at(a,207),at(a,height),.17);
+    }
+  }
+  terrace(49,89,.56,.303,208.35,0xa2a9a6,0x916d52);
+  terrace(47,78,.556,.282,211.41,0x42545a,0xeeeadd);
+  terrace(52,72,.55,.222,212.48,0x879390,0xfff9e8);
+  for(let i=0;i<7;i++){
+    const angle=(i/6-.5)*2.4;
+    const p=deckPoint(89+8.25*cos(angle),.56+.24*sin(angle),208.4);
+    solid.ring(ivory,p,1.56,1.05,9,1.55);
+    solid.ring(0xfdf4dc,p.clone().setY(209.45),1.57,.27,9,.04);
+  }
+  // Close-spaced palms on the pool walk and white paving on the rear deck.
+  ribbon(solid,0xe0d9ca,-146,15,.58,.706,207.22);
+  for(let s=-141;s<14;s+=8.4){
+    const p=deckPoint(s,.612,207.3),top=p.clone().setY(211.1+noise(s));
+    solid.rod(0x71563d,p,top,.19,.12);
+    for(let i=0;i<7;i++){
+      const a=TAU*i/7+s;
+      solid.quad(i%2?0x396444:0x64814b,top,circle(top,1.28,a-.36,.35),
+        circle(top,2.47,a,-.63),circle(top,1.28,a+.36,.35));
+    }
+  }
   for (let i = 0; i < 46; i++) {
     const s = -180 + i * 5.7;
-    if (s > 51 && s < 84) continue;
+    if (s > 45 || (s > -165 && s < -142)) continue;
     const p = deckPoint(s, .81 + .03 * sin(i), 207.1), h = 3.2 + noise(i) * 1.65;
     patch(s+.42,.81,3.4,.105,207.2);
     solid.rod(0x967552, p, p.clone().setY(p.y+h), .34, .21);

@@ -197,3 +197,19 @@ test('local shade and daylight persist across appearance changes and leave coast
     assert.equal(shoreline.version,version);
   }
 });
+
+test('Ocean Financial Centre has two solar banks over the sloping crown',()=>{
+  const b=towers.find(b=>b.site==='ocean'&&b.h>220);
+  const {position,color}=quay[0].geometry.attributes;
+  const banks=new Set();
+  for(let i=0;i<position.count;i++){
+    const x=position.getX(i),z=position.getZ(i),y=position.getY(i);
+    const u=(2*(x+832)-(z-100))/Math.sqrt(5),v=((x+832)+2*(z-100))/Math.sqrt(5);
+    // The pale tubular supports can reach the same height as a cell.
+    if(color.getX(i)>.06 || Math.abs(u)>28 || Math.abs(v)>14)continue;
+    if(Math.abs(y-roofHeight(b,x,z)-1.24)>.001)continue;
+    assert.ok(Math.abs(v)>2.9,'central service aisle stays clear');
+    banks.add(Math.sign(v));
+  }
+  assert.equal(banks.size,2);
+});

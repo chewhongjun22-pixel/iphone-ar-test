@@ -771,6 +771,39 @@ export function addQuay(group,sections,buildings,field,grain,px) {
   };
 }
 
+// Keppel's aerial photograph shows two banks of panels around an open
+// service spine. Follow the taper and slope of Ocean Financial Centre.
+// The frame, cells and trusses share the existing stone draw call.
+function solarCrown(s,b) {
+  function point(u,v,lift=0) {
+    const x=-832+(2*u+v)/Math.sqrt(5),z=100+(2*v-u)/Math.sqrt(5);
+    return world(x,z,roofHeight(b,x,z)+lift);
+  }
+  const rail=0xd2d9d6,cell=0x293955;
+  const width=u=>Math.min(13.4,13.4-.26*Math.max(u,0));
+  for(const sign of [-1,1]){
+    const at=(u,t,lift)=>point(u,sign*lerp(3,width(u),t),lift);
+    for(let i=0;i<14;i++){
+      const a=-27+4*i,d=a+3.6;
+      for(const t of [0,1]){
+        s.rod(rail,at(a,t,-6),at(a,t,1.15),.17);
+        s.rod(rail,at(a,t,1.15),at(a+4,t,1.15),.15);
+      }
+      s.rod(steel,at(a,0,-3),at(a+4,0,1),.19);
+      s.rod(rail,at(a,0,1.08),at(a,1,1.08),.17);
+      for(let j=0;j<3;j++){
+        const t=j/3,q=t+.318;
+        s.quad(j===1?0x364561:cell,at(a,t,1.24),at(d,t,.91),at(d,q,.91),at(a,q,1.24));
+      }
+    }
+  }
+  for(let i=0;i<12;i++){
+    const a=-26+i*4;
+    s.rod(steel,point(a,-1.4,.33),point(a+4,1.4,.33),.2);
+    s.rod(steel,point(a,1.4,.33),point(a+4,-1.4,.33),.2);
+  }
+}
+
 // Parapets and corner returns above the curtains. The inclined coping is
 // sampled with the very same function as the glass and the collision field.
 function towerDetails({solid:s,windows:g,lamps:l,sign},buildings,field) {
@@ -904,6 +937,7 @@ function towerDetails({solid:s,windows:g,lamps:l,sign},buildings,field) {
         for(const y of [73,134,210])strip(s,0x54684e,y-4,y-2.42,.52);
       }
     }
+    if(ocean&&h>220)solarCrown(s,b);
     if(site==='maybank'){
       const p=frame(-764.78,-213.09,-.014);
       const {wall}=tools(p);

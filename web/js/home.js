@@ -15,12 +15,16 @@ if (query.has('scenario') || query.has('style')) {
         event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
   import('../skyport/fly.js').catch(error => {
+    document.body.classList.remove('loading');
     console.error(error);
     get('fault').hidden = false;
     get('fault').textContent = 'Skyport couldn’t start. Refresh the page or open Classic AR.';
     get('launchAR').hidden = get('launch').hidden = true;
   });
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(console.warn);
+    // Keep the offline copy out of the critical download and first paint.
+    document.addEventListener('skyport-ready', () => requestAnimationFrame(() => {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(console.warn);
+    }), { once: true });
   }
 }

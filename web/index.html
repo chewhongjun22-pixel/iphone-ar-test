@@ -17,8 +17,19 @@
   <script type="importmap">
     {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
   </script>
+  <link rel="preload" as="image" href="assets/marina.webp" fetchpriority="high" />
+  <link rel="preload" as="fetch" crossorigin href="data/marina.json" />
+  <link rel="preload" as="fetch" crossorigin href="data/missions.json" />
+  <link rel="modulepreload" href="vendor/three.module.js" />
+  <link rel="modulepreload" href="skyport/fly.js" />
+  <link rel="modulepreload" href="skyport/world.js" />
+  <link rel="modulepreload" href="skyport/city.js" />
+  <link rel="modulepreload" href="skyport/landmarks.js" />
+  <link rel="modulepreload" href="skyport/quay.js" />
+  <link rel="modulepreload" href="skyport/signature.js" />
+  <link rel="modulepreload" href="skyport/trees.js" />
 </head>
-<body class="daylight">
+<body class="daylight loading">
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="logo" viewBox="0 0 32 32"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z" fill="currentColor" stroke="none"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
@@ -68,10 +79,12 @@
         <button id="openOptions" type="button" aria-label="Flight settings" aria-haspopup="dialog" aria-controls="options"><svg><use href="#settingsIcon"/></svg></button>
       </div>
     </header>
-    <div id="turntable" role="slider" aria-label="Rotate drone" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0"></div>
+    <div id="turntable" inert role="slider" aria-label="Rotate drone" aria-valuemin="0" aria-valuemax="359" aria-valuenow="0" tabindex="0">
+      <img id="cityPreview" src="assets/marina.webp" alt="" fetchpriority="high" draggable="false" />
+    </div>
     <form id="flightForm">
       <h1>Marina Bay<span class="cityName">Singapore</span></h1>
-      <div id="missions" role="group" aria-label="Mission">
+      <div id="missions" inert role="group" aria-label="Mission">
         <button type="button" data-mission="tour" aria-pressed="true"><svg><use href="#foldMap"/></svg>
           <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
         <button type="button" data-mission="explore" aria-pressed="false"><svg><use href="#explore"/></svg>
@@ -79,9 +92,10 @@
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
           <span>Race<small>Race Kite, an AI drone, through seven gates.</small></span></button>
       </div>
+      <p id="loadCity" role="status">Loading Marina Bay…</p>
       <p id="missionHint" aria-live="polite">Drag with a finger or mouse to turn the map.</p>
       <div class="launches">
-        <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Loading city…</span></button>
+        <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Start AR</span></button>
         <button type="submit" id="launch" disabled><span>Start tour</span><svg><use href="#arrow"/></svg></button>
       </div>
       <p id="privacy">AR uses your camera and motion. Video stays on your device.</p>

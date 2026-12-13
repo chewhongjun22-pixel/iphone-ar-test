@@ -245,3 +245,18 @@ test('one reflected view serves both surfaces, mirrors the roster offset, and re
   assert.equal(uniforms.uMirror.value,null);
   assert.deepEqual([water.onBeforeRender,sea.onBeforeRender],before);
 });
+
+test('the tabletop can hold its water phase while traffic and the flight clock advance',()=>{
+  city.setStyle('holo');
+  const u=water.material.uniforms;
+  const camera=new T.PerspectiveCamera();
+  camera.position.set(0,1800,0);
+  const version=u.uStrip.value?.version;
+  for(const t of [1,3,50]){
+    city.update(t,300,null,camera,.4);
+    assert.equal(u.uTime.value,t);
+    assert.equal(u.uWaterTime.value,.4);
+    water.onBeforeRender(null,scene,camera);
+    assert.equal(u.uStrip.value?.version,version);
+  }
+});

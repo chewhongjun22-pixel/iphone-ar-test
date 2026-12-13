@@ -1569,8 +1569,14 @@ function flying(t,dt) {
 }
 
 async function start(){
+  const loading=byId('loadCity');
+  if(loading){
+    byId('missions').inert=false;
+    loading.textContent='Building the skyline…';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  }
   [world,routes]=await Promise.all([
-    createWorld(byId('sky'),{mobile:matchMedia('(pointer:coarse)').matches,tabletop:true,night}),
+    createWorld(byId('sky'),{mobile:matchMedia('(pointer:coarse)').matches,tabletop:true,night,prewarm:!!loading}),
     fetch('./data/missions.json').then(r=>r.json())
   ]);
   if(!globalThis.DeskPort)world.setQuality(qualityPicker.value);
@@ -1628,6 +1634,14 @@ async function start(){
     world.render(tour?tour.time+11:t);
     requestAnimationFrame(tick);
   }
+  if(loading){
+    loading.textContent='Lighting the bay…';
+    if(!query.has('tour'))hangar(0,0);
+    await world.prepareView();
+    previous=performance.now();
+    rotating.inert=false;
+    document.body.classList.remove('loading');
+  }
   // Share links should paint the requested shot on the first frame.
   if(query.has('tour'))startTour(tourStart(query.get('tour')));
   tick(previous);
@@ -1635,12 +1649,14 @@ async function start(){
   byId('launch').disabled=byId('lesson').disabled=false;
   const ar=byId('launchAR');
   if(ar){
+    document.dispatchEvent(new Event('skyport-ready'));
     ar.disabled=false;
     ar.querySelector('span').textContent='Start AR';
     launchLabel();
   } else byId('launch').querySelector('span').textContent='Launch flight';
 }
 start().catch(error=>{
+  document.body.classList.remove('loading');
   console.error(error);
   byId('fault').hidden=false;
   put('fault','Can’t load the city. Check your connection and WebGL support, then refresh.');

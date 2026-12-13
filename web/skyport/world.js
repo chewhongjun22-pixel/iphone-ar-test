@@ -99,7 +99,7 @@ function frameMonitor(enabled,budget,renderer) {
   return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
 }
 
-export async function createWorld(canvas,{mobile=false,tabletop=false,night=true}={}) {
+export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false}={}) {
   const data=await (await fetch('./data/marina.json')).json();
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
@@ -132,8 +132,8 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     camera.far=active?24000:13500;
     camera.updateProjectionMatrix();
   }
-  function setNight(n){
-    lightDistrict(n);
+  function setNight(n,deferSun=false){
+    if(!deferSun)lightDistrict(n);
     city.setStyle(n?'holo':'day');landmarks.setNight(n);
     waterfront.setNight(n);
     sun.position.set(-1000,n?292:650,-620);
@@ -145,7 +145,20 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     scene.fog=new THREE.Fog(n?0x786886:0xb0d6ec,670,3750);
     setTable(onTable);
   }
-  setNight(night);
+  setNight(night,prewarm);
+  async function prepareView(){
+    // Only link visible meshes. Hidden pilots, gates and lights can wait.
+    // This temporary list references the meshes without reparenting them.
+    const visible=new THREE.Group();
+    scene.traverseVisible(o=>{
+      if(o.isMesh||o.isPoints||o.isLine||o.isSprite)visible.children.push(o);
+    });
+    const linked=renderer.compileAsync(visible,camera,scene);
+    // Rasterize the sun atlas on the CPU while the GPU links the programs.
+    // Daylight materials reference the same uniform before and after baking.
+    lightDistrict(night);
+    await linked;
+  }
   const query=new URLSearchParams(location.search);
   const requested=query.get('quality');
   const handheld=mobile||matchMedia('(pointer:coarse)').matches;
@@ -153,7 +166,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,adaptive:query.get('adaptive')!=='0'};
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let profile,budget,monitor,mirror=null,film=null;
-  let width,height,ratio,last=0,renderHeight,effectiveRatio;
+  let width,height,ratio,last=0,waterTime=0,renderHeight,effectiveRatio;
   const stableSurface=handheld&&tabletop;
   // Safari can stop presenting a live WebGL canvas after a backing store
   // resize, even with a healthy context. Allocate once. At reduced quality
@@ -217,7 +230,9 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     landmarks.update(t,dt);
     city.setEconomy(profile.limited||budget.economy);
     waterfront.update(reduced.matches?0:t,profile.limited||budget.economy);
-    city.update(t,renderHeight*.5*camera.projectionMatrix.elements[5],scene.fog,camera);
+    // Keep the wave phase continuous across film cuts and app switching.
+    if(!onTable&&!reduced.matches)waterTime+=dt;
+    city.update(t,renderHeight*.5*camera.projectionMatrix.elements[5],scene.fog,camera,waterTime);
     renderer.render(scene,camera);
     if(!onTable&&budget.mirror&&!query.has('nofilm')&&renderer.copyFramebufferToTexture){
       film??=createFilm(renderer);
@@ -226,5 +241,5 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     if(sampled)monitor.end(!!mirror,effectiveRatio);
   }
   function release(){invalidateSurface();monitor.dispose();waterfront.dispose();city.sunHeight.value?.dispose()}
-  return {renderer,scene,camera,city,landmarks,field:city.field,render,setNight,setTable,setQuality,invalidateSurface,release,data};
+  return {renderer,scene,camera,city,landmarks,field:city.field,render,prepareView,setNight,setTable,setQuality,invalidateSurface,release,data};
 }

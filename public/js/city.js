@@ -562,7 +562,7 @@ export const buildCity = (data) => {
   const strip = reflectionStrip(data);
   const wash=new THREE.Vector4(0,0,0,0);
   const mirror = {...strip.uniforms, uSweep:{value:new THREE.Vector2()}, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
-    uTime:HOLO.uTime, uRipples:{value:makeWindField()}};
+    uTime:HOLO.uTime, uWaterTime:{value:0}, uRipples:{value:makeWindField()}};
   HOLO.uLightMap.value = makeSurfaceMap(data);
   HOLO.uShore.value = makeHarbourMap(data);
   HOLO.uBounds.value.set(bx0, -by1, bx1, -by0);
@@ -607,7 +607,9 @@ export const buildCity = (data) => {
   };
   const sea = new THREE.Mesh(flatPolys(data.sea, 0.25), mats.water);
   const water = new THREE.Mesh(flatPolys(data.water, 0.35), mats.water);
-  sea.onBeforeRender = water.onBeforeRender = strip.draw;
+  sea.onBeforeRender = water.onBeforeRender = (renderer,scene,camera) => {
+    if(camera.position.y<1050 && !mirror.uGlass.value)strip.draw(renderer,scene,camera);
+  };
   // Pier glints and boat wakes share the same wave texture and shore mask.
   water.userData.harbour = { uRipples:mirror.uRipples, uShore:HOLO.uShore,
     uBounds:HOLO.uBounds, uPx:HOLO.uPx };
@@ -742,7 +744,8 @@ export const buildCity = (data) => {
   // per frame: animate the hologram and keep point sizes and fog in step with the view
   const lastEye=new THREE.Vector3(), lastView=new THREE.Quaternion();
   let sampled=false;
-  const update = (t, px, fog, camera) => {
+  const update = (t, px, fog, camera, waterTime=t) => {
+    mirror.uWaterTime.value=waterTime;
     if(camera){
       // Measure displacement per presented frame, including free look.
       // Reset across cuts and ease back to fine ripples after braking.

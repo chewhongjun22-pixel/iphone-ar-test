@@ -7,10 +7,6 @@
 }
 body { height: 100dvh; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
 html:has(.daylight) { color-scheme: light; }
-body:has(#launchAR:disabled) #sky {
-  background: url("../assets/dl01.svg") 81% 45% / min(40vw,560px) auto no-repeat,
-    radial-gradient(ellipse at 73% 44%,#774a48,#242237 48%,#0b1425);
-}
 button, select { min-height: 44px; min-width: 44px; }
 #hangar {
   grid-template-rows: auto 1fr auto;
@@ -34,7 +30,7 @@ button, #classic { font-variation-settings: "wght" 600; }
   height: 80px; padding: 0 2px; font-size: 15px; line-height: 1.2;
 }
 #missions svg { width: 24px; height: 24px; }
-#missionHint { display: block; font-size: 15px; margin: 14px 0 24px; line-height: 1.35; }
+:is(#missionHint,#loadCity) { display: block; font-size: 15px; margin: 14px 0 24px; line-height: 1.35; }
 .launches { display: flex; gap: 10px; }
 #launchAR, #launch {
   width: auto; flex: 1; margin: 0; gap: 10px; height: 56px; padding: 0 6px;
@@ -112,14 +108,10 @@ button, #classic { font-variation-settings: "wght" 600; }
   #missions button { height: 68px; font-size: 13px; }
   #missions svg { width: 21px; height: 21px; }
   #launchAR, #launch { font-size: 16px; height: 52px; gap: 7px; }
-  #missionHint { font-size: 14px; margin: 12px 0 19px; }
+  :is(#missionHint,#loadCity) { font-size: 14px; margin: 12px 0 19px; }
   #privacy { font-size: 12px; }
 }
 @media (orientation: portrait) {
-  body:has(#launchAR:disabled) #sky {
-    background-size: min(67vw,325px) auto, cover;
-    background-position: 50% 24%, center;
-  }
   #hangar {
     grid-template-rows: auto minmax(120px,1fr) auto auto;
     padding: var(--top) var(--right) var(--bottom) var(--left);
@@ -135,7 +127,7 @@ button, #classic { font-variation-settings: "wght" 600; }
   #hangar h1 { font-size: clamp(39px,12.5vw,64px); margin: 5px 0 19px; }
   #hangar .cityName { display: inline-block; margin: 0 0 3px 10px; font-size: 14px; }
   #privacy { text-align: center; text-wrap: balance; }
-  #missionHint { margin: 11px 0 20px; }
+  :is(#missionHint,#loadCity) { margin: 11px 0 20px; }
   #missions button { font-size: 14px; }
   #hangar footer { width: 100%; max-width: 490px; justify-self: center; }
 }
@@ -152,7 +144,7 @@ button, #classic { font-variation-settings: "wght" 600; }
 @media (max-height: 700px) and (orientation: portrait) {
   #hangar h1 { margin: 4px 0 12px; font-size: 39px; }
   #missions button { height: 58px; gap: 4px; }
-  #missionHint { margin: 9px 0 14px; font-size: 13px; }
+  :is(#missionHint,#loadCity) { margin: 9px 0 14px; font-size: 13px; }
   #flightForm { padding-bottom: 0; }
   #launchAR, #launch { height: 48px; }
   #privacy { margin-top: 8px; }
@@ -166,14 +158,14 @@ button, #classic { font-variation-settings: "wght" 600; }
   #hangar h1 { margin: 0 0 10px; font-size: 36px; }
   #missions button { height: 54px; gap: 3px; }
   #missions svg { width: 18px; height: 18px; }
-  #missionHint { font-size: 13px; margin: 7px 0 12px; }
+  :is(#missionHint,#loadCity) { font-size: 13px; margin: 7px 0 12px; }
   #launchAR, #launch { height: 46px; }
   #privacy { font-size: 12px; margin-top: 7px; text-wrap: balance; }
 }
 @media (max-height: 340px) and (orientation: landscape) {
   #hangar h1 { font-size: 30px; margin-bottom: 5px; }
   #missions button { height: 44px; }
-  #missionHint { margin: 5px 0 7px; }
+  :is(#missionHint,#loadCity) { margin: 5px 0 7px; }
   #privacy { margin-top: 5px; }
 }
 
@@ -285,10 +277,6 @@ body.daylight {
 }
 .daylight ::selection { background: #f9be8f; color: #102839; }
 .daylight :focus-visible { outline: 3px solid #006985; outline-offset: 2px; }
-body.daylight:has(#launchAR:disabled) #sky {
-  background-color: #bde4fa;
-  background-image: url("../assets/dl01.svg"), linear-gradient(#8ccbf5, #f1f8fa 69%);
-}
 .daylight #hangar {
   background: linear-gradient(90deg,#f4fafdfc 0%,#eef7fbe8 24%,#eef7fb81 43%,transparent 61%),
     linear-gradient(#d6eff97a,transparent 17%,transparent 83%,#eef8fcde);
@@ -296,7 +284,7 @@ body.daylight:has(#launchAR:disabled) #sky {
 #hangar .brand { letter-spacing: .065em; }
 .daylight #hangar .brand { color: #09283d; text-shadow: 0 1px 5px #ffffff8c; }
 .daylight .brand svg { color: #e25215; }
-.daylight :is(#missionHint,#privacy,#hangar footer,#options .livery b,#options #finish,#action,#guide) {
+.daylight :is(#missionHint,#loadCity,#privacy,#hangar footer,#options .livery b,#options #finish,#action,#guide) {
   color: var(--light); text-shadow: none;
 }
 .daylight #hangar h1 { color: #0c273c; text-shadow: none; }
@@ -532,12 +520,12 @@ body.daylight.tableMode { background: radial-gradient(ellipse at 50% 47%,#fbfdfc
 
 /* Explore uses the same transparent, touchable city before and after launch. */
 body.mapPreview { background: radial-gradient(ellipse at 64% 42%,#24415d,#0b192e 66%,#070e1b); }
-body.daylight.mapPreview { background: radial-gradient(ellipse at 66% 42%,#ffffff,#dbeaf2 72%,#b7d4e3); }
+body.daylight:is(.mapPreview,.loading) { background: radial-gradient(ellipse at 66% 42%,#ffffff,#dbeaf2 72%,#b7d4e3); }
 body.mapPreview #hangar { background: none; }
-body.daylight.mapPreview #hangar { background: linear-gradient(90deg,#f4f9fcba,transparent 70%); }
+body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90deg,#f4f9fcba,transparent 70%); }
 @media (orientation:portrait) {
-  body.daylight.mapPreview { background: radial-gradient(ellipse at 55% 29%,#fff,transparent 42%),linear-gradient(#c3dfea,#f3f9fc 72%); }
-  body.daylight.mapPreview #hangar { background: none; }
+  body.daylight:is(.mapPreview,.loading) { background: radial-gradient(ellipse at 55% 29%,#fff,transparent 42%),linear-gradient(#c3dfea,#f3f9fc 72%); }
+  body.daylight:is(.mapPreview,.loading) #hangar { background: none; }
 }
 #explorePlot { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; }
 #explorePlot g, #explorePlot path { filter: drop-shadow(0 1px 1px #082441ce); }
@@ -687,4 +675,21 @@ body:is(.cameraOn,.cameraPending) #hud.touring #mapCamera { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   #mapHint { transition: opacity .18s ease-out; }
   #mapCount { transition: opacity .18s ease-in .15s; }
+}
+
+body:not(.loading) #loadCity, .loading #missionHint { display: none; }
+#loadCity { min-height: 19px; }
+#loadCity::before {
+  content: ""; display: inline-block; width: .74em; height: .74em;
+  margin-right: .55em; vertical-align: -.06em;
+  border: 2px solid #bbd3df; border-top-color: #a94109; border-radius: 50%;
+  animation: loadBay 1s linear infinite;
+}
+@keyframes loadBay { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #loadCity::before { animation: none; } }
+#cityPreview { display: none; }
+.loading #turntable { cursor: default; }
+.loading #cityPreview {
+  display: block; position: absolute; inset: 0; margin: auto;
+  width: 100%; height: 96%; object-fit: contain; pointer-events: none;
 }

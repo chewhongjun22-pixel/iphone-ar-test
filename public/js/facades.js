@@ -376,10 +376,13 @@ const roof = /* glsl */ `
     float coping=lineAA(abs(rim-.31),.28,dx);
     float perimeter=lineAA(abs(rim-2.3),.63,dx);
     vec2 thermal=texture2D(uOffice,uv/3127.+.16*vBuilding.x).ba;
-    float broad=smoothstep(54.,84.,max(vEdge.w,vEdge.z))*(1.-smoothstep(32.,61.,vPos.y));
+    // Reserve large installations for broad, low roofs. A narrow wing
+    // does not have enough clear span for a panel bank or an atrium.
+    float broad=smoothstep(54.,84.,max(vEdge.w,vEdge.z))*smoothstep(21.,38.,min(vEdge.w,vEdge.z))
+      *(1.-smoothstep(32.,61.,vPos.y));
     // Rows of solar collector glass and light wells on wide podiums.
     float bank=stripe((uv.y+1.7)/17.,.57,px.y/17.)*stripe(uv.x/31.,.83,px.x/31.);
-    bank*=smoothstep(3.,6.,rim)*broad;
+    bank*=smoothstep(3.,6.,rim)*broad*step(.69,vBuilding.x);
     float cell=max(stripe(uv.x*.53,.046,px.x*.53),stripe(uv.y*.95,.068,px.y*.95));
     float ridge=stripe(uv.y/3.4,.24,px.y/3.4);
     float roofWindow=stripe((uv.x+2.5)/35.,.067,px.x/35.)*
@@ -395,14 +398,18 @@ const roof = /* glsl */ `
       vec3 glass=vec3(.008,.019,.053);
       vec3 atrium=vec3(.30,.164,.073);
     #endif
-    col*=rough*(1.-.41*grout+.39*conduit)*(.74+.24*thermal.x+.36*thermal.y);
+    col*=rough*(1.-.27*grout+.23*conduit)*(.74+.24*thermal.x+.36*thermal.y);
+    // Use the actual roof triangle for pitched crowns. A constant up
+    // normal made the inclined screen read like a flat concrete slab.
+    vec3 face=normalize(cross(dFdx(vPos),dFdy(vPos)));
+    col*=.68+.32*abs(face.y)-.21*face.x*sign(face.y);
     col=mix(col,col*(.32+.48*grille),shaft);
     col*=1.-.52*ao+.73*coping+.20*perimeter;
     glass*=1.-.53*ridge+.11*thermal.y;
     col=mix(col,glass+vec3(.036,.062,.086)*cell,bank);
     col=mix(col,atrium*(1.-.7*grille),roofWindow);
     #ifdef SUNLIT
-      float garden=step(.61,vBuilding.x)*broad*smoothstep(2.,6.,rim);
+      float garden=step(vBuilding.x,.16)*broad*smoothstep(2.,6.,rim);
       float canopy=texture2D(uOffice,uv*.0016+vBuilding.x).a;
       float promenade=stripe(uv.x/44.,.083,px.x/44.);
       vec3 green=mix(vec3(.021,.082,.067),vec3(.14,.235,.088),canopy);
