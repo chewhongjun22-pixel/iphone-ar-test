@@ -26,7 +26,7 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 ## Standalone Skyport
 
-[Explore](https://chewhongjun.com/ar/?mission=explore) opens in daylight with a drone flying over a floating map of Singapore. Tap **Explore map** for the guided circuit. Drag to orbit, pinch to zoom, or use **Recenter** to see the whole city again. Pause to look around. If reduced motion is enabled, press play to begin. Tap **Fly** or move either stick to take over and scan the five landmarks yourself.
+[Explore](https://chewhongjun.com/ar/?mission=explore) opens in daylight with a drone flying over a floating map of Singapore. Tap **Explore map** to watch four drones circle Marina Bay. Tap any drone to ride along, or choose **Drone FPV** for the last selected drone. Drag to look around, pinch to zoom and tap **Recenter** to face forward. **Tabletop** returns to the map, where **Recenter** fits the whole city. With reduced motion enabled, press play to begin. Tap **Fly** for manual control and landmark scans.
 
 **Start AR** requests camera and motion access. Denying access leaves the map usable by touch. Open **…** and choose **3D flight** to stop the camera and fly in chase view. You can also [start Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase). Open settings in the hangar for the flight lesson, gentle steering, colour and graphics options.
 

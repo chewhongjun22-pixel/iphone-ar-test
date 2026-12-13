@@ -2,7 +2,7 @@
 
 Fly a DL-01 over Marina Bay, race an eight-gate circuit or join friends in a shared room. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
 
-**Explore on your phone.** Open [the floating map](https://chewhongjun.com/ar/?mission=explore). The drone starts tracing a loop over the skyline as soon as the city loads. Tap **Explore map** to follow the five stops, or **Start AR** to see the same flight over your camera view.
+**Explore on your phone.** Open [the floating map](https://chewhongjun.com/ar/?mission=explore). The drone starts tracing a loop over the skyline as soon as the city loads. Tap **Explore map** to watch four drones fly around the bay. **Start AR** adds your camera behind the map and uses relative phone rotation where available.
 
 **Start here.** Open [Skyport-Fly.html](preview/Skyport-Fly.html) in a WebGL 2 browser. Choose **Bay Sprint**, then **Chase** or **Tabletop AR** and **Launch flight**. No installation or account is needed for the single-player browser game. For two linked views on one laptop, open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view**.
 
@@ -23,9 +23,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. The dotted circuit links ArtScience Museum, Merlion Park, Singapore Flyer, Supertree Grove and Sands SkyPark. The orange dot marks the next stop. Drag the map to turn it, pinch to zoom, and use pause or play at any point. With reduced motion enabled, tap play to start the drone.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. The dotted circuit in the preview links ArtScience Museum, Merlion Park, Singapore Flyer, Supertree Grove and Sands SkyPark. The orange dot marks the next stop. Drag the map to turn it, pinch to zoom, and use pause or play at any point. With reduced motion enabled, tap play to start the drones.
 
-**Take control.** In Explore, tap **Fly** to line up with the next landmark or move either stick to fly from the current position. Choose **3D flight** in the **…** menu for a chase view. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
+**Ride along.** Tap any drone on the map or use **Drone FPV** to board the last drone you chose. Drag to look around and pinch to zoom. **Tabletop** returns to the map. **Recenter** faces forward in FPV or fits the whole bay on the map. On a keyboard, press C to switch views and R to recenter.
+
+**Take control.** Tap **Fly** on the map to line up with the next landmark, or tap it in FPV to take over the drone you are riding. Choose **3D flight** in the **…** menu for a chase view. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
 
 **Scan a stop.** Follow the marker into the ring. If an arrow appears beside your altitude, move the left stick up or down as shown until the arrow disappears. Release both sticks to hover and score. Watching the guided loop earns no points. Tap **Explore** beside Exit to change games or restart the guide.
 

@@ -142,6 +142,14 @@ try {
   await page.waitForSelector('#hud:not([hidden])');
   await page.waitForSelector('.tableMode #hud.guided #exploreDock');
   await measure('guided map');
+  assert.equal(await page.locator('.stick:visible').count(),0);
+  await page.locator('#rideGuide').tap();
+  await page.waitForSelector('#hud.guided.riding');
+  await measure('Drone FPV');
+  await page.locator('#centerGuide').tap();
+  await page.locator('#rideGuide').tap();
+  await page.waitForSelector('#hud.guided:not(.riding)');
+  await page.locator('#centerGuide').tap();
   const pause=page.locator('#pauseGuide');
   const playLabel=await pause.getAttribute('aria-label');
   await pause.tap();
@@ -193,6 +201,8 @@ try {
   }
   await page.locator('#stopLens').tap();
   assert.equal(await page.locator('#stopLens').isVisible(),false);
+  await page.locator('#pilotGuide').tap();
+  await page.locator('#right').waitFor();
   await flightAction('hudToggle');
   await page.locator('#switchMode').tap();
   await page.locator('#play-sprint').tap();

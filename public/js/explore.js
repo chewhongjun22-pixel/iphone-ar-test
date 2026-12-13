@@ -1,5 +1,5 @@
 import {
-  BoxGeometry,CatmullRomCurve3,Group,MathUtils,Mesh,MeshStandardMaterial,
+  BoxGeometry,CatmullRomCurve3,Euler,Group,MathUtils,Mesh,MeshStandardMaterial,Quaternion,
   PlaneGeometry,ShaderMaterial,Vector3
 } from '../vendor/three.module.js';
 
@@ -56,20 +56,25 @@ export class ExploreRoute {
     const a=this.samples[lo],b=this.samples[hi];
     return out.lerpVectors(a.p,b.p,(t-a.time)/(b.time-a.time));
   }
-  advance(dt){
-    if(this.time+dt>=this.duration)this.wrapped=true;
-    const t=this.time=(this.time+dt)%this.duration;
-    const {a,b,p,v}=this;
+  // All four aircraft share the same flight path and clock. Sampling
+  // another position never moves the lead pilot or advances a checkpoint.
+  poseAt(t,out){
+    const {a,b}=this,{p,v}=out;
     this.at(t,p);
     this.at(t-.09,a);this.at(t+.09,b);
     v.subVectors(b,a).multiplyScalar(1/.18);
-    this.yaw=Math.atan2(-v.x,-v.z);
-    this.speed=v.length();
-    this.pitch=.13*this.speed/102;
+    out.yaw=Math.atan2(-v.x,-v.z);
+    out.speed=v.length();
+    out.pitch=.13*out.speed/102;
     this.at(t-.55,a).sub(p);this.at(t+.55,b).sub(p);
     // Signed curvature of the horizontal track controls the bank.
     const bend=Math.atan2(a.z*b.x-a.x*b.z,-a.x*b.x-a.z*b.z);
-    this.roll=MathUtils.clamp(bend*.58,-.35,.35);
+    out.roll=MathUtils.clamp(bend*.58,-.35,.35);
+  }
+  advance(dt){
+    if(this.time+dt>=this.duration)this.wrapped=true;
+    const t=this.time=(this.time+dt)%this.duration;
+    this.poseAt(t,this);
     const i=this.visits.findIndex(s=>s.time+.85>=t);
     this.index=i<0?0:i;
     this.goal=this.stops[this.index];
@@ -82,11 +87,11 @@ export class ExploreRoute {
   }
   // The guide never accrues a score. A pilot starts with the upcoming
   // landmark and can still earn all five scans, including those flown past.
-  handoff(flight,paused) {
+  handoff(flight,paused,rate=1) {
     const route=this.stops;
     flight.route=route.slice(this.index).concat(route.slice(0,this.index));
     flight.checkpoint=flight.route[0];
-    const scale=paused?0:Math.min(1,48/this.speed);
+    const scale=paused?0:Math.min(rate,48/this.speed);
     for(const axis of ['x','y','z']){
       flight.p[axis]=this.p[axis];
       flight.v[axis]=this.v[axis]*scale;
@@ -94,6 +99,45 @@ export class ExploreRoute {
     flight.yaw=this.yaw;
     flight.pitch=paused?0:this.pitch;
     flight.roll=paused?0:this.roll;
+  }
+}
+
+// A passenger can look around independently of the drone's steering.
+// Sight along a chord through the next bend to keep the horizon level and
+// avoid snapping the view between the short segments of the sampled curve.
+export class ExploreRide {
+  constructor(slot){
+    this.slot=slot;
+    this.behind=new Vector3();
+    this.ahead=new Vector3();
+    this.turn=new Quaternion();
+    this.motion=new Euler(0,0,0,'YXZ');
+    this.center();
+  }
+  center(){
+    this.yaw=this.pitch=0;
+    this.fov=62;
+  }
+  drag(dx,dy){
+    const scale=.0045*this.fov/62;
+    this.yaw+=dx*scale;
+    this.pitch=MathUtils.clamp(this.pitch+dy*scale,-1.13,1.45);
+  }
+  zoomBy(factor){
+    this.fov=MathUtils.clamp(this.fov/factor,14,85);
+  }
+  pose(camera,route,time,eye,aspect,attitude){
+    const a=route.at(time-.65,this.behind),b=route.at(time+1.35,this.ahead);
+    const heading=Math.atan2(a.x-b.x,a.z-b.z);
+    camera.position.copy(eye);
+    camera.position.y+=5;
+    camera.rotation.set(this.pitch-.23,heading+this.yaw,0,'YXZ');
+    this.motion.set(attitude.pitch,attitude.yaw,attitude.roll);
+    camera.quaternion.multiply(this.turn.setFromEuler(this.motion));
+    camera.aspect=aspect;
+    camera.fov=this.fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
   }
 }
 

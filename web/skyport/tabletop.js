@@ -16,21 +16,32 @@ export class Tabletop {
     this.pivot=new Vector3();
     this.focus=new Vector3();
     this.centre=new Vector3();
+    this.ride=null;
+    this.onTap=null;
     this.home();
     const points=this.pointers;
+    let tap;
     canvas.onpointerdown=e=>{
       if(!this.active || points.size>=2) return;
       this.alignment=null;
       canvas.setPointerCapture(e.pointerId);
+      tap=this.onTap&&!this.ride&&!points.size?[e.clientX,e.clientY]:null;
       points.set(e.pointerId,[e.clientX,e.clientY]);
     };
     canvas.onpointermove=e=>{
       const old=points.get(e.pointerId);
       if(!old || !this.active)return;
+      if(tap){
+        if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<10)return;
+        tap=null;
+      }
       const dx=e.clientX-old[0],dy=e.clientY-old[1];
       if(points.size===1) {
-        this.azimuth-=dx*.006;
-        this.elevation=clamp(this.elevation+dy*.005,.31,1.39);
+        if(this.ride)this.ride.drag(dx,dy);
+        else{
+          this.azimuth-=dx*.006;
+          this.elevation=clamp(this.elevation+dy*.005,.31,1.39);
+        }
       } else {
         const [x,y]=[...points.values()].find(p=>p!==old);
         const before=Math.hypot(x-old[0],y-old[1]);
@@ -38,7 +49,15 @@ export class Tabletop {
       }
       points.set(e.pointerId,[e.clientX,e.clientY]);
     };
-    canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>points.delete(e.pointerId);
+    canvas.onpointerup=e=>{
+      if(!points.delete(e.pointerId))return;
+      const down=tap;
+      tap=null;
+      if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<10)this.onTap?.(...down);
+    };
+    canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+      if(points.delete(e.pointerId))tap=null;
+    };
     canvas.onwheel=e=>{
       if(!this.active)return;
       e.preventDefault();
@@ -87,6 +106,7 @@ export class Tabletop {
     }
   }
   zoomBy(factor){
+    if(this.ride){this.ride.zoomBy(factor);return}
     this.alignment=null;
     this.zoom=clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
   }

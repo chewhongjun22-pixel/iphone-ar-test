@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { lobbyPose,tourPose,tourStart,duration,chapters,chapterTime } from './cinema.js';
 import { createWorld } from './world.js';
-import { Drone,droneView } from './drone.js';
+import { Drone,Trail,droneView } from './drone.js';
 import { sfx } from './sfx.js';
 import { ChaseRig,Flight,distance } from './flight.js';
 import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing } from './tabletop.js';
 import { TableLens } from './lens.js';
-import { ExploreRoute,ExplorePath,floatingBase } from './explore.js';
+import { ExploreRoute,ExplorePath,ExploreRide,floatingBase } from './explore.js';
 import { createScore } from './score.js';
 import { groundEffect } from './ground-effect.js';
 import { makeRing,makeBuoy,makeParcel } from './props.js';
@@ -92,6 +92,7 @@ let liveColor=0xff8b46;
 const peerColor=0x58e7ff;
 const table=new Tabletop(byId('sky'));
 let circuit,path,base,previewMap=false,guided=false,guidePaused=false;
+let traffic,boarding=0;
 const sprintKey=()=>'sprint.v1.'+(gentle?'gentle':'standard');
 const raceTime=seconds=>{
   const ticks=Math.round(seconds*100);
@@ -140,6 +141,7 @@ function stopLens(){
 byId('cameraToggle').onclick=async()=>{
   if(!table.active||!game||game.complete)return;
   if(requesting||lens.active){stopLens();return}
+  if(table.ride)rideAlong(null);
   const id=++requestId;
   requesting=true;cameraStatus();
   if(guided)sfx.hum(0);
@@ -160,6 +162,12 @@ function updateFollow(){
   if(standalone)byId('followTable').querySelector('span').textContent=table.follow?'Free view':'Follow drone';
 }
 function recenter(){
+  if(table.ride){
+    table.pointers.clear();
+    table.ride.center();
+    lens.recenter();
+    return;
+  }
   if(guided){
     resetMap();
     lens.recenter();updateFollow();
@@ -486,6 +494,7 @@ function input() {
   return {yaw,lift,strafe,forward};
 }
 function cycle() {
+  if(guided){byId('rideGuide').click();return}
   if(table.active){showTable(false);return}
   view=(view+1)%cameraModes.length;
   byId('view').querySelector('span').textContent=cameraModes[view];
@@ -519,7 +528,7 @@ lightingControls();
 byId('light').onclick=byId('tourTime').onclick=byId('hangarTime').onclick=()=>{
   if(!world)return;
   night=!night;world.setNight(night);lightingControls();
-  if(guided||previewMap)base(true,night);
+  if(guided||previewMap)base(!table.ride,night);
 };
 function soundIcon(){
   symbol('sound',sfx.muted?'sound-off':'sound-on');
@@ -879,7 +888,7 @@ function tourKeys(e){
 // Explore shares one live model between the hangar and the flight. Entering
 // the map keeps its phase and heading and never requests a camera by itself.
 const level={pitch:0,yaw:0,roll:0};
-const mapAngle=1.22;
+const mapAngle=1.79;
 const mapElevation=()=>innerWidth<innerHeight?.805:.51;
 function fitExplore(){
   const dock=byId('exploreDock').getBoundingClientRect();
@@ -888,8 +897,7 @@ function fitExplore(){
   // Turn the phone without undoing an elevation chosen by dragging.
   if(table.elevation===table.panel?.elevation)table.elevation=mapElevation();
   const top=bar.bottom+9;
-  const bottom=innerWidth<innerHeight?
-    Math.min(dock.top-13,byId('left').getBoundingClientRect().top-6):dock.top-13;
+  const bottom=dock.top-13;
   table.panel={x:innerWidth*.5,y:(top+bottom)*.5,width:innerWidth*.945,height:Math.max(100,bottom-top),
     w:innerWidth,h:innerHeight,elevation:mapElevation()};
 }
@@ -919,15 +927,70 @@ function pauseGuide(paused){
   symbol('pauseGuide',paused?'play':'pause');
   if(paused)sfx.hum(0);
 }
+
+// Stagger the four drones around the same loop. Equal intervals place
+// two of them under the same fingertip at the initial viewing angle.
+const phases=[0,.28,.50,.77];
+const tourRate=.54;
+function createTraffic(){
+  const group=new THREE.Group();
+  group.name='Explore traffic';
+  world.scene.add(group);
+  const pilots=[liveColor,0x2dd8ff,0xffdf36,0xff64ad].map((color,i)=>{
+    const model=i?new Drone(group,{color,name:'Bay '+(i+1),high:false,trail:false}):drone;
+    model.quiet=model.lockHeading=true;
+    model.tilt={pitch:0,roll:0};
+    return {model,p:model.pos,v:model.vel,trail:new Trail(group,color,42,14),offset:phases[i]*circuit.duration};
+  });
+  return {group,pilots};
+}
+
+function rideAlong(slot){
+  table.pointers.clear();
+  const onboard=slot!==null;
+  if(onboard)boarding=slot;
+  table.ride=onboard?new ExploreRide(slot):null;
+  hud.classList.toggle('riding',onboard);
+  byId('rideGuide').querySelector('span').textContent=onboard?'Tabletop':'Drone FPV';
+  byId('rideGuide').title=onboard?'Return to the floating city':'Ride along with a drone';
+  symbol('rideGuide',onboard?'board':'fpv');
+  findDrone.hidden=true;
+  byId('centerTable').querySelector('span').textContent=onboard?'Reset view':'Recenter';
+  byId('centerTable').setAttribute('aria-label',onboard?'Recenter view':'Recenter model');
+  lens.recenter();
+  world.setTable(!onboard);
+  base(!onboard,night);
+  if(onboard)world.camera.clearViewOffset();
+}
+
+function boardAt(x,y){
+  let closest=25,slot=null;
+  for(const [i,pilot] of traffic.pilots.entries()){
+    const point=tmp.copy(pilot.p).project(world.camera);
+    if(Math.abs(point.z)>1)continue;
+    const gap=Math.hypot((1+point.x)*innerWidth*.5-x,(1-point.y)*innerHeight*.5-y);
+    if(gap<closest){slot=i;closest=gap}
+  }
+  if(slot!==null)rideAlong(slot);
+}
+
 function setGuided(on){
   if(!standalone||guided===on)return;
+  if(table.ride)rideAlong(null);
   guided=on;
+  table.onTap=on?boardAt:null;
   hud.classList.toggle('guided',on);
   byId('exploreDock').hidden=!on;
-  byId('explorePlot').toggleAttribute('hidden',!on);
   base(on,night);
   if(on){
     drone.setColor(liveColor);
+    boarding=0;
+    traffic??=createTraffic();
+    traffic.group.visible=true;
+    findDrone.hidden=true;
+    traffic.pilots[0].trail.setColor(liveColor);
+    drone.mix=null;
+    for(const pilot of traffic.pilots)pilot.trail.clear();
     pauseGuide(reduceMotion);
     for(const id of ['plot','scanPin'])byId(id).toggleAttribute('hidden',true);
     byId('countdown').hidden=true;
@@ -939,42 +1002,74 @@ function setGuided(on){
     switchMode.setAttribute('aria-label','Change game mode, Explore');
     ring.visible=buoy.visible=parcel.visible=false;
   }else{
+    traffic.group.visible=false;
+    drone.mesh.visible=true;
     byId('plot').toggleAttribute('hidden',!table.active);
     if(table.active)world.setTable(true);
   }
 }
 function takeControl(){
   if(!guided)return;
-  circuit.handoff(game,guidePaused);
+  if(table.ride)circuit.advance(traffic.pilots[table.ride.slot].offset);
+  circuit.handoff(game,guidePaused,tourRate);
   setGuided(false);
   byId('toast').hidden=true;
 }
 if(standalone){
   byId('pauseGuide').onclick=()=>pauseGuide(!guidePaused);
+  byId('rideGuide').onclick=()=>rideAlong(table.ride?null:boarding);
+  byId('centerGuide').onclick=recenter;
   byId('pilotGuide').onclick=()=>{
+    const onboard=!!table.ride;
     takeControl();
-    if(!table.follow)faceGoal();
+    if(onboard){
+      view=1;
+      showTable(false);
+    }else if(!table.follow)faceGoal();
   };
+}
+function watchTraffic(t,dt,still){
+  const {camera,city}=world,{ride}=table;
+  const attitude=lens.sample(dt);
+  const focus=traffic.pilots[ride?.slot??0];
+  for(const pilot of traffic.pilots){
+    circuit.poseAt(circuit.time+pilot.offset,pilot);
+    pilot.v.multiplyScalar(tourRate);
+  }
+  Object.assign(game.p,focus.p);
+  Object.assign(game.v,still?{x:0,y:0,z:0}:focus.v);
+  game.yaw=focus.yaw;
+  if(ride)ride.pose(camera,circuit,circuit.time+focus.offset,focus.p,innerWidth/innerHeight,attitude);
+  else table.pose(camera,city.bounds,focus.p,innerWidth,innerHeight,attitude,reduceMotion?0:dt);
+  droneView.scale=1;
+  for(const pilot of traffic.pilots){
+    const {model,trail,p,yaw,pitch,roll}=pilot;
+    model.mesh.visible=!ride||pilot!==focus;
+    model.heading=yaw;
+    model.tilt.pitch=pitch;model.tilt.roll=roll;
+    model.orient(dt,t);
+    if(ride){
+      trail.clear();
+    }else{
+      framePilot(camera,model.mesh,innerWidth,innerHeight,model!==drone,model===drone?16:14);
+      trail.width=clamp(model.mesh.userData.frame.scale.x*1.25,2,35);
+      if(!still)trail.push(p,dt);
+    }
+  }
+  put('modeStage',(circuit.index+1)+' / '+circuit.stops.length);
+  put('objective',circuit.goal.name);
+  if(!still)sfx.hum(ride?.45:.25,focus.speed/120);
 }
 function sightseeing(t,dt,preview){
   const {camera,city}=world;
   const still=document.hidden||requesting||(preview?reduceMotion||byId('options').open:guidePaused);
-  if(!still)circuit.advance(dt);
-  const {p,v,yaw,pitch,roll,goal,index}=circuit;
-  if(preview){
-    turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
-    table.azimuth=mapAngle-turn;
-    if(mapPanel)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
-    table.pose(camera,city.bounds,p,innerWidth,innerHeight,level,0,mapPanel);
-  }else{
-    Object.assign(game.p,p);
-    Object.assign(game.v,still?{x:0,y:0,z:0}:v);
-    game.yaw=yaw;
-    table.pose(camera,city.bounds,p,innerWidth,innerHeight,lens.sample(dt),reduceMotion?0:dt);
-    put('modeStage',(index+1)+' / '+circuit.stops.length);
-    put('objective',goal.name);
-    if(!still)sfx.hum(.42,circuit.speed/120);
-  }
+  if(!still)circuit.advance(dt*(preview?1:tourRate));
+  if(!preview)return watchTraffic(t,dt,still);
+  const {p,v,yaw,pitch,roll}=circuit;
+  turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
+  table.azimuth=mapAngle-turn;
+  if(mapPanel)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
+  table.pose(camera,city.bounds,p,innerWidth,innerHeight,level,0,mapPanel);
   droneView.scale=1;
   drone.mesh.visible=true;
   drone.pos.copy(p);drone.vel.copy(v);drone.heading=yaw;
@@ -983,12 +1078,8 @@ function sightseeing(t,dt,preview){
   drone.orient(dt,t);
   const minSize=clamp(Math.min(innerWidth,innerHeight)*.046,16,26);
   const radius=framePilot(camera,drone.mesh,innerWidth,innerHeight,false,
-    preview&&mapPanel?Math.min(minSize,mapPanel.height*.085):minSize);
+    mapPanel?Math.min(minSize,mapPanel.height*.085):minSize);
   path.draw(circuit,camera,innerWidth,innerHeight,radius,!table.follow&&table.zoom<=1.55);
-  if(!preview){
-    const pos=tmp.copy(p).project(camera);
-    findDrone.hidden=Math.abs(pos.z)<=1&&!underControls((1+pos.x)*innerWidth*.5,(1-pos.y)*innerHeight*.5,radius);
-  }
 }
 function hangar(t,dt) {
   droneView.scale=1;
@@ -1411,7 +1502,7 @@ async function start(){
     if(!game)hangar(t,dt);
     else if(!modePicker?.open&&!flightPanel?.open&&!document.hidden&&!game.complete)flying(t,dt);
     const map=previewMap||table.active;
-    effect.update(previewMap?circuit:game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
+    effect.update(table.ride?null:previewMap?circuit:game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
     world.render(tour?tour.time+11:t);
     requestAnimationFrame(tick);
   }

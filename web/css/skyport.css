@@ -567,24 +567,25 @@ body.daylight.mapPreview #hangar { background: linear-gradient(90deg,#f4f9fcba,t
   max-width: min(354px,calc(100% - var(--left) - var(--right) - 100px));
   color: var(--paper); background: var(--glass); pointer-events: none;
 }
-#hud.guided :is(#plot,.bottom,.stick b,.stick small) { display: none; }
-#hud.guided .stick .socket { opacity: .16; }
-#hud.guided .stick i { opacity: .54; }
+#hud.guided :is(#plot,.bottom,#sticks) { display: none; }
+body:has(#hud.guided) #flightActions #hudToggle,
+body:has(#hud.riding) #flightActions #followTable { display: none; }
 #exploreDock {
-  position: absolute; bottom: calc(var(--bottom) + 48px); left: 50%; transform: translateX(-50%);
-  display: flex; gap: 6px; align-items: center;
+  position: absolute; bottom: calc(var(--bottom) + 24px); left: 50%; transform: translateX(-50%);
+  display: flex; gap: 7px; align-items: center; width: max-content;
 }
-#exploreDock button { padding: 0; min-width: 46px; height: 46px; border-radius: 24px; box-shadow: 0 4px 17px #0b233529; }
-#pauseGuide { background: var(--glass); color: var(--paper); border-color: var(--line); }
-#exploreDock #pilotGuide { padding: 0 17px; background: #ff9455; color: #251305; font-size: 16px; gap: 6px; }
+#exploreDock button {
+  padding: 0; min-width: 46px; height: 46px; border-radius: 24px; box-shadow: 0 4px 17px #0b233529;
+  background: var(--glass); color: var(--paper); border-color: var(--line); gap: 6px;
+}
+#exploreDock #rideGuide { width: 128px; font-size: 14px; }
+#exploreDock #pilotGuide { padding: 0 16px; background: #ff9455; color: #251305; font-size: 16px; }
 #exploreDock svg { height: 20px; width: 20px; }
-@media (orientation:portrait) {
-  #exploreDock { bottom: calc(var(--bottom) + min(15vw,67px) + 23px); }
-  #exploreDock #pilotGuide { padding: 0 10px; }
-}
-@media (max-width: 430px) {
-  #exploreDock { gap: 4px; }
+@media (max-width: 380px), (max-height: 540px) {
+  #exploreDock { gap: 5px; }
   #exploreDock button { height: 44px; min-width: 44px; }
+  #exploreDock #rideGuide { width: 119px; }
+  #exploreDock #pilotGuide { padding: 0 13px; }
   #exploreDock #pilotGuide svg { display: none; }
 }
 @media (max-height: 540px) and (orientation:landscape) {
