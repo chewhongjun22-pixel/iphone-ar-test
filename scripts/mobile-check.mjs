@@ -45,15 +45,16 @@ async function audit(withInsets) {
   const panels = visible('button,.stick,.stick b,.stick small,.metrics,.attribution,#banner,#guide,#toast,#compass,#hint,#countdown.ready,#classic,header .brand,#turntable,h1,#privacy,#missionHint,#locationName,#counter');
   const bar=visible('.flightbar button');
   if(bar.length){
-    const expected=['exit','flightMenu'];
-    if(document.body.matches('.cameraOn,.cameraPending'))expected.splice(1,0,'stopLens');
+    const map=document.getElementById('hud').classList.contains('touring');
+    const camera=document.body.matches('.cameraOn,.cameraPending');
+    const expected=map?['exit',camera?'stopLens':'mapCamera']:camera?['exit','stopLens','flightMenu']:['exit','flightMenu'];
     if(bar.map(label).join()!==expected.join())problems.push('Unexpected flight controls '+bar.map(label).join());
-    if(document.getElementById('mode').textContent==='Explore'){
+    if(map||document.getElementById('mode').textContent==='Explore'){
       const card=visible('#banner,#guide,#objective,#action,#progress,#modeStage');
       if(card.length)problems.push('Explore card visible: '+card.map(label).join());
       const picker=visible('#switchMode')[0]?.getBoundingClientRect();
       const exit=document.getElementById('exit').getBoundingClientRect();
-      if(!picker||picker.width>110||picker.height>45||Math.abs(picker.top-exit.top)>1||picker.left-exit.right>10)
+      if(!picker||picker.width>(map?125:110)||picker.height>45||Math.abs(picker.top-exit.top)>1||picker.left-exit.right>10)
         problems.push('Explore picker should sit beside Exit');
     }else if(!visible('#banner').length||!visible('#objective').length){
       problems.push('Missing game objective');
@@ -131,7 +132,7 @@ try {
       count++;
     }
   }
-  const games=['explore','delivery','race'];
+  const games=['explore','tour','race'];
   assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission)),games);
   await measure('hangar');
   const flightAction=async id=>{
@@ -191,11 +192,11 @@ try {
   const phones = layouts.filter(([width,height])=>width<=440 || height<=390);
   // Use the real in-flight picker with the controls collapsed. Verify both
   // the modal touch targets and the different header widths after switching.
-  for (const [id, name] of [['delivery','Delivery'],['race','Race'],['explore','Explore']]) {
+  for (const [id, name] of [['tour','Map tour'],['race','Race'],['explore','Explore']]) {
     await page.locator('#switchMode').tap();
     await page.waitForSelector('#modePicker[open]');
     assert.equal(await page.locator('#modeChoices button[aria-pressed=true]').count(),1);
-    if (id === 'delivery') {
+    if (id === 'tour') {
       assert.deepEqual(await page.locator('#modeChoices button').evaluateAll(bs=>bs.map(b=>b.id)),games.map(id=>'play-'+id));
       await measure('mode picker');
     }
@@ -216,10 +217,19 @@ try {
   await page.waitForSelector('#hud.racing #raceTrack');
   await measure('head-to-head race');
   await flightAction('view');
-  await page.locator('#switchMode').tap();
-  await page.locator('#play-delivery').tap();
   assert.equal(await page.locator('#view span').textContent(),'Cockpit');
-  await measure('cockpit delivery',phones);
+  await page.locator('#switchMode').tap();
+  await page.locator('#play-tour').tap();
+  await page.locator('#hud.touring #mapNext').waitFor();
+  assert.equal(await page.locator('.stick:visible').count(),0);
+  await page.locator('#mapNext').tap();
+  assert.equal(await page.locator('#mapPlace').innerText(),'Helix Bridge');
+  await measure('map tour',layouts);
+  await page.locator('#mapHome').tap();
+  await page.locator('#switchMode').tap();
+  await page.locator('#play-race').tap();
+  await flightAction('table');
+  await page.waitForSelector('#hud.racing #raceTrack');
   assert.equal(await page.evaluate(()=>window.surfaceChanges),0,'real flight resized or lost its WebGL surface');
   // Finished the normal run. Where the driver supports deliberate context
   // loss, verify the page keeps this mission, its score and the visible city.

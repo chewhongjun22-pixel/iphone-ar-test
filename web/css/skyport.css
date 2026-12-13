@@ -634,3 +634,44 @@ body:has(#hud.riding) #flightActions #followTable { display: none; }
   content: ""; position: absolute; top: 100%; left: calc(50% - 4px);
   border: 4px solid transparent; border-top: 5px solid #91f2ff;
 }
+
+/* Keep the map surface clear for two-finger gestures. */
+#hud.touring :is(#sticks,.bottom,#plot,#guide,#hint,#compass,#scanPin,#findDrone,#flightMenu) { display: none; }
+#hud.touring #mapCamera { width: auto; padding: 0 13px; gap: 6px; font-size: 15px; }
+#hud.touring #stopLens { position: static; }
+body:is(.cameraOn,.cameraPending) #hud.touring #mapCamera { display: none; }
+#hud.touring #toast { z-index: 1; }
+#mapPins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#mapPins i {
+  position: absolute; top: 0; left: 0; width: 12px; height: 12px; border-radius: 50%; background: #ff7835;
+  border: 2px solid #fff; box-shadow: 0 0 0 1px #662e0a88,0 2px 5px #0c294bab;
+  translate: -50% -50%;
+}
+#mapPins .selected { width: 15px; height: 15px; margin-top: -29px; box-shadow: 0 0 0 4px #ff823940,0 1px 5px #0c294bab; }
+#mapPins .selected::after {
+  content: ""; position: absolute; left: 50%; top: 100%; width: 2px; height: 23px;
+  transform: translateX(-50%); background: white; box-shadow: 0 1px 3px #0a243ab0;
+}
+#mapDock {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 24px);
+  width: min(352px,calc(100% - var(--left) - var(--right))); text-align: center;
+}
+#mapDock button { height: 44px; min-width: 44px; padding: 0; color: inherit; border-radius: 50%; }
+#mapDock svg { width: 20px; height: 20px; }
+.mapTools, .mapStops { display: flex; align-items: center; justify-content: center; gap: 7px; }
+#mapDock .mapTools button, .mapStops {
+  background: var(--glass); color: var(--paper); border: 1px solid var(--line); box-shadow: 0 4px 15px #0a224229;
+}
+#mapDock #mapFilm { border-radius: 24px; padding: 0 15px; gap: 6px; font-size: 15px; }
+.mapStops { margin-top: 8px; padding: 5px; border-radius: 18px; gap: 0; }
+#mapDock .mapStops button { background: transparent; border: none; }
+#mapPrev svg { transform: rotate(180deg); }
+.mapStops div { flex: 1; min-width: 0; }
+.mapStops small { display: block; font: 600 11px/1.4 var(--mono,monospace); color: var(--aqua); letter-spacing: .08em; }
+.mapStops strong { display: block; font-size: clamp(15px,4.5vw,18px); line-height: 1.2; }
+@media (orientation: landscape) and (max-height: 540px) {
+  #mapDock { bottom: var(--bottom); width: min(304px,53vw); }
+  #mapDock .mapTools { position: absolute; bottom: 0; right: calc(100% + 7px); flex-direction: column; }
+  #mapDock #mapFilm { font-size: 0; width: 44px; padding: 0; gap: 0; }
+  .mapStops { margin-top: 0; }
+}

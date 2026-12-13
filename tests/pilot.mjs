@@ -280,11 +280,11 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     sky.onpointermove({pointerId:6,clientX:280,clientY:220});
     sky.onpointerup({pointerId:6});step();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
-    const games=['explore','delivery','race'];
+    const games=['explore','tour','race'];
     assert.deepEqual(choices.map(c=>c.dataset.mission),games);
     assert.deepEqual($('modeChoices').childNodes.map(b=>b.id),games.map(id=>'play-'+id));
     $('hudToggle').click();
-    for(const [id,title] of [['delivery',/SkyPark/],['race',/Bay straight/],['explore',/ArtScience/]]){
+    for(const [id,title] of [['tour',/Marina Bay/],['race',/Bay straight/],['explore',/ArtScience/]]){
       $('switchMode').click();
       assert.equal($('modePicker').open,true);
       assert.equal($('modeChoices').childNodes.filter(b=>b.getAttribute('aria-pressed')==='true').length,1);
@@ -293,9 +293,9 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.equal($('tableTools').hidden,false);
       pick(id).click();step();
       assert.equal($('modePicker').open,false);
-      assert.match($('objective').textContent,title);
+      assert.match($(id==='tour'?'mapPlace':'objective').textContent,title);
       assert.equal($('hud').classList.contains('compact'),true);
-      assert.equal($('hud').classList.contains('exploring'),id==='explore');
+      assert.equal($('hud').classList.contains('exploring'),id!=='race');
       assert.equal($('face').hasAttribute('aria-describedby'),id==='explore');
       if(id==='explore')assert.equal($('exploreDock').hidden,false);
       else if(id==='race'){
@@ -308,7 +308,22 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
         assert.equal($('tableTools').hidden,false);
         $('resumePanel').click();
         assert.equal($('flightPanel').open,false);
-      }else assert.ok(camera.position.distanceTo(rotated)<.01);
+      }else if(id==='tour'){
+        assert.ok($('hud').classList.contains('touring'));
+        assert.equal(drone.visible,false);
+        const overview=camera.position.clone();
+        step(80,80);
+        assert.equal(overview.distanceTo(camera.position),0);
+        $('mapNext').click();step();
+        assert.equal($('mapPlace').textContent,'Helix Bridge');
+        assert.ok(overview.distanceTo(camera.position)>100);
+        $('mapFilm').click();step();
+        assert.equal($('locationName').textContent,'Helix Bridge');
+        $('endTour').click();step();
+        assert.equal($('mapPlace').textContent,'Helix Bridge');
+        key('KeyR');step();
+        assert.equal($('mapPlace').textContent,'Marina Bay');
+      }
       assert.equal($('countdown').hidden,true);
       assert.equal($('round').textContent,id==='race'?'1 vs 1':'');
       assert.equal(choices.find(c=>c.dataset.mission===id).getAttribute('aria-pressed'),'true');
@@ -379,13 +394,17 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('hud').classList.contains('compact'),true);
   }
   $('exit').click();landed();
-  launch('delivery');
-  if(standalone)assert.equal($('hud').classList.contains('compact'),false);
-  assert.equal(mode(),'Chase');
-  assert.match($('objective').textContent,/SkyPark/);
-  assert.equal(Number($('alt').textContent),125);
-  key('Escape');landed();
-  if(!standalone){
+  if(standalone){
+    launch('tour');
+    key('ArrowLeft');step();
+    assert.equal($('mapPlace').textContent,'Fullerton Bay');
+    key('Escape');landed();
+  }else{
+    launch('delivery');
+    assert.equal(mode(),'Chase');
+    assert.match($('objective').textContent,/SkyPark/);
+    assert.equal(Number($('alt').textContent),125);
+    key('Escape');landed();
     launch('tag');step();
     assert.match($('objective').textContent,/practice drone/i);
     $('exit').click();landed();
@@ -395,7 +414,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   if(standalone){
     assert.equal(before,0,'the static app must never join the relay');
     assert.equal($('launchAR').disabled,false);
-    launch('delivery',$('launchAR'));
+    launch('tour',$('launchAR'));
     assert.equal(mediaRequests,1,'Start AR requests the camera in the submit gesture');
     await new Promise(resolve=>setImmediate(resolve));
     assert.match($('toast').textContent,/Allow camera/);

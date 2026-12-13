@@ -31,7 +31,9 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 **Scan a stop.** Follow the marker into the ring. If an arrow appears beside your altitude, move the left stick up or down as shown until the arrow disappears. Release both sticks to hover and score. Watching the guided loop earns no points. Tap **Explore** beside Exit to change games or restart the guide.
 
-Delivery and Race open in manual flight. For a tabletop round without the camera, open [Race](https://chewhongjun.com/ar/?mission=race&view=table) and tap **Tabletop**.
+**[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. The old Delivery link opens Map tour.
+
+Race opens in manual flight. For a tabletop round without the camera, open [Race](https://chewhongjun.com/ar/?mission=race&view=table) and tap **Tabletop**.
 
 **[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Choose **Race** in the hangar or the game picker, or **Race a drone** after a completed mission. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
 

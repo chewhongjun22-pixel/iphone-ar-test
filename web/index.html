@@ -31,7 +31,7 @@
     <symbol id="more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></g></symbol>
     <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></symbol>
     <symbol id="explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><path d="m16 8-2.3 5.7L8 16l2.3-5.7L16 8z"/></symbol>
-    <symbol id="delivery" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5V14"/></symbol>
+    <symbol id="foldMap" viewBox="0 0 24 24"><path d="M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17M15 5v17"/></symbol>
     <symbol id="sound-on" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q6 6 0 12"/></symbol>
     <symbol id="sound-off" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 10l5 5m0-5-5 5"/></symbol>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
@@ -74,8 +74,8 @@
       <div id="missions" role="group" aria-label="Mission">
         <button type="button" data-mission="explore" aria-pressed="true"><svg><use href="#explore"/></svg>
           <span>Explore<small>Open the map, then tap a drone to ride along.</small></span></button>
-        <button type="button" data-mission="delivery" aria-pressed="false"><svg><use href="#delivery"/></svg>
-          <span>Delivery<small>Carry parcels between rooftops.</small></span></button>
+        <button type="button" data-mission="tour" aria-pressed="false"><svg><use href="#foldMap"/></svg>
+          <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
           <span>Race<small>Race Kite, an AI drone, through seven gates.</small></span></button>
       </div>
@@ -151,6 +151,7 @@
       <div class="pilot" hidden><b id="identity"></b><div id="signal"></div></div>
       <button id="assist" hidden title="Ask command for help" aria-label="Ask command for help" disabled><svg><use href="#help"/></svg><span>Help</span></button>
       <button id="stopLens" aria-label="Stop camera" title="Stop camera" hidden><svg><use href="#stopCamera"/></svg></button>
+      <button id="mapCamera" hidden aria-label="Start AR"><svg><use href="#camera"/></svg>AR</button>
       <button id="flightMenu" title="Flight controls" aria-label="Flight controls" aria-haspopup="dialog" aria-controls="flightPanel"><svg><use href="#more"/></svg></button>
     </div>
     <div id="rivalBadge" hidden>Kite</div>
@@ -185,6 +186,19 @@
       <div class="stick" id="right" role="group" aria-label="Right stick. Move with W A S D.">
         <div class="socket"><span></span></div><div class="shaft"></div><i></i>
         <b id="stickAxis">Pitch / Roll</b><small>W A S D</small>
+      </div>
+    </div>
+    <div id="mapPins" hidden aria-hidden="true"></div>
+    <div id="mapDock" hidden role="group" aria-label="Map tour controls">
+      <div class="mapTools">
+        <button id="mapHome" aria-label="Recenter city" title="Recenter (R)"><svg><use href="#focus"/></svg></button>
+        <button id="mapFilm"><svg><use href="#play"/></svg><span>Flyover</span></button>
+        <button id="mapLight" aria-label="Switch to dusk"><svg><use href="#moon"/></svg></button>
+      </div>
+      <div class="mapStops">
+        <button id="mapPrev" aria-label="Previous stop"><svg><use href="#next"/></svg></button>
+        <div aria-live="polite" aria-atomic="true"><small id="mapCount"></small><strong id="mapPlace"></strong></div>
+        <button id="mapNext" aria-label="Next stop"><svg><use href="#next"/></svg></button>
       </div>
     </div>
     <div id="exploreDock" role="group" aria-label="Explore the bay" hidden>
