@@ -100,10 +100,12 @@ button, #classic { font-variation-settings: "wght" 600; }
 #modeNote { margin: 12px 4px 0; }
 @media (max-height: 520px) {
   #modePicker { width: min(540px,calc(100% - var(--left) - var(--right))); padding: 10px 12px; }
-  #modeChoices { grid-template-columns: repeat(3,minmax(0,1fr)); }
   #modeChoices button { gap: 6px; padding: 10px 8px; }
   #modeChoices small { display: none; }
   #modeNote { margin-top: 8px; }
+}
+@media (max-height: 520px) and (min-width: 540px) {
+  #modeChoices { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
 
 @media (max-width: 920px) {
