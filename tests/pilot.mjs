@@ -45,7 +45,7 @@ function controls(html){
     querySelectorAll:sel=>sel==='[data-mission]'?missions:[],addEventListener(){},removeEventListener(){}};
 }
 
-for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot flies the bay, orbits the tabletop and completes a solo sprint',async t=>{
+for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot flies the bay, orbits the tabletop and completes a race',async t=>{
   const asset=path=>new URL((standalone?'../web/':'../public/')+path.replace(/^\//,''),import.meta.url);
   const read=path=>readFileSync(asset(path),'utf8');
   const html=read(standalone?'index.html':'fly.html'),document=controls(html),$=document.getElementById;
@@ -280,9 +280,11 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     sky.onpointermove({pointerId:6,clientX:280,clientY:220});
     sky.onpointerup({pointerId:6});step();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
-    assert.equal($('modeChoices').childNodes.length,5);
+    const games=['explore','delivery','race'];
+    assert.deepEqual(choices.map(c=>c.dataset.mission),games);
+    assert.deepEqual($('modeChoices').childNodes.map(b=>b.id),games.map(id=>'play-'+id));
     $('hudToggle').click();
-    for(const [id,title] of [['delivery',/SkyPark/],['tag',/blue drone within 45 m/i],['sprint',/Merlion/],['race',/Bay straight/],['explore',/ArtScience/]]){
+    for(const [id,title] of [['delivery',/SkyPark/],['race',/Bay straight/],['explore',/ArtScience/]]){
       $('switchMode').click();
       assert.equal($('modePicker').open,true);
       assert.equal($('modeChoices').childNodes.filter(b=>b.getAttribute('aria-pressed')==='true').length,1);
@@ -307,8 +309,8 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
         $('resumePanel').click();
         assert.equal($('flightPanel').open,false);
       }else assert.ok(camera.position.distanceTo(rotated)<.01);
-      assert.equal($('countdown').hidden,id!=='sprint');
-      assert.equal($('round').textContent,id==='sprint'?'0:00.00':id==='race'?'1 vs 1':'');
+      assert.equal($('countdown').hidden,true);
+      assert.equal($('round').textContent,id==='race'?'1 vs 1':'');
       assert.equal(choices.find(c=>c.dataset.mission===id).getAttribute('aria-pressed'),'true');
     }
     assert.equal(mediaRequests,0);
@@ -383,78 +385,25 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.match($('objective').textContent,/SkyPark/);
   assert.equal(Number($('alt').textContent),125);
   key('Escape');landed();
-  launch('tag');step();
-  assert.match($('objective').textContent,/practice drone/i);
-  $('exit').click();landed();
+  if(!standalone){
+    launch('tag');step();
+    assert.match($('objective').textContent,/practice drone/i);
+    $('exit').click();landed();
+  }
   const before=connections.length;
   assert.equal(mediaRequests,0,'normal flight and tabletop do not open a camera');
   if(standalone){
     assert.equal(before,0,'the static app must never join the relay');
     assert.equal($('launchAR').disabled,false);
-    launch('sprint',$('launchAR'));
+    launch('delivery',$('launchAR'));
     assert.equal(mediaRequests,1,'Start AR requests the camera in the submit gesture');
     await new Promise(resolve=>setImmediate(resolve));
     assert.match($('toast').textContent,/Allow camera/);
     assert.equal($('cameraToggle').getAttribute('aria-pressed'),'false');
     assert.equal(document.body.classList.contains('cameraPending'),false);
     assert.equal($('cameraToggle').querySelector('use').getAttribute('href'),'#camera');
-  }else{
-    $('startTable').click();
-    launch('sprint');
-  }
-  assert.equal($('tableTools').hidden,false);
-  assert.match($('mode').textContent,/Sprint/i);
-  assert.equal($('countdown').hidden,false);
-  step(48,100);
-  assert.match($('countdown').textContent,/Push forward/);
-  assert.equal($('round').textContent,'0:00.00');
-  $('right').onpointerdown(down(3));
-  step(20,100);
-  assert.equal(Number($('speed').textContent),0,'hold still during countdown');
-  step(84,100);
-  $('right').onpointerup(down(3));
-  assert.equal($('countdown').hidden,true);
-  assert.equal(Number($('score').textContent),100,'held forward through gate one');
-  if(standalone){
-    const time=$('round').textContent,position=drone.position.clone();
-    $('switchMode').click();step(30,100);
-    assert.equal($('round').textContent,time,'choosing a game pauses the race clock');
-    assert.equal(drone.position.distanceTo(position),0);
-    $('modeChoices').childNodes.find(b=>b.id==='play-sprint').click();step();
-    assert.equal(Number($('score').textContent),100,'selecting the current mode resumes the race');
-    assert.notEqual($('round').textContent,time);
-    assert.equal(mediaRequests,1);
-  }
-  // Fly the other seven gates via the UI. Release to brake, face the next
-  // target, then hold forward. Never set the drone's pose or mission state.
-  for(let gate=2;gate<=8;gate++){
-    step(7,100);
-    $('face').click();
-    step(21,100);
-    $('right').onpointerdown(down(3));
-    for(let i=0;i<115 && Number($('score').textContent)<gate*100;i++)step(1,100);
-    $('right').onpointerup(down(3));
-    assert.equal(Number($('score').textContent),gate*100,'gate '+gate);
-  }
-  assert.equal($('complete').open,true);
-  assert.equal($('splits').childNodes.length,8);
-  assert.match($('summary').textContent,/personal best/i);
-  if(standalone)assert.equal($('nextRace').hidden,false);
-  $('again').click();step();
-  assert.equal($('complete').open,false);
-  assert.equal(Number($('score').textContent),0);
-  const ghost=scene.getObjectByName('Personal best');
-  assert.ok(ghost&&!ghost.visible);
-  $('right').onpointerdown(down(4));
-  step(1,100);
-  $('right').onpointerup(down(4));
-  step(45,100);
-  assert.equal(ghost.visible,true,'saved ghost moves beyond the stationary pilot');
-  assert.equal(connections.length,before,'a solo sprint must stay off the relay');
-  $('exit').click();landed();
-  assert.equal(ghost.parent,null);
-  assert.equal(mediaRequests,standalone?1:0,'a replay does not silently re-request the camera');
-  if(standalone){
+    assert.equal($('tableTools').hidden,false);
+    $('exit').click();landed();
     launch('race');
     const rival=scene.getObjectByName('Kite');
     const start=rival.position.clone();
@@ -473,6 +422,15 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     for(let gate=1;gate<=7;gate++){
       for(let i=0;i<110&&Number($('score').textContent)<gate*100;i++)step(1,100);
       assert.equal(Number($('score').textContent),gate*100);
+      if(gate===1){
+        const position=drone.position.clone(),other=rival.position.clone();
+        $('switchMode').click();step(30,100);
+        assert.equal(drone.position.distanceTo(position),0);
+        assert.equal(rival.position.distanceTo(other),0);
+        $('modeChoices').childNodes.find(b=>b.id==='play-race').click();step();
+        assert.equal(Number($('score').textContent),100,'the current mode resumes the race');
+        $('right').onpointerdown(down(6));
+      }
       if(gate<7)$('face').click();
     }
     assert.equal($('complete').open,true);
@@ -494,5 +452,49 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('rivalBadge').hidden,true);
     assert.equal(connections.length,before);
     assert.equal(mediaRequests,1);
+    return;
   }
+  $('startTable').click();
+  launch('sprint');
+  assert.equal($('tableTools').hidden,false);
+  assert.match($('mode').textContent,/Sprint/i);
+  assert.equal($('countdown').hidden,false);
+  step(48,100);
+  assert.match($('countdown').textContent,/Push forward/);
+  assert.equal($('round').textContent,'0:00.00');
+  $('right').onpointerdown(down(3));
+  step(20,100);
+  assert.equal(Number($('speed').textContent),0,'hold still during countdown');
+  step(84,100);
+  $('right').onpointerup(down(3));
+  assert.equal($('countdown').hidden,true);
+  assert.equal(Number($('score').textContent),100,'held forward through gate one');
+  // Fly the other seven gates via the UI. Release to brake, face the next
+  // target, then hold forward. Never set the drone's pose or mission state.
+  for(let gate=2;gate<=8;gate++){
+    step(7,100);
+    $('face').click();
+    step(21,100);
+    $('right').onpointerdown(down(3));
+    for(let i=0;i<115 && Number($('score').textContent)<gate*100;i++)step(1,100);
+    $('right').onpointerup(down(3));
+    assert.equal(Number($('score').textContent),gate*100,'gate '+gate);
+  }
+  assert.equal($('complete').open,true);
+  assert.equal($('splits').childNodes.length,8);
+  assert.match($('summary').textContent,/personal best/i);
+  $('again').click();step();
+  assert.equal($('complete').open,false);
+  assert.equal(Number($('score').textContent),0);
+  const ghost=scene.getObjectByName('Personal best');
+  assert.ok(ghost&&!ghost.visible);
+  $('right').onpointerdown(down(4));
+  step(1,100);
+  $('right').onpointerup(down(4));
+  step(45,100);
+  assert.equal(ghost.visible,true,'saved ghost moves beyond the stationary pilot');
+  assert.equal(connections.length,before,'a solo sprint must stay off the relay');
+  $('exit').click();landed();
+  assert.equal(ghost.parent,null);
+  assert.equal(mediaRequests,0,'a replay does not silently re-request the camera');
 });

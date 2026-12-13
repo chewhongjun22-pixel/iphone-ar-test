@@ -10,9 +10,9 @@ Fly a DL-01 over Marina Bay, race an eight-gate circuit or join friends in a sha
 
 Open [Raffles Place](https://chewhongjun.com/ar/?tour=skyline) to look across the bay or [Fullerton Bay](https://chewhongjun.com/ar/?tour=fullerton) to fly past the hotel, Clifford Pier and Customs House. These are views 10 and 11 of the 12-stop browser tour. Pause to inspect a building, switch between daylight and dusk with the moon button, or hide the controls for a clean view. Tap the scene to bring them back. Exit returns to the hangar.
 
-## Race the bay
+## Bay Sprint in the event app
 
-In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Tap **Line up** in standalone tabletop or **Face goal** in chase, or press F, then fly forward after each gate. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
+In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Tap **Face goal**, or press F, then fly forward after each gate. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
 
 | Controls | Gold | Silver | Bronze |
 | --- | ---: | ---: | ---: |
@@ -31,13 +31,13 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 **Scan a stop.** Follow the marker into the ring. If an arrow appears beside your altitude, move the left stick up or down as shown until the arrow disappears. Release both sticks to hover and score. Watching the guided loop earns no points. Tap **Explore** beside Exit to change games or restart the guide.
 
-Delivery, Air tag, Sprint and Race open in manual flight. For a quick tabletop round without the camera, open [Air tag](https://chewhongjun.com/ar/?mission=tag&view=table) and tap **Tabletop**.
+Delivery and Race open in manual flight. For a tabletop round without the camera, open [Race](https://chewhongjun.com/ar/?mission=race&view=table) and tap **Tabletop**.
 
 **[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Choose **Race** in the hangar or the game picker, or **Race a drone** after a completed mission. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
 
 Kite runs locally with the same speed limits, collision checks and gate rules as the player. Gentle steering gives you more time in the bends. The game picker and flight controls pause both drones. This race works offline after the first successful installation. Sprint times and saved ghosts are separate.
 
-In standalone tabletop, push the right stick in the direction you want to move on screen. That still works after you drag the map around or tilt the phone. Release to brake and hover. The left stick turns the nose and changes altitude. The small orange arrow marks the nose. The arrow beside the distance shows which way to push the right stick. In Air tag, get within 45 m of the blue drone in the cyan brackets. Match its height using the up or down cue.
+In standalone tabletop, push the right stick in the direction you want to move on screen. That still works after you drag the map around or tilt the phone. Release to brake and hover. The left stick turns the nose and changes altitude. The small orange arrow marks the nose. The arrow beside the distance shows which way to push the right stick.
 
 Tap **Line up** or press F to point the drone and view toward the current goal. Drag to take over the view, pinch inward to see the whole bay, or use **Follow** to keep the drone centred. **Find drone** brings it back if it flies off screen or behind a control. **Recenter** returns to a view of the current flight. Buildings can hide the drone, leaving a dashed locator. The model gets smaller with distance and keeps a minimum visible size at map scale.
 
@@ -65,7 +65,7 @@ The model works without a camera. On a supported device, choose **Use camera** f
 
 **Native iPhone** — keep the directory structure intact. Open `ios/Skyport.xcodeproj` on a Mac in Xcode, select the Skyport scheme, choose the signing team, choose an available bundle identifier and run on a physical iPhone. The deployment target is iOS 17. Select Tabletop AR to request camera access, slowly scan a tabletop and tap to place the bay. Use pinch and rotation to adjust. The on-screen sticks and supported extended gamepads control only simulated aircraft. An empty host field enables practice without networking. The project is unsigned. No TestFlight build or public deployment is included.
 
-## Student missions
+## Student missions in the event app
 
 | Mission | Goal |
 |---|---|

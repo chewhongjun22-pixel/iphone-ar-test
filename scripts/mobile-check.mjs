@@ -131,6 +131,8 @@ try {
       count++;
     }
   }
+  const games=['explore','delivery','race'];
+  assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission)),games);
   await measure('hangar');
   const flightAction=async id=>{
     await page.locator('#flightMenu').tap();
@@ -189,11 +191,14 @@ try {
   const phones = layouts.filter(([width,height])=>width<=440 || height<=390);
   // Use the real in-flight picker with the controls collapsed. Verify both
   // the modal touch targets and the different header widths after switching.
-  for (const [id, name] of [['delivery','Delivery'],['tag','Air tag'],['sprint','Sprint'],['race','Race'],['explore','Explore']]) {
+  for (const [id, name] of [['delivery','Delivery'],['race','Race'],['explore','Explore']]) {
     await page.locator('#switchMode').tap();
     await page.waitForSelector('#modePicker[open]');
     assert.equal(await page.locator('#modeChoices button[aria-pressed=true]').count(),1);
-    if (id === 'delivery') await measure('mode picker');
+    if (id === 'delivery') {
+      assert.deepEqual(await page.locator('#modeChoices button').evaluateAll(bs=>bs.map(b=>b.id)),games.map(id=>'play-'+id));
+      await measure('mode picker');
+    }
     await page.locator('#play-'+id).tap();
     await page.waitForFunction(name=>document.getElementById('mode').textContent===name, name);
     assert.equal(await page.locator('.tableMode.cameraOn #hud.compact').count(),1);
@@ -204,9 +209,7 @@ try {
   await page.locator('#pilotGuide').tap();
   await page.locator('#right').waitFor();
   await flightAction('hudToggle');
-  await page.locator('#switchMode').tap();
-  await page.locator('#play-sprint').tap();
-  await measure('sprint', layouts.filter(([width]) => [320,375,390,568,667,768,844].includes(width)));
+  await measure('manual Explore',phones);
   await flightAction('table');
   await page.locator('#switchMode').tap();
   await page.locator('#play-race').tap();

@@ -32,7 +32,7 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 The left stick turns and climbs. The right stick controls movement. Use small motions for precise approaches and release both sticks to brake into a hover. On phones, steering hides secondary details and idle sticks fade. The **…** button pauses the flight and opens view, lighting, sound and detail controls. The red stop button stays available while the camera is running. Tap the game name to switch modes.
 
-**[Race](https://chewhongjun.com/ar/?mission=race)** pits you against Kite, a computer-controlled drone. Hold the right stick up to start the countdown. Fly through the seven rings in order and tap **Line up** after each gate to face the next one. First through the gold ring wins. Choose **Rematch** for another round. **Sprint** remains a separate eight-gate time trial with a personal best.
+**[Race](https://chewhongjun.com/ar/?mission=race)** pits you against Kite, a computer-controlled drone. Hold the right stick up to start the countdown. Fly through the seven rings in order and tap **Line up** after each gate to face the next one. First through the gold ring wins. Choose **Rematch** for another round.
 
 The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport can also launch from its offline cache. Classic AR loads Ionic from jsDelivr on first use.
 
