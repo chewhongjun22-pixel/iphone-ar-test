@@ -1,0 +1,62 @@
+/* The room selector replaces one line of hint text on Race. */
+.loading #raceWith { display:none }
+#raceWith { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:5px 0 10px; font-size:15px; }
+#partyName { color:var(--light); font-weight:600; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#friends { flex:none; padding:0 5px; height:44px; border:0; background:none; color:var(--aqua); font-weight:700; font-size:15px }
+#friends::after { content:''; width:7px; height:7px; border-top:2px solid; border-right:2px solid; transform:rotate(45deg) }
+.daylight #friends {color:#12647b}
+#roomSetup,#gridRoom { box-sizing:border-box; width:min(388px,calc(100% - var(--left) - var(--right))); color:var(--paper); background:#0c1e31; border:1px solid var(--line); border-radius:22px; box-shadow:0 18px 60px #03081844; padding:20px; max-height:calc(100dvh - var(--top) - var(--bottom)); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; text-align:left }
+#roomSetup { margin:auto }
+#roomSetup::backdrop { background:#03142788 }
+#roomSetup :is(button,input),#gridRoom button { padding:0 12px; min-height:44px; height:auto; border-radius:12px; font-family:inherit; font-size:15px; text-align:center; line-height:1.25; color:var(--paper); border:1px solid var(--line); background:var(--glass) }
+#roomSetup label { display:block; margin:8px 0 6px; font:600 14px "DM Sans",sans-serif; color:var(--paper); text-transform:none; letter-spacing:0 }
+#roomSetup input { width:100%; height:48px; text-align:left; font-size:16px; margin:0 0 5px; user-select:text; -webkit-user-select:text }
+#roomSetup #racerRoom { text-transform:uppercase; font-family:ui-monospace,monospace; letter-spacing:.14em; font-weight:600 }
+#roomSetup input::placeholder { font:400 15px "DM Sans",sans-serif; letter-spacing:0; text-transform:none; color:var(--light) }
+#roomSetup p,#gridRoom p { color:var(--light); font:500 14px/1.4 "DM Sans",sans-serif; margin:10px 0 16px }
+.roomButtons { display:flex; gap:8px }
+.roomButtons>* { flex:1 1 0; justify-content:center }
+#roomSetup #soloRace { border:none; width:100%; margin-top:6px; background:transparent; color:var(--aqua) }
+#gridRoom { position:absolute; left:50%; top:50%; transform:translate(-50%,calc(-50% + (var(--top) - var(--bottom)) / 2)); pointer-events:auto; max-height:calc(100% - var(--top) - var(--bottom) - 52px); z-index:7; }
+#gridRoom .gridTop { display:flex; justify-content:space-between; align-items:center; gap:6px }
+#gridRoom small { font:700 12px "DM Sans",sans-serif; letter-spacing:.09em; text-transform:uppercase; color:var(--aqua) }
+#gridRoom h2 { margin:2px 0; font:700 28px/1.12 "Space Grotesk",sans-serif; letter-spacing:.045em }
+#gridRoom #shareRace { padding-inline:10px; font-size:14px; min-width:92px }
+#gridPilots { margin:14px 0 0; padding:0; list-style:none }
+#gridPilots li { display:flex; align-items:center; gap:8px; font-size:15px; border-top:1px solid var(--line); padding:9px 0; line-height:1.1 }
+#gridPilots li::before { content:''; width:11px; height:11px; flex:none; border-radius:50%; background:var(--pilot); box-shadow:inset 0 0 0 1px #07142633 }
+#gridPilots b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr }
+#gridPilots span { margin-left:auto; color:var(--light); font-size:13px; flex:none; font-variant-numeric:tabular-nums }
+#gridPilots li.ready span {color:var(--aqua);font-weight:700}
+#watchRace { display:flex; align-items:center; justify-content:center; min-height:44px; margin:5px 0 -11px; font-weight:600; font-size:14px; color:var(--aqua); text-decoration:none }
+.daylight :is(#roomSetup,#gridRoom) { background:#f7fcff; color:#10283d; --paper:#10283d; --light:#425e73; --aqua:#12627b; --line:#c2d5df; --glass:white }
+#roomSetup .action,#gridRoom .action { background:#ff944f; color:#27170d; border-color:#de6727; font-weight:700 }
+#gridRoom .action:only-child {flex:1}
+#hud.inGrid :is(#exit,#sticks,.bottom,#banner,#compass,#hint,#peers,#plot,#findDrone,#flightMenu) { display:none }
+#hud.inGrid {background:#081b2b42}
+#hud.online #peers .peer { padding:3px 7px; background:#061a2cde; border-left:3px solid var(--pilot); color:#fff; border-radius:5px; font-size:12px; line-height:1.3; max-width:105px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#networkNote { position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); background:#092235ee; color:white; font:600 14px "DM Sans",sans-serif; border-radius:14px; padding:10px 14px; max-width:90%; width:max-content; text-align:center }
+@media(max-height:700px) {#raceWith{margin:0} #gridRoom{padding:14px} #gridPilots{margin-top:7px} #gridPilots li{padding:6px 0} }
+@media(max-width:370px){ #friends,#raceWith {font-size:14px} #roomSetup,#gridRoom{padding:14px} }
+@media(max-height:510px) and (orientation:landscape) {
+  #gridRoom { width:min(530px,calc(100% - var(--left) - var(--right) - 108px)); max-height:calc(100% - var(--top) - var(--bottom)); display:grid; grid-template-columns:1.15fr 1fr; column-gap:16px; align-items:center; padding:12px; }
+  #gridRoom .gridTop { grid-column:1; grid-row:1 }
+  #gridRoom h2 {font-size:21px}
+  #gridRoom #gridPilots { grid-column:1;grid-row:2/5 }
+  #gridRoom #gridNote { grid-column:2;grid-row:1/3;margin:0 }
+  #gridRoom .roomButtons { grid-column:2;grid-row:3;flex-direction:column; }
+  #gridRoom #watchRace {grid-column:2;grid-row:4}
+  #gridRoom button { font-size:14px;padding-inline:6px }
+  #gridRoom li {font-size:13px}
+  #gridRoom li span{font-size:12px}
+}
+@media(max-height:350px) and (orientation:landscape){
+  #friends,#raceWith {font-size:13px}
+  #hangar:has(#raceWith:not([hidden])) h1 {font-size:25px; margin-bottom:4px}
+  #gridRoom .gridTop {flex-wrap:wrap}
+}
+@media(max-height:520px) and (orientation:portrait){
+  #hangar { padding-top:var(--top) }
+  #missions button {height:46px; flex-direction:row}
+  #hangar h1 { font-size:32px;margin:2px 0 8px }
+}

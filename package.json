@@ -12,6 +12,7 @@
     "ios:check": "node scripts/preflight.mjs",
     "test": "node --experimental-vm-modules --test --test-concurrency=3 tests/*.mjs",
     "build:web": "node --experimental-vm-modules scripts/web.mjs",
+    "build:cloud": "npm run build:web && node scripts/cloud.mjs",
     "build": "node scripts/preflight.mjs && npm run build:web && node --experimental-vm-modules scripts/preview.mjs preview && node --experimental-vm-modules scripts/desk.mjs preview"
   }
 }

@@ -14,6 +14,7 @@
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="skyport/fly.css" />
   <link rel="stylesheet" href="css/skyport.css" />
+  <link rel="stylesheet" href="css/rooms.css" />
   <script type="importmap">
     {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
   </script>
@@ -59,13 +60,6 @@
   </svg>
   <video id="lens" muted playsinline aria-hidden="true"></video>
   <canvas id="sky" aria-label="3D flight over Marina Bay"></canvas>
-  <svg id="explorePlot" hidden aria-hidden="true">
-    <path id="circuitLine"/>
-    <path id="circuitStops"/>
-    <path id="upcoming"/>
-    <path id="flown"/>
-    <g id="stopPin"><circle r="5.5"/><circle r="2.5"/></g>
-  </svg>
   <dialog id="restoreScene" aria-labelledby="restoreTitle" aria-describedby="restoreHelp">
     <h2 id="restoreTitle">Restoring the city…</h2>
     <p id="restoreHelp">The game will resume automatically.</p>
@@ -87,14 +81,16 @@
       <div id="missions" inert role="group" aria-label="Mission">
         <button type="button" data-mission="tour" aria-pressed="true"><svg><use href="#foldMap"/></svg>
           <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
-        <button type="button" data-mission="explore" aria-pressed="false"><svg><use href="#explore"/></svg>
-          <span>Explore<small>Open the map, then tap a drone to ride along.</small></span></button>
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
-          <span>Race<small>Race Kite, an AI drone, through seven gates.</small></span></button>
+          <span>Race<small>Fly seven gates against Kite or up to four friends.</small></span></button>
       </div>
       <p id="loadCity" role="status">Loading Marina Bay…</p>
       <p id="missionHint" aria-live="polite">Drag with a finger or mouse to turn the map.</p>
-      <div class="launches">
+      <div id="raceWith" hidden>
+        <span id="partyName">Solo vs Kite</span>
+        <button id="friends" type="button" aria-haspopup="dialog">Race friends</button>
+      </div>
+      <div id="launches" class="launches">
         <button type="submit" id="launchAR" aria-describedby="privacy" disabled><svg><use href="#camera"/></svg><span>Start AR</span></button>
         <button type="submit" id="launch" disabled><span>Start tour</span><svg><use href="#arrow"/></svg></button>
       </div>
@@ -106,6 +102,18 @@
       <span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span>
     </footer>
   </main>
+  <dialog id="roomSetup" aria-labelledby="roomTitle">
+    <form id="roomForm">
+      <div class="optionsHead"><h2 id="roomTitle">Race friends</h2><button id="roomCancel" type="button" aria-label="Close"><svg><use href="#close"/></svg></button></div>
+      <label for="racerName">Pilot name</label>
+      <input id="racerName" maxlength="16" autocomplete="off" spellcheck="false" required>
+      <label for="racerRoom">Room code</label>
+      <input id="racerRoom" maxlength="6" minlength="6" pattern="[a-zA-Z0-9]{6}" placeholder="6 characters" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <p>Two to five pilots. Your name and virtual flight are visible to people with the code. Camera video stays on your device.</p>
+      <div class="roomButtons"><button type="submit" class="action" id="useRoom">Join room</button><button type="button" id="newRoom">Create room</button></div>
+      <button type="button" id="soloRace">Play solo against Kite</button>
+    </form>
+  </dialog>
   <dialog id="options" aria-labelledby="optionsTitle">
     <div class="optionsHead"><h2 id="optionsTitle">Flight settings</h2>
       <button id="closeOptions" type="button" aria-label="Close settings" autofocus><svg><use href="#close"/></svg></button>
@@ -192,6 +200,15 @@
     </div>
     <div id="compass" aria-label="Heading"><div></div><b id="heading"></b></div>
     <div id="peers"></div>
+    <section id="gridRoom" hidden aria-labelledby="gridTitle">
+      <div class="gridTop"><div><small id="gridLabel">Race room</small><h2 id="gridTitle">Connecting…</h2></div>
+        <button id="shareRace" type="button">Copy invite</button></div>
+      <ol id="gridPilots" aria-label="Pilots"></ol>
+      <p id="gridNote" role="status"></p>
+      <div class="roomButtons"><button id="gridAction" class="action">Ready</button><button id="leaveRace">Leave</button></div>
+      <a id="watchRace" target="_blank" rel="noopener">Watch on C3 ↗</a>
+    </section>
+    <p id="networkNote" role="status" hidden></p>
     <div id="sticks">
       <div class="stick" id="left" role="group" aria-label="Left stick. Turn and lift with the arrow keys.">
         <div class="socket"><span></span></div><div class="shaft"></div><i></i>
@@ -214,12 +231,6 @@
         <div aria-live="polite" aria-atomic="true"><small id="mapCount"></small><span id="mapHint">Drag with a finger or mouse</span><strong id="mapPlace"></strong></div>
         <button id="mapNext" aria-label="Next stop"><svg><use href="#next"/></svg></button>
       </div>
-    </div>
-    <div id="exploreDock" role="group" aria-label="Explore the bay" hidden>
-      <button id="pauseGuide" aria-label="Pause guided flight" title="Pause guided flight"><svg><use href="#pause"/></svg></button>
-      <button id="rideGuide" title="Ride along with a drone"><svg><use href="#fpv"/></svg><span>Drone FPV</span></button>
-      <button id="centerGuide" aria-label="Recenter" title="Recenter (R)"><svg><use href="#focus"/></svg></button>
-      <button id="pilotGuide" title="Take the controls"><svg><use href="#align"/></svg>Fly</button>
     </div>
     <div class="bottom">
       <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg><span id="faceLabel">Face goal</span></button>
@@ -268,6 +279,7 @@
     <button id="again"><span>Fly again</span><svg><use href="#arrow"/></svg></button>
     <button id="change">Change mission</button>
   </dialog>
+  <script type="module" src="js/rooms.js"></script>
   <script type="module" src="js/home.js"></script>
 </body>
 </html>

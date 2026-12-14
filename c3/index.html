@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7fafb">
+  <meta name="robots" content="noindex">
+  <base href="/ar/">
+  <title>Marina Bay • Skyport C3</title>
+  <link rel="icon" href="/ar/icons/icon.svg">
+  <link rel="stylesheet" href="/c3/board.css">
+  <script type="importmap">{"imports":{"three":"/ar/vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"/ar/vendor/BufferGeometryUtils.js"}}</script>
+  <link rel="preload" as="fetch" crossorigin href="/ar/data/marina.json">
+  <link rel="modulepreload" href="/ar/vendor/three.module.js">
+  <link rel="modulepreload" href="/ar/js/session.js">
+  <link rel="modulepreload" href="/c3/map.js">
+  <link rel="modulepreload" href="/ar/skyport/world.js">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z"/></svg>SKYPORT <b>C3</b></div>
+  <span class="location">Marina Bay <small>Singapore</small></span>
+  <div id="link" role="status"><i></i><span>Connecting</span></div>
+  <div class="tools">
+    <button id="room" aria-label="Change race room" title="Change room" data-icon="room"><b id="code">······</b><i></i></button>
+    <button id="share" class="primary" data-icon="invite" aria-label="Invite pilots"><span>Invite pilots</span></button>
+  </div>
+</header>
+<main>
+  <div id="stage">
+    <canvas id="bay" aria-label="Marina Bay 3D race course. Drag to orbit or pinch to zoom."></canvas>
+    <canvas id="plan" aria-label="Marina Bay race map"></canvas>
+    <svg id="course" aria-hidden="true"></svg>
+    <div id="markers"></div>
+    <p id="status" role="status">Preparing Marina Bay…</p>
+  </div>
+  <aside id="standings" class="panel" aria-label="Projector scoreboard">
+    <div><b id="broadcastPhase"></b><time id="broadcastTime"></time></div>
+    <ol id="broadcastOrder"></ol>
+  </aside>
+  <section id="panel" class="panel" aria-label="Race control">
+    <button id="collapse" aria-expanded="true" aria-controls="panelBody">
+      <div><span id="heat">Heat 01</span><h1 id="phase">Waiting for pilots</h1></div><time id="raceClock">00:00</time><i></i>
+    </button>
+    <div id="panelBody">
+      <div id="inviteCard">
+        <div id="quickQR"></div>
+        <b class="roomText"></b>
+        <p>Scan to join on your phone or enter this code in Race friends.</p>
+        <a class="launch" target="_blank" rel="noopener" data-icon="launch">Fly in this room</a>
+        <button id="watchRoom">Watch another room</button>
+      </div>
+      <div id="tabs" hidden><button id="pilots" aria-pressed="true">Pilots <b id="count">0 / 5</b></button><button id="events" aria-pressed="false">Activity</button></div>
+      <ol id="roster" aria-label="Live rankings"></ol>
+      <ol id="feed" aria-label="Recent events" hidden></ol>
+      <div id="controls" hidden>
+        <p id="instruction"></p>
+        <button id="start" class="primary" data-icon="flag">Start race</button>
+        <button id="review" data-icon="play" hidden>Replay heat</button>
+      </div>
+    </div>
+  </section>
+  <nav aria-label="Map tools" class="panel">
+    <button id="home" data-icon="home" title="Fit the course" aria-label="Fit the course"></button>
+    <button id="flat" data-icon="layers" aria-label="Overhead map" title="Overhead map" aria-pressed="false"></button>
+    <button id="night" data-icon="moon" aria-label="Dusk" title="Dusk" aria-pressed="false"></button>
+    <button id="zoomIn" data-icon="plus" aria-label="Zoom in" title="Zoom in"></button>
+    <button id="zoomOut" data-icon="minus" aria-label="Zoom out" title="Zoom out"></button>
+    <button id="broadcast" data-icon="expand" title="Projector view" aria-label="Projector view" aria-pressed="false"></button>
+  </nav>
+  <section id="inspect" class="panel" aria-labelledby="pilotName" hidden>
+    <div class="inspectorHead"><b id="pilotName"></b><button id="follow" aria-pressed="false" data-icon="follow">Follow</button><button id="closePilot" aria-label="Close pilot details" data-icon="close"></button></div>
+    <div id="telemetry"><div><small>Speed</small><b id="speed"></b></div><div><small>Altitude</small><b id="altitude"></b></div><div><small>Next gate</small><b id="next"></b></div></div>
+    <p id="split" hidden></p>
+  </section>
+  <footer class="panel">
+    <div id="courseHeading"><b>Bay Circuit</b><small>7 gates · <span id="length"></span></small></div>
+    <ol id="gates" aria-label="Race course"></ol>
+    <button id="leader" data-icon="follow" aria-pressed="false" disabled>Follow leader</button>
+    <div id="playback" hidden><button id="play" data-icon="play" aria-label="Play replay"></button><input type="range" id="seek" min="0" value="0" aria-label="Replay position"><button id="returnLive">Exit replay</button></div>
+  </footer>
+  <a id="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+  <p id="notice" role="status" hidden></p>
+</main>
+<dialog id="modal" aria-labelledby="title">
+  <div class="dialogHead"><h2 id="title">Invite pilots</h2><button id="close" aria-label="Close" data-icon="close"></button></div>
+  <section id="invite">
+    <div id="qr"></div><b class="roomText"></b>
+    <p>Scan to race in your browser. In the iPhone app, choose Race and enter this code.</p>
+    <button id="copy" class="primary" data-icon="copy">Copy pilot link</button>
+    <input id="copyValue" readonly aria-label="Pilot link" hidden>
+    <a class="launch" target="_blank" rel="noopener" data-icon="launch">Fly in this room</a>
+  </section>
+  <form id="openRoom" hidden>
+    <label for="roomCode">Six-character code</label>
+    <input id="roomCode" type="text" maxlength="6" minlength="6" required pattern="[a-zA-Z0-9]{6}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button type="submit" class="primary">Watch race</button>
+    <button type="button" id="create">Create a new room</button>
+    <p>Only people with the code can watch this room. Changing rooms leaves the current race running.</p>
+  </form>
+</dialog>
+<script type="module" src="/c3/board.js"></script>
+</body>
+</html>

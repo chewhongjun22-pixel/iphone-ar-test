@@ -99,15 +99,19 @@ function frameMonitor(enabled,budget,renderer) {
   return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
 }
 
-export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false}={}) {
-  const data=await (await fetch('/data/marina.json')).json();
+export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false,mapData}={}) {
+  const data=mapData??await (await fetch('/data/marina.json')).json();
+  const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
-  const city=buildCity(data),landmarks=buildLandmarks(data,city.field);
+  const city=buildCity(data);
+  if(prewarm)await yieldFrame();
+  const landmarks=buildLandmarks(data,city.field);
   city.addGrove?.(landmarks.group.userData.grovePlan);
   scene.add(city.group,landmarks.group);
   city.setSolid(true);
   const waterfront=createWaterfront(scene,city,data);
+  if(prewarm)await yieldFrame();
   const lightDistrict=daylight(city,landmarks);
   const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
   sun.position.set(-1000,650,-620);

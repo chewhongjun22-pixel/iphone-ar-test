@@ -1,7 +1,7 @@
 // Simulation mirrors Flight.swift. The map, waypoints and relay coordinates
 // use metres east, up, south. Positive yaw turns the nose toward the west.
 import { Sprint } from './sprint.js';
-import { RivalRace } from './race.js';
+import { RivalRace,RoomRace } from './race.js';
 
 const standard = { dead:.05, linear:.64, speed:68, climb:32, yaw:2.1, yawGain:11, accel:7, brake:8 };
 const gentle = { dead:.10, linear:.55, speed:42, climb:21, yaw:1.24, yawGain:9, accel:4.8, brake:10 };
@@ -135,7 +135,8 @@ export class Flight {
       this.sprint = new Sprint(options);
       this.route = this.sprint.route;
     }
-    if(mission==='race')this.race=new RivalRace(this,new Flight('rival',{},field,options),!!options.gentle);
+    if(mission==='race')this.race=options.seat!=null?new RoomRace(this,options.seat):
+      new RivalRace(this,new Flight('rival',{},field,options),!!options.gentle);
     this.timed=this.race||this.sprint;
     this.checkpoint = this.route[0];
     if (mission==='lesson') {

@@ -49,13 +49,13 @@ async function audit(withInsets) {
     const camera=document.body.matches('.cameraOn,.cameraPending');
     const expected=map?['exit',camera?'stopLens':'mapCamera']:camera?['exit','stopLens','flightMenu']:['exit','flightMenu'];
     if(bar.map(label).join()!==expected.join())problems.push('Unexpected flight controls '+bar.map(label).join());
-    if(map||document.getElementById('mode').textContent==='Explore'){
+    if(map){
       const card=visible('#banner,#guide,#objective,#action,#progress,#modeStage');
-      if(card.length)problems.push('Explore card visible: '+card.map(label).join());
+      if(card.length)problems.push('Map tour card visible: '+card.map(label).join());
       const picker=visible('#switchMode')[0]?.getBoundingClientRect();
       const exit=document.getElementById('exit').getBoundingClientRect();
-      if(!picker||picker.width>(map?125:110)||picker.height>45||Math.abs(picker.top-exit.top)>1||picker.left-exit.right>10)
-        problems.push('Explore picker should sit beside Exit');
+      if(!picker||picker.width>125||picker.height>45||Math.abs(picker.top-exit.top)>1||picker.left-exit.right>10)
+        problems.push('Map tour picker should sit beside Exit');
     }else if(!visible('#banner').length||!visible('#objective').length){
       problems.push('Missing game objective');
     }
@@ -132,39 +132,27 @@ try {
       count++;
     }
   }
-  const games=['tour','explore','race'];
+  const games=['tour','race'];
   assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission)),games);
   assert.equal(await page.locator('#missions [aria-pressed=true]').getAttribute('data-mission'),'tour');
   assert.equal(await page.locator('#launch').innerText(),'Start tour');
   await measure('hangar');
-  await page.locator('[data-mission=explore]').tap();
+  const launches=page.locator('#launches button');
+  assert.deepEqual(await launches.allInnerTexts(),['Start AR','Start tour']);
+  await page.locator('[data-mission=race]').tap();
+  assert.deepEqual(await launches.allInnerTexts(),['Fly in 3D','Start AR']);
+  assert.ok(await launches.evaluateAll(([first,second])=>first.offsetWidth>second.offsetWidth &&
+    getComputedStyle(first).backgroundImage.includes('gradient') && getComputedStyle(second).backgroundImage==='none'));
+  await measure('race launch');
   const flightAction=async id=>{
     await page.locator('#flightMenu').tap();
     await page.locator('#flightPanel[open] #'+id).tap();
     await page.locator('#flightPanel').waitFor({state:'hidden'});
   };
-  assert.equal((await page.locator('#launch').innerText()).trim(),'Explore map');
-  await page.locator('#launch').click();
-  await page.waitForSelector('#hud:not([hidden])');
-  await page.waitForSelector('.tableMode #hud.guided #exploreDock');
-  await measure('guided map');
-  assert.equal(await page.locator('.stick:visible').count(),0);
-  await page.locator('#rideGuide').tap();
-  await page.waitForSelector('#hud.guided.riding');
-  await measure('Drone FPV');
-  await page.locator('#centerGuide').tap();
-  await page.locator('#rideGuide').tap();
-  await page.waitForSelector('#hud.guided:not(.riding)');
-  await page.locator('#centerGuide').tap();
-  const pause=page.locator('#pauseGuide');
-  const playLabel=await pause.getAttribute('aria-label');
-  await pause.tap();
-  assert.notEqual(await pause.getAttribute('aria-label'),playLabel);
-  await page.locator('#flightMenu').tap();
-  await measure('map controls');
-  await page.locator('#resumePanel').tap();
-  await flightAction('table');
-  await page.waitForSelector('#exploreDock[hidden]',{state:'attached'});
+  await launches.first().tap();
+  await page.waitForSelector('body:not(.tableMode) #hud.racing #raceTrack');
+  assert.equal(await page.locator('#view span').textContent(),'Chase');
+  assert.equal(await page.locator('#lens').evaluate(el=>el.srcObject),null);
   for(const [width,height] of [[393,710],[393,767],[767,393],[393,710]]){
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
@@ -182,20 +170,22 @@ try {
   await measure('table');
   await flightAction('hudToggle');
   await measure('compact table');
-  // Exercise the persistent stop control with no live camera access.
+  // Use a synthetic camera so switching games exercises the actual lens lifecycle.
   await page.evaluate(()=>{
-    document.body.classList.add('cameraOn');
-    document.getElementById('stopLens').hidden=false;
-    const camera=document.getElementById('cameraToggle');
-    camera.setAttribute('aria-pressed','true');
-    camera.querySelector('span').textContent='Stop camera';
-    camera.querySelector('use').setAttribute('href','#stopCamera');
+    const track=Object.assign(new EventTarget(),{readyState:'live',stop(){this.readyState='ended'}});
+    const stream={getVideoTracks:()=>[track],getTracks:()=>[track]};
+    Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>stream}});
+    const video=document.getElementById('lens');
+    Object.defineProperty(video,'srcObject',{writable:true,value:null});
+    video.play=async()=>{};
   });
+  await flightAction('cameraToggle');
+  await page.waitForSelector('body.cameraOn');
   await measure('compact camera');
   const phones = layouts.filter(([width,height])=>width<=440 || height<=390);
   // Use the real in-flight picker with the controls collapsed. Verify both
   // the modal touch targets and the different header widths after switching.
-  for (const [id, name] of [['tour','Map tour'],['race','Race'],['explore','Explore']]) {
+  for (const [id, name] of [['tour','Map tour'],['race','Race']]) {
     await page.locator('#switchMode').tap();
     await page.waitForSelector('#modePicker[open]');
     assert.equal(await page.locator('#modeChoices button[aria-pressed=true]').count(),1);
@@ -210,14 +200,10 @@ try {
   }
   await page.locator('#stopLens').tap();
   assert.equal(await page.locator('#stopLens').isVisible(),false);
-  await page.locator('#pilotGuide').tap();
   await page.locator('#right').waitFor();
   await flightAction('hudToggle');
-  await measure('manual Explore',phones);
   await flightAction('table');
-  await page.locator('#switchMode').tap();
-  await page.locator('#play-race').tap();
-  await page.waitForSelector('#hud.racing #raceTrack');
+  await page.waitForSelector('body:not(.tableMode) #hud.racing #raceTrack');
   await measure('head-to-head race');
   await flightAction('view');
   assert.equal(await page.locator('#view span').textContent(),'Cockpit');
@@ -231,8 +217,8 @@ try {
   await page.locator('#mapHome').tap();
   await page.locator('#switchMode').tap();
   await page.locator('#play-race').tap();
-  await flightAction('table');
-  await page.waitForSelector('#hud.racing #raceTrack');
+  await page.waitForSelector('body:not(.tableMode) #hud.racing #raceTrack');
+  assert.equal(await page.locator('#view span').textContent(),'Chase');
   assert.equal(await page.evaluate(()=>window.surfaceChanges),0,'real flight resized or lost its WebGL surface');
   // Finished the normal run. Where the driver supports deliberate context
   // loss, verify the page keeps this mission, its score and the visible city.

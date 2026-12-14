@@ -39,12 +39,14 @@ function visit(name) {
   }
 }
 visit('fly.js');
+visit('invite.js'); // C3 renders invitation QR codes locally.
 
 // An explicit list also keeps unrelated local files out of the offline cache.
 const site = [
   'index.html', 'classic.html', 'manifest.webmanifest', 'assets/dl01.svg', 'assets/marina.webp', 'data/marina.json',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
-  'css/app.css', 'css/skyport.css', 'js/home.js', 'js/main.js', 'js/city.js', 'js/landmarks.js',
+  'css/app.css', 'css/skyport.css', 'css/rooms.css', 'js/session.js', 'js/rooms.js',
+  'js/home.js', 'js/main.js', 'js/city.js', 'js/landmarks.js',
   'js/drone.js', 'js/scenarios.js', 'js/ar.js', 'js/sfx.js', 'vendor/dl01-model.js'
 ];
 const cache = createHash('sha256');

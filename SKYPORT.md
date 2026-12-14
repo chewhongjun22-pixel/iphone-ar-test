@@ -1,10 +1,22 @@
 # Skyport AR 1.1 | Marina Bay
 
-Fly a DL-01 over Marina Bay, race an eight-gate circuit or join friends in a shared room. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
+Tour Marina Bay or race through seven gates with up to four friends. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
 
-**Explore on your phone.** Open [the floating map](https://chewhongjun.com/ar/?mission=explore). The drone starts tracing a loop over the skyline as soon as the city loads. Tap **Explore map** to watch four drones fly around the bay. **Start AR** adds your camera behind the map and uses relative phone rotation where available.
+**On your phone.** Open [Skyport](https://chewhongjun.com/ar/) for **Map tour** and **Race**. Choose **Race** and tap **Fly in 3D** to fly without a camera. Both modes offer **Start AR** for a tabletop view with your camera.
 
-**Start here.** Open [Skyport-Fly.html](preview/Skyport-Fly.html) in a WebGL 2 browser. Choose **Bay Sprint**, then **Chase** or **Tabletop AR** and **Launch flight**. No installation or account is needed for the single-player browser game. For two linked views on one laptop, open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view**.
+## Live races on Cloudflare
+
+Open [C3](https://chewhongjun.com/c3) and scan its QR on each phone. Use [Race friends](https://chewhongjun.com/ar/?mission=race) in the browser or the native app to enter a code manually. A pilot can also create a room. Use **Watch another room** in C3 to follow a race started on a phone. **Watch on C3** opens that same room from the grid.
+
+The five lane colours identify pilots across the city map, leaderboard, flight controls and native app. A C3 viewer takes no pilot slot. The C3 tab that created the room and the first connected pilot can start the race once two to five pilots have tapped **Ready**. Other spectators have read-only access. Leaving a room during a race retires the pilot. If the connection drops, reconnect in the same tab or resume the app within 20 seconds. Switching tabs or opening the controls does not pause the shared timer.
+
+Choose a callsign in the C3 roster to inspect the last gate split, speed, altitude and next gate. **Follow leader** changes targets as the lead changes. **Fit the course** returns to the entire circuit. The projector view shows race order and the shared clock. **Replay heat** shows what that tab received, up to the next heat or reload. **Activity** lists the latest joins, gates, finishes and disconnects.
+
+The Worker accepts normalized flight controls over WebSocket. One room simulator advances all pilots at 30 Hz, drops stale input, checks the city's collision grid, interpolates gate crossing times and publishes positions and race order. The client smooths its own display. Completed gate count precedes progress within a leg. Equal finish times share a rank. An inactive room clears after 30 minutes. See [the deployment and test guide](README.md#test-and-publish-the-cloudflare-app).
+
+## Local event previews
+
+**Try a rehearsal.** Open [Skyport-Fly.html](preview/Skyport-Fly.html) in a WebGL 2 browser. Choose **Bay Sprint**, then **Chase** or **Tabletop AR** and **Launch flight**. No installation or account is needed for the single-player browser game. For two linked views on one laptop, open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view**.
 
 ## See the waterfront
 
@@ -23,19 +35,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight. The dotted circuit in the preview links ArtScience Museum, Merlion Park, Singapore Flyer, Supertree Grove and Sands SkyPark. The orange dot marks the next stop. Drag the map to turn it, pinch to zoom, and use pause or play at any point. With reduced motion enabled, tap play to start the drones.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight with Map tour selected. Tap the mode name to switch between Map tour and Race. Switching to Race starts in 3D unless you have an active AR session.
 
-**Ride along.** Tap any drone on the map or use **Drone FPV** to board the last drone you chose. Drag to look around and pinch to zoom. **Tabletop** returns to the map. **Recenter** faces forward in FPV or fits the whole bay on the map. On a keyboard, press C to switch views and R to recenter.
+**[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. Old Explore and Delivery links open Map tour.
 
-**Take control.** Tap **Fly** on the map to line up with the next landmark, or tap it in FPV to take over the drone you are riding. Choose **3D flight** in the **…** menu for a chase view. To launch directly into manual flight, open [Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase) and tap **Fly in 3D**.
-
-**Scan a stop.** Follow the marker into the ring. If an arrow appears beside your altitude, move the left stick up or down as shown until the arrow disappears. Release both sticks to hover and score. Watching the guided loop earns no points. Tap **Explore** beside Exit to change games or restart the guide.
-
-**[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. The old Delivery link opens Map tour.
-
-Race opens in manual flight. For a tabletop round without the camera, open [Race](https://chewhongjun.com/ar/?mission=race&view=table) and tap **Tabletop**.
-
-**[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Choose **Race** in the hangar or the game picker, or **Race a drone** after a completed mission. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
+**[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Tap **Fly in 3D** for chase view or **Start AR** to race on a camera tabletop. To race on a tabletop without the camera, start in 3D and choose **Tabletop** from **…**. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
 
 Kite runs locally with the same speed limits, collision checks and gate rules as the player. Gentle steering gives you more time in the bends. The game picker and flight controls pause both drones. This race works offline after the first successful installation. Sprint times and saved ghosts are separate.
 
@@ -51,7 +55,7 @@ The model works without a camera. On a supported device, choose **Use camera** f
 
 **Native iPhone.** Turn on Tabletop AR and start a flight. Scan a textured table, then tap the footprint. The flight clock and room join wait for placement. Pinch or rotate to adjust the model. Use **Move** for deliberate repositioning and **Cancel** to keep the current anchor. If tracking drops, the aircraft holds and its personal timer pauses. A connected room's team clock keeps running. Chase remains available without camera tracking.
 
-![Dusk render of the bundled Marina Bay and DL-01 meshes](ios/Skyport/Bay.png)
+![Daylight render of the bundled Marina Bay and DL-01 meshes](ios/Skyport/Bay.png)
 
 [View the 2,880-pixel CBD panorama](public/assets/Singapore-CBD.png). Both views are software renders of the supplied meshes. Actual in-game lighting varies by renderer.
 
@@ -63,9 +67,9 @@ The model works without a camera. On a supported device, choose **Use camera** f
 
 **C3 demo.** Open [Skyport-C3.html](preview/Skyport-C3.html) for the four-pilot rehearsal. Start the team challenge, select a pilot from the roster, choose **Assign route** and pick a destination. Send the assignment after reviewing its distance and altitude. Watch the pilot fly there. End the round and jump to a highlight in the replay. Those pilots are simulated independently of the solo flight.
 
-**Multiplayer** - install Node.js 22.15 or newer and run `node server/start.mjs` from the extracted Skyport folder. No npm installation is necessary. On the trusted event Wi-Fi, use the printed LAN address for C3. Choose Observer and enter the terminal key to give instructions. In the room menu select the browser or installed iPhone app before scanning the QR. If necessary, type the server address and same code into the iOS app. See [the event guide](EVENT.md) for detailed steps.
+**Private LAN event** — install Node.js 22.15 or newer and run `node server/start.mjs` from the extracted Skyport folder. No npm installation is necessary. On the trusted event Wi-Fi, use the printed LAN address for C3. Choose Observer and enter the terminal key to give instructions. In the room menu select the browser or installed iPhone app before scanning the QR. In the iPhone app, review the local event invitation before connecting. See [the event guide](EVENT.md) for detailed steps.
 
-**Native iPhone** — keep the directory structure intact. Open `ios/Skyport.xcodeproj` on a Mac in Xcode, select the Skyport scheme, choose the signing team, choose an available bundle identifier and run on a physical iPhone. The deployment target is iOS 17. Select Tabletop AR to request camera access, slowly scan a tabletop and tap to place the bay. Use pinch and rotation to adjust. The on-screen sticks and supported extended gamepads control only simulated aircraft. An empty host field enables practice without networking. The project is unsigned. No TestFlight build or public deployment is included.
+**Native iPhone.** Open `ios/Skyport.xcodeproj` in Xcode, select the Skyport scheme, choose an available bundle identifier and signing team, and run on an iPhone using iOS 17 or later. The app opens on Map tour. Race works solo against Kite or with other players in a Cloudflare room. **Start AR** requests camera access. Scan a textured tabletop, place the bay, then pinch and rotate to adjust the model. Use the 3D option if placement is unavailable. Local event invitations open the separate event hangar. The unsigned SDK check does not install the app.
 
 ## Student missions in the event app
 
@@ -83,9 +87,8 @@ The ten-minute team challenge gives 25 points per confirmed C3 arrival and 100 p
 - `public/data/marina.json` contains 2,033 OpenStreetMap footprints. World axes are east, up and south in metres. Some building heights are estimates. This is an event game, unsuitable for navigation or real aircraft.
 - This project combines Skyport-AR with the later Skyport-Studio scene, flight controls, flyover and C3 console. The original camera AR site lives separately in [web/](web/). Its map and DL-01 source are also packaged under `public/` so each site can run independently. Keep both copies in sync when refreshing those assets.
 - `public/js/world.js` shares the web scene between the console and browser pilot. `ios/Skyport/Models.swift` reads four city mesh batches baked for SceneKit, with separate animated drone rotors. `public/data/missions.json` supplies Explore and Delivery. The race definitions in `public/js/sprint.js` and `ios/Skyport/Flight.swift` are compared in `tests/tabletop.mjs`.
-- `server/arena.mjs` accepts pilot and observer joins, isolates rooms, and owns tag transfers. `public/shared/round.js` handles the team timer, assignments, help and debrief. Browser rehearsal uses that same round class. Pilot coordinates are client-supplied. Keep this on a trusted LAN and avoid prizes that require tamper-resistant scoring.
-- No GPS, camera stream, cloud database, persistent student tracking or real drone command protocol is used. The relay sees callsigns, mission, score and virtual poses. Use aliases. In-memory history resets when the room empties. There is no public-facing authentication service, Cloudflare deployment or persisted match history.
-- The supplied planning document informed the brief. This build prioritises student exploration, delivery and multiplayer tag, plus the shared console. Automated hostile waves and jamming are outside this game.
+- `server/arena.mjs` accepts pilot and observer joins, isolates rooms, and owns tag transfers. `public/shared/round.js` handles the team timer, assignments, help and debrief. Browser rehearsal uses that same round class. On that LAN relay, pilot coordinates are client-supplied. Keep this on a trusted LAN and avoid prizes that require tamper-resistant scoring.
+- The LAN relay keeps in-memory event state. Cloud races use a separate [room simulator](cloud/room.mjs) and [C3 map](c3/map.js). Neither path sends GPS coordinates, camera images or ARKit tracking data. Use aliases for pilot names.
 
 ## Check and rebuild
 
@@ -98,17 +101,17 @@ npm test
 
 Run `npm run ios:assets` to bake the city, drone and launch artwork after geometry changes. Run `node scripts/xcode.mjs` only when target membership changes. It replaces the project and scheme, so preserve local signing changes first.
 
-On a Mac with the full Xcode toolchain, run `bash scripts/verify-ios.sh` to perform an unsigned iPhone SDK build and check the three Swift test suites. The script prints the path to its temporary build directory.
+On a Mac with the full Xcode toolchain, run `bash scripts/verify-ios.sh` to perform an unsigned iPhone SDK build and check the three Swift test suites. The script prints the path to its temporary build directory. The manually triggered **Skyport iPhone SDK check** workflow runs the same checks on a hosted Mac. Enable its live option for a five-client test against production using the native WebSocket client. This option runs in a new private test room with generated callsigns and does not require signing.
 
 The three portable Swift tests are separate executables. Keep them out of the app target. To run them from the repository root on macOS or Linux, including WSL with a Swift toolchain, use the following commands.
 
 ```sh
-swiftc ios/Skyport/Flight.swift tests/FlightTests.swift -o /tmp/skyport-flight && /tmp/skyport-flight
+swiftc -swift-version 5 ios/Skyport/Flight.swift ios/Skyport/Circuit.swift ios/Skyport/RaceLink.swift tests/FlightTests.swift -o /tmp/skyport-flight && /tmp/skyport-flight
 swiftc ios/Skyport/Models.swift tests/ModelTests.swift -o /tmp/skyport-model && /tmp/skyport-model
 swiftc ios/Skyport/RoomInvite.swift tests/InviteTests.swift -o /tmp/skyport-invite && /tmp/skyport-invite
 ```
 
-The automated pilot test uses simulated inputs, a mock display and real scene objects. It flies all eight gates, saves a best flight and replays its ghost. The relay tests cover room isolation, assignments, reconnects and scoring. Review the test summary for skipped network checks. Test physical camera tracking, controllers, certificate trust and venue Wi-Fi on the intended devices.
+The local event pilot test uses simulated inputs, a mock display and real scene objects. It flies all eight gates, saves a best flight and replays its ghost. The relay tests cover room isolation, assignments, reconnects and scoring. Review the test summary for skipped network checks. Test physical camera tracking, controllers, certificate trust and venue Wi-Fi on the intended devices.
 
 See [the production pass](POLISH.md) for the 15 improvements and remaining acceptance checks. The commands below exercise simulated classroom turnover and a real-time, in-memory six-hour run. Each uses local fixtures and does not open a network port. Use a new log name for each run.
 

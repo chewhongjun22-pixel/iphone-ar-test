@@ -1,6 +1,8 @@
 raw/*.json
 smoke-out/
 node_modules/
+.wrangler/
+cloud/generated/
 
 # Local Xcode and event runtime files
 xcuserdata/

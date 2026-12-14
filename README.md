@@ -7,14 +7,26 @@ This workspace contains three ways to use the Marina Bay model. All flights are 
 | Experience | How to start | Source |
 | --- | --- | --- |
 | **Standalone AR web app** | Open [Skyport](https://chewhongjun.com/ar/) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). Select **Start AR** for a camera tabletop or **Fly in 3D** for a camera-free flight. **Classic AR** opens the original scenarios. | [Skyport](web/index.html) · [Classic AR](web/classic.html) |
-| **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Leave the host blank for solo practice. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
-| **C3 control app** | Run `npm run c3` in a private terminal on a trusted network. Open [C3](http://localhost:8080/c3) and select **Observer** to enter the printed key. Join from the [browser pilot](http://localhost:8080/fly) or iOS using the same room. | [Console](public/index.html) · [Room server](server/start.mjs) |
+| **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Map tour and solo Race run offline. Use **Race friends** to enter a live room code. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
+| **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room. Share the QR or code, or choose **Watch another room** for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
 
-**Try C3 without other devices.** Open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view** to fly and send assignments side by side. Open [Skyport-C3.html](preview/Skyport-C3.html) to rehearse with four simulated pilots. These files run locally. Use the server for live rooms. The camera on a phone browser needs trusted HTTPS. Only the native app anchors the scene to a real surface.
+## Race with friends
+
+1. Open [C3](https://chewhongjun.com/c3) on a laptop or tablet. A new room opens with a six-character code. Keep the tab open to retain host controls. **Invite pilots** copies a link or displays the QR.
+2. Each of two to five players scans the QR or opens [Race](https://chewhongjun.com/ar/?mission=race) and chooses **Race friends**. Use a unique callsign. Join with **Fly in 3D**, or choose **Start AR**. The native iPhone app uses the same room code. A player can also create a room from **Race friends** and share it after joining.
+3. Each pilot taps **Ready**. The C3 host or the first connected pilot selects **Start race**. The course locks during the countdown. Additional viewers can use the same C3 URL without taking a seat.
+4. Steer through seven gates in order. The top progress bar tracks your drone. The lower bar tracks your highest-ranked opponent. Choose a pilot on C3 to see altitude, speed, next gate and the last split. Follow the leader, view the course from above, or use the projector button for a compact scoreboard.
+5. Review finishes and the portion of the heat recorded in the current C3 tab. Choose **Open next heat** or **Rematch** to reset the grid. Late arrivals can join when it reopens.
+
+Moving the pilot to the background or losing AR placement on the grid clears that pilot’s ready check. A shared race continues when a pilot opens settings or loses connectivity during flight. Switching to Map tour leaves the race. The game brakes after 400 ms without fresh input. A dropped seat is held for 20 seconds after disconnect. A disconnect during countdown resets ready checks. Each race ends once everyone has finished or retired, after four minutes, or 45 seconds after the first finisher, whichever comes first.
+
+Room links grant spectator access and, when the grid is open, the ability to join as a pilot. Share them with your group and use aliases. The room receives callsigns and game controls. Camera images, physical location and ARKit anchors stay on the device. The room stores the current heat and short activity log, then clears them after 30 minutes without connected participants. Replays live only in the watching tab. See [the flight guide](SKYPORT.md) for the separate local event tools.
+
+**Try the local event rehearsal without other devices.** Open [Skyport-Desk.html](preview/Skyport-Desk.html), launch **Explore** and select **Split view** to fly and send assignments side by side. Open [Skyport-C3.html](preview/Skyport-C3.html) to rehearse with four simulated pilots. These files run locally. Use the server for live rooms. The camera on a phone browser needs trusted HTTPS. Only the native app anchors the scene to a real surface.
 
 ## Working in this repository
 
-Use Node.js 22.15 or newer. No npm dependencies are required for the game, build or unit tests. The `web` command also uses Python 3. The event pilot and C3 share `public/`. Xcode reads `public/data/` directly, so keep that folder beside `ios/`. The `web/` tree is a complete static site. It runs without a room, account or relay.
+Use Node.js 22.15 or newer. No npm dependencies are required for the game, build or unit tests. The `web` command also uses Python 3. The private LAN event pilot and console share `public/`. Xcode reads `public/data/` directly, so keep that folder beside `ios/`. The `web/` tree is a complete static site. It runs without a room, account or relay.
 
 - Run `npm run build` after editing the Skyport browser sources. It checks the iOS bundle, builds the standalone site and regenerates the three single-file downloads in `preview/`.
 - For web-only edits, `npm run build:web` copies the pilot module graph, local Three.js, fonts and missions, then fingerprints the offline cache. Edit the shared game in `public/js/` and the standalone interface in `web/index.html`, `web/css/skyport.css` and `web/js/home.js`. The build regenerates `web/skyport/`.
@@ -26,15 +38,15 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 ## Standalone Skyport
 
-[Explore](https://chewhongjun.com/ar/?mission=explore) opens in daylight with a drone flying over a floating map of Singapore. Tap **Explore map** to watch four drones circle Marina Bay. Tap any drone to ride along, or choose **Drone FPV** for the last selected drone. Drag to look around, pinch to zoom and tap **Recenter** to face forward. **Tabletop** returns to the map, where **Recenter** fits the whole city. With reduced motion enabled, press play to begin. Tap **Fly** for manual control and landmark scans.
+[Skyport](https://chewhongjun.com/ar/) opens in daylight with **Map tour** selected. Choose **Race** and tap **Fly in 3D** for a camera-free chase view. Both modes offer **Start AR**.
 
-**Start AR** requests camera and motion access. Denying access leaves the map usable by touch. Open **…** and choose **3D flight** to stop the camera and fly in chase view. You can also [start Explore in chase view](https://chewhongjun.com/ar/?mission=explore&view=chase). Open settings in the hangar for the flight lesson, gentle steering, colour and graphics options.
+**Start AR** requests camera and motion access. Denying access leaves the map usable by touch. Open **…** and choose **3D flight** to stop the camera and fly in chase view. Open settings in the hangar for the flight lesson, gentle steering, colour and graphics options.
 
-The left stick turns and climbs. The right stick controls movement. Use small motions for precise approaches and release both sticks to brake into a hover. On phones, steering hides secondary details and idle sticks fade. The **…** button pauses the flight and opens view, lighting, sound and detail controls. The red stop button stays available while the camera is running. Tap the game name to switch modes.
+The left stick turns and climbs. The right stick controls movement. Use small motions for precise approaches and release both sticks to brake into a hover. On phones, steering hides secondary details and idle sticks fade. The **…** button pauses solo flight and opens view, lighting, sound and detail controls. The red stop button stays available while the camera is running. Tap the game name to switch modes.
 
 **[Map tour](https://chewhongjun.com/ar/?mission=tour)** is the default. Move the mouse for a slight tilt, or drag with a finger or mouse to rotate the city. Choose **Start tour** or **Start AR**. Tap a dot or use the arrows to visit nine landmarks. **Flyover** starts at your selected stop and **Exit** brings you back to it.
 
-**[Race](https://chewhongjun.com/ar/?mission=race)** pits you against Kite, a computer-controlled drone. Hold the right stick up to start the countdown. Fly through the seven rings in order and tap **Line up** after each gate to face the next one. First through the gold ring wins. Choose **Rematch** for another round.
+**[Solo Race](https://chewhongjun.com/ar/?mission=race)** pits you against Kite, a computer-controlled drone. Hold the right stick up to start the countdown. Fly through the seven rings in order and tap **Line up** after each gate to face the next one. First through the gold ring wins. Choose **Rematch** for another round.
 
 The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport can also launch from its offline cache. Classic AR loads Ionic from jsDelivr on first use.
 
@@ -67,13 +79,28 @@ Choose [Classic AR](https://chewhongjun.com/ar/classic.html) for the original ex
 
 Open [Skyport](https://chewhongjun.com/ar/) in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
 
-Camera access on a phone needs HTTPS. The portfolio Worker in the `landing` repository serves `chewhongjun.com/ar`. Run `npm run build` and `npm test` here and commit the release. From a clean portfolio checkout, sync a clean copy of the committed `web/` tree. The sync script copies every file in its source. Both HTML pages share the same inline import map so the Worker can authorize it with a single script hash.
+Camera access on a phone needs HTTPS. The dedicated [Skyport Worker](wrangler.jsonc) handles only `/ar`, `/ar/*`, `/c3` and `/c3/*` on chewhongjun.com. It publishes a generated allowlist of browser assets and one SQLite-backed Durable Object per race room. It leaves the portfolio and other applications on their own routes.
+
+### Test and publish the Cloudflare app
+
+Developers need Node 22.15+ and Wrangler 4. Use a current Node version with built-in WebSocket support. Build from this repository. Use `npm run ios:assets` first if the shared terrain, course or tour has changed.
 
 ```sh
-node scripts/sync-ar.mjs /path/to/clean/iphone-ar-test/web
-npm run check
-npm run deploy
+npm run build
+npm test
+npm run build:cloud
+npx wrangler@4 deploy --dry-run
+npx wrangler@4 dev --port 8796
 ```
+
+Open [local C3](http://127.0.0.1:8796/c3/) and [the local pilot](http://127.0.0.1:8796/ar/). In a second terminal run the tests below. The second test requires `playwright-core`, Chrome and the matching Playwright WebKit browser. These create fresh rooms. A run never needs an existing room code. To exercise the native network client, run the manual **Skyport iPhone SDK check** workflow with its live option enabled after deployment. That option opens a fresh room, flies five Swift clients and checks the results with a separate spectator connection. The default run does the offline Swift tests and unsigned iPhone build only.
+
+```sh
+node scripts/race-check.mjs http://127.0.0.1:8796
+node scripts/team-check.mjs http://127.0.0.1:8796 smoke-out/team
+```
+
+After validation, deploy from the same checkout with `npx wrangler@4 deploy` under the account that owns the zone. Check [the release and room capacity](https://chewhongjun.com/c3/status) and run the same two tests against `https://chewhongjun.com`. The server advances simulated flight with a fixed step, validates gate crossings and owns the results. The static Python server is useful for solo play and has no live rooms. C3 draws the live course over the bundled OpenStreetMap geometry first, then switches to the 3D city. It uses a rendering worker on supported browsers and a page renderer on other WebGL 2 browsers. The overhead course remains available when 3D is unavailable.
 
 The separate [GitHub Pages site](https://chewhongjun22-pixel.github.io/iphone-ar-test/) is published independently from the `gh-pages` branch.
 

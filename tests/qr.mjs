@@ -141,7 +141,7 @@ const web = 'http://192.168.1.20:8080/fly?room=BAY27';
 const native = 'skyport-bay://join?host=192.168.1.20:8080&room=BAY27';
 
 test('web and iOS join QR codes decode to the exact requested bytes', t => {
-  for (const url of [web, native]) {
+  for (const url of [web, native, 'https://chewhongjun.com/ar/?mission=race&room=GATE27']) {
     const { mask, payload } = decode(render(url));
     assert.deepEqual(payload, Buffer.from(url));
     t.diagnostic(url.split(':')[0] + ' · version 5-L, mask ' + mask + ', ' + payload.length + ' bytes');
