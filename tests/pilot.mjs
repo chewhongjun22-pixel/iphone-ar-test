@@ -51,6 +51,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   const html=read(standalone?'index.html':'fly.html'),document=controls(html),$=document.getElementById;
   const queue=[],handlers={},connections=[],storage=new Map();
   let camera,scene,frames=0,mediaRequests=0,allocations=0,viewport;
+  const fence={},gpuCalls=[];
   class Renderer{
     constructor({canvas}){assert.equal(canvas,$('sky'));this.domElement=canvas}
     setDrawingBufferSize(w,h,dpr){
@@ -61,12 +62,27 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.ok(w>0&&h>0&&w<=this.domElement.width&&h<=this.domElement.height);
       viewport=[x,y,w,h];
     }
-    async compileAsync(visible,c,world){
+    compile(visible,c,world){
       assert.equal(frames,0);
       assert.equal($('launch').disabled,true);
       assert.ok(visible.children.includes(world.getObjectByName('buildings')));
       assert.ok(!visible.children.includes(world.getObjectByName('D')));
       assert.ok(visible.children.every(mesh=>mesh.parent!==visible));
+    }
+    getContext(){
+      return {
+        SYNC_GPU_COMMANDS_COMPLETE:37143,TIMEOUT_EXPIRED:37147,
+        fenceSync(condition,flags){
+          assert.equal(condition,this.SYNC_GPU_COMMANDS_COMPLETE);assert.equal(flags,0);
+          gpuCalls.push('fence');return fence;
+        },
+        flush(){gpuCalls.push('flush')},
+        clientWaitSync(sync,flags,timeout){
+          assert.equal(sync,fence);assert.equal(flags,0);assert.equal(timeout,0);
+          gpuCalls.push('poll');return this.TIMEOUT_EXPIRED;
+        },
+        deleteSync(sync){assert.equal(sync,fence);gpuCalls.push('delete')}
+      };
     }
     setClearAlpha(){}
     render(s,c){
@@ -121,8 +137,15 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.equal($('fault').hidden,true,$('fault').textContent);
       queue.shift()(ms);
     }
+    // Simulate a busy GPU which never reports ready before its first draw.
+    // One frame past the budget must release the fence and enable launch.
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(gpuCalls,['fence','flush','poll']);
+    assert.equal($('launch').disabled,true);
+    queue.shift()(performance.now()+1500);
   }
   await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(gpuCalls,standalone?['fence','flush','poll','delete']:[]);
   assert.equal($('fault').hidden,true,$('fault').textContent);
   assert.equal($('launch').disabled,false);
   if(standalone){

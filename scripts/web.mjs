@@ -2,7 +2,7 @@
 // npm run build:web                node --experimental-vm-modules scripts/web.mjs --check
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SourceTextModule } from 'node:vm';
@@ -65,6 +65,9 @@ for (const [path, data] of files) {
     const matches = typeof data === 'string' ? normalize(current) === data : current.equals(data);
     assert.ok(matches, path + ' is stale. Run npm run build:web.');
   } else {
+    // Leave byte-identical modules alone, including files currently being
+    // served or scanned on Windows during a repeat build.
+    if (existsSync(dest) && readFileSync(dest).equals(Buffer.from(data))) continue;
     mkdirSync(dirname(dest), { recursive: true });
     writeFileSync(dest, data);
   }

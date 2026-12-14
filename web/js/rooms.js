@@ -164,14 +164,16 @@ function begin(flight,gentle,leave,flash){
       yaw:clamp(yaw),lift:clamp(lift),align,travel:travel?{x:clamp(travel.x),z:clamp(travel.z)}:undefined});
     if(sent)align=false;
   }
-  function background(){
-    if(!document.hidden||!session.connected)return;
+  function standBy(){
+    if(!session.connected)return;
     align=false;
-    if(state?.phase==='lobby'&&me?.ready)session.send({type:'ready',ready:false});
-    else if(state?.phase==='countdown'||state?.phase==='racing')send({forward:0,strafe:0,yaw:0,lift:0});
+    if(state?.phase==='lobby'||state?.phase==='countdown')session.send({type:'ready',ready:false});
+    else if(state?.phase==='racing')send({forward:0,strafe:0,yaw:0,lift:0});
   }
+  function background(){if(document.hidden)standBy()}
   document.addEventListener('visibilitychange',background);
   return {
+    standBy,
     align(){align=true},
     leave(){
       document.removeEventListener('visibilitychange',background);

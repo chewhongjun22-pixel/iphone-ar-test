@@ -1,7 +1,7 @@
 // node scripts/preview.mjs [output-directory]
 // Each HTML file runs without a server. The two starting screens share the
 // same module bundle, so "#fly" or "#console" also works in a single copy.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve, posix, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strict as assert } from 'node:assert';
@@ -136,6 +136,6 @@ mkdirSync(out,{recursive:true});
 for (const [start, filename] of [['fly','Skyport-Fly.html'],['console','Skyport-C3.html']]) {
   const html = template.replace('__START__',start);
   const path = resolve(out,filename);
-  writeFileSync(path,html);
+  if(!existsSync(path)||readFileSync(path,'utf8')!==html)writeFileSync(path,html);
   console.log(path, Buffer.byteLength(html), 'bytes,', visiting.size, 'modules');
 }

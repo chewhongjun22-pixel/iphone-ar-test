@@ -88,6 +88,18 @@ struct CloudRace {
         try await waitFor("Launch", links: links) {
             links.allSatisfy { $0.snapshot?.phase == .countdown }
         }
+        last.standBy()
+        try await waitFor("Lost tracking during countdown", links: links) {
+            links.allSatisfy { $0.snapshot?.phase == .lobby && $0.me?.ready == false }
+        }
+        guard last.id == oldID else { throw Failure("Standby changed a seat.") }
+        print("PASS: tracking interruption cancelled the countdown and reset all ready checks.")
+        for link in links { link.ready() }
+        try await waitFor("Second grid", links: links) { lead.snapshot?.canStart == true }
+        lead.ready()
+        try await waitFor("Relaunch", links: links) {
+            links.allSatisfy { $0.snapshot?.phase == .countdown }
+        }
 
         let deadline = now + 105
         let local = Flight(mission: "race", gentle: false)

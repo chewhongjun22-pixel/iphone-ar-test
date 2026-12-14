@@ -103,6 +103,7 @@ final class RaceLink {
             if state.heat != snapshot?.heat { generation += 1 }
             if rtt == nil { offset = state.now - uptime * 1000 }
             snapshot = state
+            if me?.ready != true { lastStandBy = -Double.infinity }
             notice = ""
         case "pong":
             guard let echo = msg["echo"] as? Double, let server = msg["now"] as? Double else { return }
@@ -142,7 +143,8 @@ final class RaceLink {
     // AR placement can be lost while the other pilots are getting ready.
     // Avoid launching a heat from a stale ready check on an obscured phone.
     func standBy() {
-        guard connected, snapshot?.phase == .lobby, me?.ready == true,
+        guard connected, let phase = snapshot?.phase, phase == .lobby || phase == .countdown,
+              me?.ready == true,
               uptime - lastStandBy > 1 else { return }
         lastStandBy = uptime
         send(["type": "ready", "ready": false])

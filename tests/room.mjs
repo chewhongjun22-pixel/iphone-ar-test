@@ -129,6 +129,26 @@ test('disconnect on the grid cancels launch and a resumed seat must explicitly r
   room.disconnect(actors[2].id,at+7100,true);
   assert.match(room.join({role:'pilot',resume:'secret-2'},at+7150,'other').error,/expired/);
 });
+test('tracking loss cancels only a pending launch, preserves lanes and clears throttle',()=>{
+  const {room,actors,host}=lobby();
+  const seats=room.pilots.map(p=>[p.id,p.seat]);
+  start(room,actors);
+  const standby={type:'ready',ready:false};
+  room.command(host,standby,begin+100);
+  room.command(actors[2],{type:'ready',ready:true},begin+200);
+  assert.equal(room.phase,'countdown');
+  room.command(actors[1],{type:'input',heat:1,seq:1,yaw:0,lift:0,forward:1,strafe:0},begin+2800);
+  assert.equal(room.pilots[1].control.forward,1);
+  room.command(actors[4],standby,begin+2999);
+  room.advance(begin+3500);
+  assert.equal(room.phase,'lobby');assert.equal(room.heat,1);
+  assert.deepEqual(room.pilots.map(p=>[p.id,p.seat]),seats);
+  assert.ok(room.pilots.every(p=>p.online&&!p.ready&&p.control.forward===0&&p.seq===-1));
+  for(const p of actors)room.command(p,{type:'ready',ready:true},begin+4000);
+  room.command(host,{type:'start'},begin+4500);
+  room.command(actors[2],standby,begin+7501);
+  assert.equal(room.phase,'racing');
+});
 test('spectators cannot use truthy create values to assign a host to a pilot-created room',()=>{
   const room=new RaceRoom(flat);
   join(room,0);

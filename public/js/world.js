@@ -68,12 +68,12 @@ function frameMonitor(enabled,budget,renderer) {
     renderer.info.autoReset=false;
   }
   function reset(){elapsed=draws=triangles=0;samples.length=0}
-  function begin(){
+  function begin(idle){
     const now=performance.now();
     const ms=last===null?0:now-last;
     last=now;
     if(badge)renderer.info.reset(); // aggregate mirror and main render
-    if(ms<=0||ms>1500||document.hidden){reset();return false}
+    if(idle||ms<=0||ms>1500||document.hidden){reset();return false}
     samples.push(ms);
     elapsed+=ms;
     return true;
@@ -157,11 +157,25 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     scene.traverseVisible(o=>{
       if(o.isMesh||o.isPoints||o.isLine||o.isSprite)visible.children.push(o);
     });
-    const linked=renderer.compileAsync(visible,camera,scene);
-    // Rasterize the sun atlas on the CPU while the GPU links the programs.
-    // Daylight materials reference the same uniform before and after baking.
-    lightDistrict(night);
-    await linked;
+    // Some drivers never report parallel link completion until the first
+    // draw, especially with several race views open. Submit the whole batch
+    // and check one WebGL2 fence per frame instead of polling every material.
+    renderer.compile(visible,camera,scene);
+    const gl=renderer.getContext();
+    const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    const deadline=performance.now()+1000;
+    gl.flush();
+    try{
+      // Bake the sun atlas on the CPU while the GPU links the programs.
+      lightDistrict(night);
+      // The first draw can finish linking. A missing fence, a lost context
+      // or a driver that never signals must not hold the launch button.
+      while(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
+        if(await yieldFrame()>=deadline)break;
+      }
+    }finally{
+      if(fence)gl.deleteSync(fence);
+    }
   }
   const query=new URLSearchParams(location.search);
   const requested=query.get('quality');
@@ -216,9 +230,9 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     film?.dispose();film=null;
   }
   setQuality(globalThis.skyportQuality||requested);
-  function render(t){
+  function render(t,idle=false){
     if(globalThis.skyportQuality&&profile.name!==globalThis.skyportQuality)setQuality(globalThis.skyportQuality);
-    const sampled=monitor.begin();
+    const sampled=monitor.begin(idle);
     if(budget.mirror&&!onTable&&!mirror)mirror=city.installReflections(renderer,scene,camera);
     else if((onTable||!budget.mirror)&&mirror){mirror();mirror=null}
     const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;

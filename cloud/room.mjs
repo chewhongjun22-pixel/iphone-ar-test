@@ -112,15 +112,16 @@ export class RaceRoom{
     p.online=false;p.control=neutral;p.ready=false;p.flight.align=false;
     p.until=leave?now:now+GRACE;
     this.log(now,p.name+(leave?' left':' lost connection'));
-    // A dropped phone cannot be ready on the grid. Cancel the shared
-    // launch so it can resume in its lane and explicitly ready up again.
-    if(this.phase==='countdown'){
-      this.phase='lobby';
-      for(const pilot of this.pilots)grid(this.field,pilot);
-      this.startAt=this.endAt=0;
-      this.log(now,'Countdown cancelled · waiting for pilots');
-    }
+    if(this.phase==='countdown')this.cancelLaunch(now);
     if(leave)this.advance(now);
+  }
+  cancelLaunch(now){
+    // A pilot may lose tracking with a healthy connection. Preserve all
+    // seats but discard preloaded controls and require fresh ready checks.
+    this.phase='lobby';
+    for(const pilot of this.pilots)grid(this.field,pilot);
+    this.startAt=this.endAt=0;
+    this.log(now,'Countdown cancelled · waiting for pilots');
   }
   openGrid(now){
     this.pilots=this.pilots.filter(p=>p.online);
@@ -134,7 +135,9 @@ export class RaceRoom{
     const controls=actor.host||p&&p.id===this.captain;
     switch(msg.type){
       case 'ready':
-        if(!p||this.phase!=='lobby'||typeof msg.ready!=='boolean')return;
+        if(!p||typeof msg.ready!=='boolean')return;
+        if(this.phase==='countdown'&&!msg.ready)return this.cancelLaunch(now);
+        if(this.phase!=='lobby')return;
         if(p.ready!==msg.ready){p.ready=msg.ready;this.log(now,p.name+(p.ready?' ready':' standing by'))}
         return;
       case 'start':

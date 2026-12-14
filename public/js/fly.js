@@ -1493,6 +1493,7 @@ async function start(){
     byId('sky').addEventListener('webglcontextlost',e=>{
       e.preventDefault();
       world.invalidateSurface();
+      liveRace?.standBy();
       release();
       table.pointers.clear();
       sfx.hum(0);
@@ -1515,6 +1516,10 @@ async function start(){
   }
   function tick(now){
     if(recovery?.open){requestAnimationFrame(tick);return}
+    // Room updates arrive independently. Spare the GPU behind the lobby
+    // and result cards, but keep AR and the shared countdown at full speed.
+    const idle=!!liveRace&&!table.active&&hud.classList.contains('inGrid');
+    if(idle&&now-previous<80){requestAnimationFrame(tick);return}
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
     if(mapStop!==null&&!tour)renderMap(dt);
@@ -1522,7 +1527,7 @@ async function start(){
     else if(!modePicker?.open&&!flightPanel?.open&&!document.hidden&&(!game.complete||liveRace))flying(t,dt);
     const map=previewMap||table.active;
     effect.update(game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
-    world.render(tour?tour.time+11:t);
+    world.render(tour?tour.time+11:t,idle);
     requestAnimationFrame(tick);
   }
   if(loading){

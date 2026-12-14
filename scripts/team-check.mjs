@@ -91,6 +91,25 @@ try{
   await desk.locator('#status').waitFor({state:'hidden'});
   await shot(desk,'c3-grid');
   await shot(pilots[0],'pilot-grid');
+  // A phone can lose its graphics surface while its socket stays healthy.
+  // Everyone gets their own lane back and has to explicitly ready again.
+  const lead=pilots[0];
+  await lead.evaluate(()=>{
+    const gl=document.querySelector('#sky').getContext('webgl2');
+    window.testLoss=gl.getExtension('WEBGL_lose_context');
+    if(!window.testLoss)throw Error('Graphics loss simulation unavailable');
+  });
+  await desk.locator('#start').click();
+  await until(()=>frame?.phase==='countdown','first countdown');
+  await lead.evaluate(()=>window.testLoss.loseContext());
+  await lead.locator('#restoreScene[open]').waitFor();
+  await until(()=>frame?.phase==='lobby'&&frame.players.every(p=>p.online&&!p.ready),'standby while connecting');
+  assert.deepEqual(frame.players.map(p=>p.id),ids);
+  await lead.evaluate(()=>window.testLoss.restoreContext());
+  await lead.locator('#restoreScene').waitFor({state:'hidden'});
+  await Promise.all(pilots.map(p=>p.locator('#gridAction').tap()));
+  await desk.locator('#start:enabled').waitFor();
+  console.log('Graphics interrupted during countdown. All five pilots resumed in their original lanes.');
   await desk.locator('#start').click();
   await until(()=>frame?.phase==='countdown','start by C3');
   await Promise.all(pilots.map(p=>p.locator('#right').waitFor()));

@@ -2,7 +2,7 @@
 // Generate one offline file from the same application sources and data as
 // preview.mjs. No running server or previously exported HTML is needed.
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -216,7 +216,7 @@ function packageDesk() {
     if(file==='/js/console.js') code=adaptConsole(code);
     if(file==='/js/world.js') {
       // Keep the relay running while a pane is out of view.
-      code=replace(code,'function render(t){','function render(t){if(globalThis.deskPaused)return;');
+      code=replace(code,/function render\(t,[^)]*\)\{/,'$&if(globalThis.deskPaused)return;');
     }
     if(code.includes('localStorage')) {
       code='const memory=new Map();const volatile={getItem:key=>memory.get(key),setItem:(key,v)=>memory.set(key,v)};\n'+
@@ -592,6 +592,6 @@ if (process.argv[1] && resolve(process.argv[1]) === script) {
   const html=await buildDesk();
   mkdirSync(output,{recursive:true});
   const path=resolve(output,'Skyport-Desk.html');
-  writeFileSync(path,html);
+  if(!existsSync(path)||readFileSync(path,'utf8')!==html)writeFileSync(path,html);
   console.log(path,Buffer.byteLength(html),'bytes',vm.SourceTextModule?'· both frame module graphs linked':'');
 }
