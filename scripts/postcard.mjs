@@ -39,7 +39,7 @@ function raster(part,mirror=false,hub=[0,0,0],spin=0){
   const {id,stride,n,vertices:a,idx}=part, tex=mats[id];
   const v=new Float32Array(n*8);
   const drone=id>4, bank=-.23, yaw=2.04;
-  const range=55, centerR=.176*W/F*range, centerD=.143*W/F*range;
+  const range=72, centerR=.176*W/F*range, centerD=.143*W/F*range;
   for(let i=0,j=0,k=0;i<n;i++,j+=stride,k+=8){
     let X=a[j]-cx,Y=a[j+1]*(mirror?-1:1)-cy,Z=a[j+2]-cz;
     let r=1,g=1,b=1,u=0,l=0;
@@ -48,7 +48,7 @@ function raster(part,mirror=false,hub=[0,0,0],spin=0){
       const x1=x*cos(bank)-y*sin(bank),y1=x*sin(bank)+y*cos(bank);
       const f=cos(yaw)*x1+sin(yaw)*z,d=-sin(yaw)*x1+cos(yaw)*z;
       X=f+(ct*range+st*centerD)*cc-sc*centerR;Z=d+(ct*range+st*centerD)*sc+cc*centerR;Y=y1-st*range-ct*centerD;
-      if(id%2===1){r=3.7;g=.38;b=.035}
+      if(id%2===1){r=1.44;g=.31;b=.05}
       else {
         const nx=cos(spin)*a[j+3]+sin(spin)*a[j+5], nz=-sin(spin)*a[j+3]+cos(spin)*a[j+5],ny=a[j+4];
         const h=clamp(ny*.75+nx*.55-nz*.4), e=clamp(-nx*.4+ny*.36+nz*.87);
@@ -89,12 +89,12 @@ function raster(part,mirror=false,hub=[0,0,0],spin=0){
         if(tex){
           const U=(v[a+6]*m+v[b+6]*u+v[c+6]*l)*dist,V=(v[a+7]*m+v[b+7]*u+v[c+7]*l)*dist;
           const pos=3*(floor((U-floor(U))*tex.w)+floor((V-floor(V))*tex.h)*tex.w);
-          const gain=id===2?1.44:id===3?1.68:.3;
+          const gain=id===2?1.15:id===3?1.32:.64;
           R*=tex.buf[pos]*gain;G*=tex.buf[pos+1]*gain;B*=tex.buf[pos+2]*gain;
         }
         const haze=clamp((dist-390)/1770),fog=haze*haze*(3-2*haze)*.77;
         const warm=exp(-12*(x/W-.57)**2), vis=1-fog;
-        rgb[k]=R*vis+fog*(.076+.19*warm);rgb[k+1]=G*vis+fog*(.13+.055*warm);rgb[k+2]=B*vis+fog*.248;
+        rgb[k]=R*vis+fog*(.49+.08*warm);rgb[k+1]=G*vis+fog*.67;rgb[k+2]=B*vis+fog*.87;
       }
     }
   }
@@ -110,16 +110,13 @@ function noise(x,y){
 function sky(){
  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
    const h=max(0,(horizon-y)/H),u=x/W,k=(x+y*W)*3;
-   const dusk=exp(-8.5*h), sun=exp(-20*(u-.57)**2-13*h);
+   const daylight=exp(-4.4*h), sun=exp(-17*(u-.62)**2-10*h);
    const a=u*9,b=h*34,c=noise(a,b)*.5+noise(a*2,b*2)*.27+noise(a*4,b*4)*.14+noise(a*8,b*8)*.09;
-   const clouds=clamp((c-.5)*4)*exp(-8*h)*(.25+.68*sun);
-   const star=(rand()>.9995?rand()*.3:0)*clamp(h*4);
-   const sunRadius=sqrt((u-.578)**2+((h-.023)*.5)**2);
-   const corona=.42*exp(-sunRadius*23)+2.9*exp(-sunRadius*179)+2*clamp((.008-sunRadius)*650);
-   const sea=clamp((y-horizon)*.16)*(.46+noise(u*51,y/H*590)*.22);
-   rgb[k]=(.002+.095*dusk+.69*sun+.43*clouds+star+corona)*(1-sea);
-   rgb[k+1]=(.012+.11*dusk+.194*sun+.13*clouds+star+corona*.64)*(1-sea*.79);
-   rgb[k+2]=(.058+.18*dusk+.035*sun+.09*clouds+star+corona*.32)*(1-sea*.44);
+   const clouds=clamp((c-.5)*4)*(.48+.4*sun);
+   const sea=clamp((y-horizon)*.16)*(.57+noise(u*51,y/H*590)*.18);
+   rgb[k]=(.094+.51*daylight+.18*sun+.46*clouds)*(1-sea);
+   rgb[k+1]=(.31+.39*daylight+.18*sun+.41*clouds)*(1-sea*.79);
+   rgb[k+2]=(.68+.22*daylight+.07*sun+.31*clouds)*(1-sea*.55);
  }
 }
 sky();
@@ -136,7 +133,7 @@ for(let y=0;y<H;y++){
   const jitter=noise(u*66,v*310)+.4*noise(u*152,v*790)-.7;
   const i=min(W-1,max(0,floor(x+.018*W*jitter))),j=min(H-1,max(0,floor(y+H*(.065*jitter+.022*(rand()-.5)))));
   const pos=(j*W+i)*3;
-  const f=.29+.15*rand(), shine=pow(noise(u*85,v*396),7);
+  const f=.23+.09*rand(), shine=pow(noise(u*85,v*396),7);
   rgb[k]+=reflect[pos]*f+shine*.066;rgb[k+1]+=reflect[pos+1]*f+shine*.1;rgb[k+2]+=reflect[pos+2]*f+shine*.11;
  }
 }
@@ -146,7 +143,7 @@ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
  for(let c=0;c<3;c++)image[j+c]+=rgb[k+c]/(SS*SS);
 }
 // Linear-space soft knee and separable bloom.
-const glow=image.map(c=>max(0,c-.38)),temp=glow.slice();
+const glow=image.map(c=>max(0,c-.86)),temp=glow.slice();
 function blur(src,dest,r,d){
  const per=d===3?width:height, lines=d===3?height:width, stride=d===3?3*width:3;
  for(let l=0;l<lines;l++)for(let c=0;c<3;c++){

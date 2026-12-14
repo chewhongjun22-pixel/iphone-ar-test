@@ -75,6 +75,8 @@ final class Controls: ObservableObject {
 
 struct Thumbsticks: View {
     @ObservedObject var controls: Controls
+    var compact = false
+    var diameter: CGFloat = 126
 
     var body: some View {
         VStack(spacing: 0) {
@@ -85,20 +87,21 @@ struct Thumbsticks: View {
                 gimbal(left: false)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.bottom, 12)
+        .padding(.horizontal, compact ? 12 : 22)
+        .padding(.bottom, compact ? 32 : 12)
         .onDisappear { controls.reset() }
     }
 
     private func gimbal(left: Bool) -> some View {
         VStack(spacing: 5) {
             Gimbal(left: left, controls: controls, resetID: controls.resetID)
-                .frame(width: 126, height: 126)
+                .frame(width: diameter, height: diameter)
                 .contentShape(Circle())
                 .accessibilityLabel(left ? "Turn and climb" : "Strafe and fly forward")
                 .accessibilityHint("Drag and hold to move. Release to hover.")
                 .accessibilityAddTraits(.allowsDirectInteraction)
-            Text(left ? "Turn  ·  Lift" : "Strafe  ·  Fly")
+            if !compact {
+                Text(left ? "Turn  ·  Lift" : "Strafe  ·  Fly")
                 .font(.system(size: 10, weight: .semibold, design: .rounded))
                 .foregroundStyle(.white.opacity(0.94))
                 .padding(.horizontal, 9)
@@ -106,6 +109,7 @@ struct Thumbsticks: View {
                 .background(.black.opacity(0.50), in: Capsule())
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+            }
         }
     }
 }

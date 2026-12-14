@@ -83,11 +83,11 @@ function reference(path, phase) {
 }
 const files = readdirSync(join(ios,app),{withFileTypes:true})
   .filter(entry=>entry.isFile() && !entry.name.startsWith('.') &&
-    ['.swift','.png','.bin','.xcprivacy'].includes(extname(entry.name)))
+    (entry.name==='Circuit.json' || ['.swift','.png','.bin','.xcprivacy'].includes(extname(entry.name))))
   .map(entry=>entry.name).sort();
 const inputs = ['marina.json','missions.json'];
 for (const name of inputs) JSON.parse(readFileSync(join(ios,'../public/data',name),'utf8'));
-for (const name of ['Marina.bin','DL01.bin','WindowLights.png','Boulevard.png','Tide.png']) {
+for (const name of ['Circuit.json','Marina.bin','DL01.bin','WindowLights.png','Boulevard.png','Tide.png']) {
   if (!files.includes(name)) throw new Error('Missing '+name+'. Run node scripts/bake.mjs first.');
 }
 const group = (name, children, path) => add('group:'+name,'PBXGroup',

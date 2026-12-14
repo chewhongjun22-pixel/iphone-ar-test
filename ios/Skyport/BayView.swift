@@ -47,7 +47,12 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     private let camera = SCNNode()
     private let world = SCNNode()
     private lazy var harbour = Harbour(world: world)
-    private let aircraft = Models.drone(hex: 0xff824a)
+    private var aircraft = Models.drone(hex: 0xff803e)
+    private var lane = 0
+    private var rotors: [SCNNode] = []
+    private var tour: BayCircuit.Stop?
+    private var tourClock: Float = 0
+    private let tourPin = SCNNode()
     private let practice = Models.peer(hex: 0x6ae9ff)
     private let parcel = SCNNode()
     private let crate = SCNNode()
@@ -68,7 +73,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     private let halo = SCNNode()
     private let sprintRing = SCNNode()
     private let nextRing = SCNNode()
-    private let skyColor = UIColor(red: 0.33, green: 0.42, blue: 0.56, alpha: 1)
+    private let skyColor = UIColor(red: 0.70, green: 0.82, blue: 0.91, alpha: 1)
     private var remotes: [String: (node: SCNNode, chaser: Bool)] = [:]
     private var mode = "Chase"
     private var snap = true
@@ -103,13 +108,13 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     override init() {
         super.init()
         let lens = SCNCamera()
-        lens.zNear = 0.45
+        lens.zNear = 1
         lens.zFar = 7600
         lens.projectionDirection = .horizontal
         lens.fieldOfView = 78
         camera.camera = lens
         scene.rootNode.addChildNode(camera)
-        scene.background.contents = duskSky()
+        scene.background.contents = daySky()
         scene.fogColor = skyColor
         scene.fogStartDistance = 780
         scene.fogEndDistance = 2900
@@ -119,12 +124,15 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         // This underlay conceals the edge of the map in low flight. It never
         // enters the AR scene, so the tabletop stops at the actual map bounds.
         let water = primitive(SCNPlane(width: 12000, height: 12000),
-                              color: UIColor(red: 0.05, green: 0.18, blue: 0.27, alpha: 1))
+                              color: UIColor(red: 0.21, green: 0.44, blue: 0.52, alpha: 1))
         water.eulerAngles.x = -.pi / 2
         water.position.y = -8
         scene.rootNode.addChildNode(water)
         world.addChildNode(Models.city())
         world.addChildNode(aircraft)
+        rotors = aircraft.childNodes.filter { $0.name?.hasPrefix("Rotor ") == true }
+        tourPin.isHidden = true
+        world.addChildNode(tourPin)
         world.addChildNode(practice)
         practice.isHidden = true
         world.addChildNode(aim)
@@ -205,6 +213,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         orbitYaw = 2.35
         orbitElevation = 0.63
         orbitDistance = 1430
+        if let tour { visit(tour) }
         snap = true
         if mode == "AR" {
             // A retry replaces the tracking origin, not the user's chosen scale.
@@ -274,6 +283,10 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         lastFrame = now
         if now >= nextPowerCheck { adaptRendering(at: now) }
         reduceMotion = UIAccessibility.isReduceMotionEnabled
+        if flight.mission == "tour" {
+            updateTour(dt: dt)
+            return
+        }
         let point = flight.position
         // Use the observed displacement, so a wall that stops the aircraft
         // also stops the camera from anticipating the pilot's stick input.
@@ -290,13 +303,21 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         previousPoint = point
         let isModel = mode == "Tabletop" || ar != nil
         let effective = mode == "AR" && ar == nil ? "Chase" : mode
-        let droneScale: Float = isModel ? 2.1 : 1
+        let racing = flight.mission == "race"
+        let portrait = screen.bounds.height > screen.bounds.width
+        let droneScale: Float = racing ? (isModel ? 1.12 : portrait ? 0.80 : 0.65) : (isModel ? 2.1 : 1)
         aircraft.simdPosition = point
         aircraft.simdScale = SIMD3(repeating: droneScale)
         aircraft.simdOrientation = yawRotation(flight.yaw)
             * simd_quatf(angle: flight.pitch, axis: [1, 0, 0])
             * simd_quatf(angle: flight.roll, axis: [0, 0, 1])
         aircraft.isHidden = effective == "Cockpit"
+        for (i, prop) in rotors.enumerated() {
+            let bank = flight.roll * (i.isMultiple(of: 2) ? 0.6 : -0.6)
+            let lean = flight.pitch * (i < 2 ? 0.6 : -0.6)
+            let rpm = 0.89 + 0.34 * cameraSpeed + travel.y * 0.009 + bank + lean
+            prop.action(forKey: "spin")?.speed = CGFloat(max(0.35, min(1.82, rpm)))
+        }
         let acceleration = snap ? SIMD3<Float>.zero : (travel - oldTravel) / max(0.001, dt)
         updateCargo(flight, acceleration: acceleration, scale: droneScale, dt: dt)
         halo.isHidden = !isModel
@@ -304,7 +325,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         halo.simdOrientation = yawRotation(flight.yaw)
         let ambientTime: Float = reduceMotion ? 0 : flight.elapsed
         harbour.update(time: Double(ambientTime))
-        halo.simdScale = SIMD3(repeating: 1 + 0.06 * sin(ambientTime * 4))
+        halo.simdScale = SIMD3(repeating: (racing ? 0.62 : 1) + 0.04 * sin(ambientTime * 4))
 
         practice.isHidden = flight.bot == nil
         if let bot = flight.bot {
@@ -322,12 +343,13 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
             node.isHidden = gate == nil
             guard let gate else { return }
             node.simdPosition = gate.center
+            node.simdScale = SIMD3(repeating: gate.ringRadius / SprintGate.radius)
             node.simdOrientation = yawRotation(gate.yaw)
         }
         positionRing(sprintRing, flight.currentGate)
         positionRing(nextRing, flight.followingGate)
         aim.isHidden = flight.target == nil || flight.currentGate != nil
-        marker.isHidden = flight.target == nil
+        marker.isHidden = racing || flight.target == nil
         if let target = flight.target {
             aim.simdPosition = target
             let radius = flight.radius
@@ -343,6 +365,77 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         snap = false
     }
 
+    func setLane(_ seat: Int) {
+        guard seat != lane else { return }
+        lane = seat
+        aircraft.removeFromParentNode()
+        aircraft = Models.drone(hex: BayCircuit.color(seat))
+        world.addChildNode(aircraft)
+        rotors = aircraft.childNodes.filter { $0.name?.hasPrefix("Rotor ") == true }
+    }
+
+    func visit(_ stop: BayCircuit.Stop) {
+        tour = stop
+        let overview = stop.name == "Marina Bay"
+        orbitYaw = stop.yaw
+        orbitElevation = overview ? 0.88 : 0.57
+        orbitDistance = overview ? 3240 : stop.name == "Raffles Place" ? 1030 : 670
+        tourPin.isHidden = overview
+        tourPin.simdPosition = stop.center + SIMD3(0, 32, 0)
+        aircraft.isHidden = true
+        halo.isHidden = true
+        // An AR tour selection highlights a landmark without moving the anchor.
+    }
+
+    private func updateTour(dt: Float) {
+        guard let tour else { return }
+        if !reduceMotion { tourClock += dt }
+        harbour.update(time: Double(tourClock))
+        if ar != nil { return }
+        let h = max(1, screen.bounds.height)
+        let aspect = Float(screen.bounds.width / h)
+        let scale = min(1.7, max(1, aspect * 0.87))
+        let distance = orbitDistance * scale
+        let weight: Float = snap || reduceMotion ? 1 : 1 - exp(-dt * 6)
+        smoothedCenter += (tour.center - smoothedCenter) * weight
+        let side = distance * cos(orbitElevation)
+        let at = smoothedCenter + SIMD3<Float>(side * sin(orbitYaw),
+                            distance * sin(orbitElevation), side * cos(orbitYaw))
+        camera.simdPosition += (at - camera.simdPosition) * weight
+        camera.camera?.projectionDirection = .horizontal
+        camera.camera?.fieldOfView = aspect < 1 ? 62 : 74
+        camera.camera?.zFar = 18000
+        camera.simdLook(at: smoothedCenter)
+        scene.fogStartDistance = CGFloat(max(700, distance - 450))
+        scene.fogEndDistance = CGFloat(max(3000, distance + 2100))
+        snap = false
+    }
+
+    // Take the inverse of the projected horizontal axes at the drone. This
+    // keeps the right stick screen-relative after orbiting or turning the AR
+    // board, including perspective, while leaving world coordinates untouched.
+    func relativeStick(_ input: Sticks, at position: SIMD3<Float>) -> Sticks {
+        guard mode == "Tabletop" || mode == "AR",
+              let eye = mode == "AR" ? ar?.pointOfView : camera else { return input }
+        let local = simd_inverse(eye.simdWorldTransform) * world.simdWorldTransform
+        let p = local * SIMD4<Float>(position, 1)
+        let right = input.strafe, up = input.forward
+        let amount = min(1, hypot(right, up))
+        let column = local.columns.0, other = local.columns.2
+        let a = simd_normalize(SIMD3<Float>(column.x, column.y, column.z))
+        let b = simd_normalize(SIMD3<Float>(other.x, other.y, other.z))
+        let z = max(0.0001, -p.z)
+        let ax = a.x + (p.x / z) * a.z, az = b.x + (p.x / z) * b.z
+        let bx = a.y + (p.y / z) * a.z, bz = b.y + (p.y / z) * b.z
+        var dir = SIMD2<Float>(az * up - bz * right, bx * right - ax * up)
+        if p.z >= 0 || az * bx - ax * bz < 0.05 {
+            dir = SIMD2<Float>(a.x * right + b.x * up, b.x * right - a.x * up)
+        }
+        var result = input
+        result.travel = dir * (amount / max(0.00001, simd_length(dir)))
+        return result
+    }
+
     private func yawRotation(_ angle: Float) -> simd_quatf {
         simd_quatf(angle: angle, axis: [0, 1, 0])
     }
@@ -356,9 +449,12 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         for p in peers where p.id != me {
             let dest = SIMD3<Float>(p.x, p.y, p.z)
             let orientation = yawRotation(p.yaw)
+                * simd_quatf(angle: p.pitch ?? 0, axis: [1, 0, 0])
+                * simd_quatf(angle: p.roll ?? 0, axis: [0, 0, 1])
             if remotes[p.id]?.chaser != p.it {
                 remotes[p.id]?.node.removeFromParentNode()
-                let node = Models.peer(hex: p.it ? 0xff6278 : 0x6ae9ff)
+                let node = p.seat.map { Models.drone(hex: BayCircuit.color($0)) }
+                    ?? Models.peer(hex: p.it ? 0xff6278 : 0x6ae9ff)
                 node.simdPosition = dest
                 node.simdOrientation = orientation
                 world.addChildNode(node)
@@ -370,6 +466,11 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
             node.simdPosition += difference * blend
             node.simdOrientation = simd_slerp(node.simdOrientation, orientation, blend)
             node.simdScale = SIMD3(repeating: scale)
+            // Non-contact racing. A very close pass never fills the player's view.
+            if p.seat != nil {
+                let separation = simd_length(node.simdPosition - aircraft.simdPosition)
+                node.opacity = CGFloat(min(1, max(0.15, (separation - 4) / 9)))
+            }
         }
     }
 
@@ -380,7 +481,9 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         let forward = SIMD3<Float>(-sin(heading), 0, -cos(heading))
         let lens = camera.camera
         let speed: Float = reduceMotion ? 0 : cameraSpeed
-        lens?.fieldOfView = CGFloat(76 + 6 * speed)
+        let portrait = screen.bounds.height > screen.bounds.width
+        lens?.projectionDirection = portrait ? .vertical : .horizontal
+        lens?.fieldOfView = CGFloat((portrait ? 67 : 76) + 6 * speed)
         switch mode {
         case "Tabletop":
             scene.fogStartDistance = 2850
@@ -390,7 +493,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
             let horizontal = orbitDistance * cos(orbitElevation)
             camera.simdPosition = smoothedCenter + SIMD3(horizontal * sin(orbitYaw),
                 orbitDistance * sin(orbitElevation), horizontal * cos(orbitYaw))
-            lens?.fieldOfView = 72
+            lens?.fieldOfView = portrait ? 82 : 72
             camera.simdLook(at: smoothedCenter)
         case "Cockpit":
             scene.fogStartDistance = 780
@@ -441,7 +544,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         let factor = max(0.05, Float(gesture.scale))
         gesture.scale = 1
         if mode == "AR" { arWidth = min(2.8, max(0.3, arWidth * factor)) }
-        if mode == "Tabletop" { orbitDistance = min(2750, max(310, orbitDistance / factor)) }
+        if mode == "Tabletop" { orbitDistance = min(tour == nil ? 2750 : 4900, max(250, orbitDistance / factor)) }
     }
 
     @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {
@@ -779,6 +882,11 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
             mesh.pipeSegmentCount = 5
             return primitive(mesh, color: color)
         }
+        let locator = ring(radius: 24, pipe: 2.3, color: .systemOrange)
+        tourPin.addChildNode(locator)
+        let dot = primitive(SCNSphere(radius: 7.5), color: .white)
+        dot.position.y = 9
+        tourPin.addChildNode(dot)
         let radius = CGFloat(SprintGate.radius)
         for node in [sprintRing, nextRing] {
             let active = node === sprintRing
@@ -882,9 +990,9 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         cable.simdScale.y = length - 2.5
     }
 
-    // A seamless equirectangular sunset. With a 2:1 texture SceneKit uses
+    // A seamless equirectangular daylight sky. With a 2:1 texture SceneKit uses
     // the view direction rather than stretching the horizon with the viewport.
-    private func duskSky() -> UIImage {
+    private func daySky() -> UIImage {
         let size = CGSize(width: 2048, height: 1024)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = true
@@ -892,17 +1000,17 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         return UIGraphicsImageRenderer(size: size, format: format).image { image in
             let cg = image.cgContext
             let colors = [
-                UIColor(red: 0.03, green: 0.07, blue: 0.18, alpha: 1).cgColor,
-                UIColor(red: 0.12, green: 0.23, blue: 0.39, alpha: 1).cgColor,
-                UIColor(red: 0.61, green: 0.47, blue: 0.54, alpha: 1).cgColor,
+                UIColor(red: 0.13, green: 0.37, blue: 0.65, alpha: 1).cgColor,
+                UIColor(red: 0.34, green: 0.63, blue: 0.91, alpha: 1).cgColor,
+                UIColor(red: 0.78, green: 0.87, blue: 0.95, alpha: 1).cgColor,
                 skyColor.cgColor, skyColor.cgColor
             ] as CFArray
             let space = CGColorSpaceCreateDeviceRGB()
             if let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.35, 0.475, 0.51, 1]) {
                 cg.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
             }
-            let sunset = UIColor(red: 1, green: 0.55, blue: 0.27, alpha: 0.64)
-            let glow = [sunset.cgColor, sunset.withAlphaComponent(0).cgColor] as CFArray
+            let sunlight = UIColor(red: 1, green: 0.95, blue: 0.84, alpha: 0.65)
+            let glow = [sunlight.cgColor, sunlight.withAlphaComponent(0).cgColor] as CFArray
             let center = CGPoint(x: 760, y: 488)
             if let gradient = CGGradient(colorsSpace: space, colors: glow, locations: [0, 1]) {
                 cg.drawRadialGradient(gradient, startCenter: center, startRadius: 0,

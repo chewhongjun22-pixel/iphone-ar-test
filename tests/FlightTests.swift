@@ -1,5 +1,5 @@
 // From Skyport/ run:
-// swiftc -O ios/Skyport/Flight.swift tests/FlightTests.swift -o flight-tests
+// swiftc -O ios/Skyport/Flight.swift ios/Skyport/Circuit.swift tests/FlightTests.swift -o flight-tests
 // ./flight-tests
 import Foundation
 
@@ -194,12 +194,54 @@ private func verifyTag() {
     print("PASS · practice catches, separation, relay authority and role handoff")
 }
 
+private func verifyBayRace() {
+    guard let course = BayCircuit.bundled else { preconditionFailure("Missing Circuit.json") }
+    precondition(BayCircuit.grid?.count == 539760)
+    precondition(course.gates.count == 7 && course.stops.last?.name == "Fullerton Bay")
+    precondition(RaceInvite(code: "aB2345", name: "Pilot", create: false, gentle: false)?.code == "AB2345")
+    precondition(RaceInvite(code: "a/b#cd", name: "Pilot", create: false, gentle: false) == nil)
+    for gentle in [false, true] {
+        let f = Flight(mission: "race", gentle: gentle)
+        let start = f.position
+        tick(f, seconds: 3, Sticks(forward: 1))
+        precondition(f.position == start && f.countdownDigit == 0)
+        tick(f, seconds: 0.75, Sticks(yaw: -0.3, lift: 0.36, strafe: 0.25, forward: 0.95))
+        tick(f, seconds: 0.45, Sticks(yaw: 0.1, lift: -0.6, strafe: 0.1, forward: -0.65))
+        tick(f, seconds: 0.7, Sticks())
+        // Reference trace from public/js/flight.js, 60 Hz and the same grid.
+        let ref: SIMD3<Float> = gentle ? [-590.9054, 110.8289, -112.1404] : [-573.1009, 110.6003, -112.6038]
+        let e = f.position - ref
+        print("Control trace", gentle, f.position, f.speed, f.yaw)
+        precondition(abs(e.x) + abs(e.y) + abs(e.z) < 0.015)
+        precondition(abs(f.yaw - (gentle ? -1.2433241 : -1.1352642)) < 0.0001 && f.speed == 0)
+        for hz in [30, 60, 120] {
+            let player = Flight(mission: "race", gentle: gentle)
+            let kite = Flight(mission: "race", gentle: gentle, lane: 21)
+            for _ in 0..<(hz * 99) {
+                if let gate = player.currentGate {
+                    let dx = gate.center.x - 14 * sin(gate.yaw) - player.position.x
+                    let dz = gate.center.z - 14 * cos(gate.yaw) - player.position.z
+                    let lift = max(-1, min(1, (gate.center.y - player.position.y) / 22))
+                    let stick = Sticks(lift: lift, travel: SIMD2(dx, dz) / max(0.001, hypot(dx, dz)))
+                    player.step(dt: 1 / Float(hz), input: stick, peers: [], me: nil)
+                }
+                kite.step(dt: 1 / Float(hz), input: kite.kiteInput(against: player), peers: [], me: nil)
+                if player.finished && kite.finished { break }
+            }
+            precondition(player.finished && kite.finished && player.stage == 7 && kite.sprintSplits.count == 7)
+            precondition(player.raceProgress == 1 && kite.raceProgress == 1)
+        }
+    }
+    print("PASS · seven-gate Bay Circuit, WebGL physics parity, standard and gentle Kite races")
+}
+
 @main
 struct FlightTests {
     static func main() {
         verifyFlight()
         verifyTrackingHold()
         verifySprint()
+        verifyBayRace()
         complete("explore", count: 5)
         complete("delivery", count: 4)
         verifyTag()

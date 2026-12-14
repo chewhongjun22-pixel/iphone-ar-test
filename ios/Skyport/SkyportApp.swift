@@ -7,8 +7,8 @@ import simd
 struct SkyportApp: App {
     var body: some Scene {
         WindowGroup {
-            Hangar()
-                .preferredColorScheme(.dark)
+            BayHome()
+                .preferredColorScheme(.light)
                 .statusBarHidden()
                 .persistentSystemOverlays(.hidden)
         }
@@ -88,7 +88,12 @@ private struct Ticket: Identifiable {
 }
 
 @MainActor
-private struct Hangar: View {
+// A legacy event remains available only through a reviewed local invitation.
+// Public races never read or connect to this host.
+struct EventHangar: View {
+    let invitation: RoomInvite
+    let closeEvent: () -> Void
+    @State private var applied = false
     @AppStorage("room") private var room = "BAY27"
     @AppStorage("host") private var host = ""
     @AppStorage("audio") private var audio = true
@@ -99,7 +104,6 @@ private struct Hangar: View {
     @State private var mode = Mission.explore
     @State private var ar = false
     @State private var ticket: Ticket?
-    @State private var roomInvite: RoomInvite?
     @State private var setup = false
     private var valid: Bool {
         if mode == .sprint { return true }
@@ -118,21 +122,13 @@ private struct Hangar: View {
                 lobby
             }
         }.tint(coral)
-        .onOpenURL { url in
-            // An invite cannot interrupt or redirect a flight in progress.
-            guard ticket == nil, !setup, let offer = RoomInvite(url: url) else { return }
-            roomInvite = offer
-        }
-        .alert(item: $roomInvite) { offer in
-            Alert(title: Text("Use room \(offer.room)?"),
-                  message: Text("Check that \(offer.host) matches the event display. Your callsign and simulated flight are shared when you start flying."),
-                  primaryButton: .default(Text("Review settings")) {
-                      if mode == .sprint { mode = .explore }
-                      host = offer.host
-                      room = offer.room
-                      setup = true
-                  },
-                  secondaryButton: .cancel())
+        .onAppear {
+            if !applied {
+                applied = true
+                host = invitation.host
+                room = invitation.room
+                setup = true
+            }
         }
     }
 
@@ -152,7 +148,7 @@ private struct Hangar: View {
                 HStack {
                     Image(systemName: "location.north.fill").foregroundStyle(night)
                         .frame(width: 29, height: 29).background(coral, in: RoundedRectangle(cornerRadius: 9))
-                    Text("Skyport").font(.title3.weight(.bold))
+                    Button("Exit event", action: closeEvent).font(.subheadline.bold())
                     Text("Singapore").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.72))
                     Spacer()
                     Button { audio.toggle() } label: {

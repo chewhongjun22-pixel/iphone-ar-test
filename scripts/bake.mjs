@@ -3,6 +3,9 @@
 import { registerHooks } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
+import {raceGates,raceStart,raceColors,raceLanes} from '../public/js/race.js';
+import {chapters} from '../public/js/cinema.js';
+import {encodeField} from '../cloud/terrain.mjs';
 import { makeTextures } from './materials.mjs';
 
 const asset = path => new URL('../public/' + path, import.meta.url);
@@ -37,7 +40,15 @@ const data = JSON.parse(readFileSync(asset('data/marina.json'), 'utf8'));
 const city = buildCity(data);
 city.setStyle('day');
 const landmarks = buildLandmarks(data, city.field);
-landmarks.setNight(true);
+city.addGrove?.(landmarks.group.userData.grovePlan);
+landmarks.setNight(false);
+const stops=chapters.slice(1,-1).map(([name,,from,to],i)=>{
+  const [x,,z,tx,ty,tz]=from.map((n,k)=>(n+to[k])/2);
+  return {name,x:i?tx:0,y:i?ty:55,z:i?tz:0,yaw:i?Math.atan2(x-tx,z-tz):1.26};
+});
+const course={gates:raceGates,start:raceStart,colors:raceColors.map(s=>parseInt(s.slice(1),16)),
+  lanes:raceLanes,stops,field:encodeField(city.field)};
+writeFileSync(new URL('Circuit.json',destination),JSON.stringify(course));
 landmarks.update(1.5, 0);
 
 const xyz = new T.Vector3(), n = new T.Vector3(), col = new T.Color();
@@ -54,6 +65,7 @@ function batch(collection, id) {
 }
 
 function mode(mesh, group) {
+  if (mesh.name === 'Bay architecture • rooms') return 2;
   if (mesh.name === 'buildings' && group.materialIndex === 0) return 2;
   if (mesh.name === 'roads') return 3;
   if (mesh.name === 'water' || mesh.name === 'sea') return 4;
@@ -77,11 +89,20 @@ function cityVertex(out, mesh, mat, index, attrs) {
   }
   const direct = Math.max(0, n.dot(key));
   if (out.id === 2) {
+    if (mesh.name === 'Bay architecture • rooms') {
+      // The browser's glass shader suppresses its warm night colours in
+      // daylight. Bake that response into the suite tint for SceneKit.
+      const pane=grain.fromBufferAttribute(attrs.color,index);
+      const glow=pane.r>pane.b ? .09 : Math.min(.3,pane.b*.48);
+      const tint=.6+.2*direct+.24*Math.min(1,y/195)+glow;
+      v.push(x,y,z,.84*tint,tint,1.06*tint,1,attrs.uv.getX(index)/12,attrs.uv.getY(index)/10);
+      return;
+    }
     // 3.25 m bays with 3.6 m floors. Change the reflective tint from tower to
     // tower and lift it gradually toward the sky without per-frame shaders.
     const seed = attrs.seed.getX(index);
     const height = Math.min(1, y / 210);
-    const coeff = .42 + .34 * direct + .28 * height;
+    const coeff = .57 + .29 * direct + .22 * height;
     col.setRGB(.81 + .39 * seed, .98 + .12 * seed, 1.22 - .29 * seed).multiplyScalar(coeff);
     const u = attrs.uv.getX(index) * (52 / 156);
     v.push(x, y, z, col.r, col.g, col.b, 1, u + seed * 5, -y / 144 + Math.floor(seed * 40) / 40);
@@ -93,16 +114,16 @@ function cityVertex(out, mesh, mat, index, attrs) {
   // Static shading on the city avoids thousands of dynamic lights. The
   // airframe retains its normals for real-time response to the AR lighting.
   if (mesh.name === 'ground') {
-    col.set(n.y > .9 ? 0x384458 : 0x182639);
+    col.set(n.y > .9 ? 0xabb6ab : 0x667674);
   } else if (mesh.name === 'parks') {
     xyz.y *= 1.9;
-    col.set(0x1a5848);
+    col.set(0x699a56);
   } else if (mesh.name === 'buildings') {
-    col.set(0x667e94).multiplyScalar(.50 + .35 * Math.min(y / 220, 1));
+    col.set(0xb6c4cc).multiplyScalar(.64 + .26 * Math.min(y / 220, 1));
   } else if (!mat.isMeshBasicMaterial) {
-    col.r *= .16 + .62 * direct;
-    col.g *= .23 + .52 * direct;
-    col.b *= .34 + .44 * direct;
+    col.r *= .52 + .56 * direct;
+    col.g *= .57 + .52 * direct;
+    col.b *= .63 + .39 * direct;
     if (mat.emissive) col.add(grain.copy(mat.emissive).multiplyScalar(mat.emissiveIntensity * .74));
   }
   v.push(x, xyz.y, z, col.r, col.g, col.b, 1);

@@ -7,6 +7,9 @@ struct Pilot: Codable, Identifiable, Equatable {
     let score, stage: Int
     let it: Bool
     var cooldown: Int? = nil
+    var seat: Int? = nil
+    var pitch: Float? = nil
+    var roll: Float? = nil
 }
 
 struct Assignment: Codable, Identifiable, Equatable {

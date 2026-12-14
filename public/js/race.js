@@ -21,6 +21,10 @@ for(const [name,x,y,z] of [
   route.push(Object.freeze({name,x,y,z,yaw,leg,end:length,radius:46,points:100}));
 }
 Object.freeze(route);
+export {route as raceGates, start as raceStart};
+// Alternate left and right from the centre. All five lanes fit gate one.
+export const raceLanes=Object.freeze([0,18,-18,36,-36]);
+export const raceColors=Object.freeze(['#ff803e','#20c7ee','#a68aff','#43d394','#f3c046']);
 
 function place(flight,lane){
   const yaw=flight.yaw=route[0].yaw;
@@ -52,6 +56,41 @@ function pass(flight){
 
 function stopAt(pos,old,fraction){
   for(const axis of ['x','y','z'])pos[axis]=old[axis]+fraction*(pos[axis]-old[axis]);
+}
+
+// Room flights have no simulated rival. Only the room runs advance(), using
+// the same velocity limits, wall clearance, gate disks and clock as solo.
+export class RoomRace {
+  constructor(player,seat){
+    this.room=true;
+    place(player,raceLanes[seat]);
+    this.previous={...player.p};
+    this.countdown=0;
+    this.missed=false;
+    this.playerProgress=0;
+  }
+  racingTime(dt){return dt}
+  advance(player,dt){
+    const fraction=crossing(this.previous,player.p,player.checkpoint);
+    if(fraction===-1)this.missed=true;
+    if(fraction!==null&&fraction>=0){
+      pass(player);
+      this.missed=false;
+      if(!player.checkpoint){
+        stopAt(player.p,this.previous,fraction);
+        dt*=fraction;
+        player.v.x=player.v.y=player.v.z=0;
+      }
+    }
+    player.elapsed+=dt;
+    this.playerProgress=progress(player)/length;
+    Object.assign(this.previous,player.p);
+  }
+  guidance(player){
+    const info=RivalRace.prototype.guidance.call(this,player);
+    if(this.countdown)info.hint='Hold forward to launch.';
+    return info;
+  }
 }
 
 export class RivalRace {

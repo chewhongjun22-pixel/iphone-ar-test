@@ -32,7 +32,9 @@ plutil -extract NSPrivacyTracking raw -expect bool "$src/PrivacyInfo.xcprivacy" 
 plutil -extract NSPrivacyAccessedAPITypes xml1 -expect array -o - "$src/PrivacyInfo.xcprivacy" >/dev/null
 
 run_suite() {
-  xcrun --sdk macosx swiftc -swift-version 5 -O "$src/$1.swift" "tests/$2.swift" -o "$2"
+  local files=("$src/$1.swift")
+  if [[ $1 == Flight ]]; then files+=("$src/Circuit.swift" "$src/RaceLink.swift"); fi
+  xcrun --sdk macosx swiftc -swift-version 5 -O "${files[@]}" "tests/$2.swift" -o "$2"
   "./$2"
 }
 run_suite Flight FlightTests
@@ -43,7 +45,7 @@ xcodebuild -project "$project" -scheme Skyport -configuration Release \
   -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$work/DerivedData" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM= build
 app="$work/DerivedData/Build/Products/Release-iphoneos/Skyport.app"
-for file in Skyport Info.plist PrivacyInfo.xcprivacy Assets.car marina.json missions.json "$src"/*.bin "$src"/*.png; do
+for file in Skyport Info.plist PrivacyInfo.xcprivacy Assets.car Circuit.json marina.json missions.json "$src"/*.bin "$src"/*.png; do
   [[ -s "$app/${file##*/}" ]] || { echo "Missing app resource: ${file##*/}" >&2; exit 1; }
 done
 plutil -lint "$app/Info.plist" "$app/PrivacyInfo.xcprivacy"

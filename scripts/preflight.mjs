@@ -51,7 +51,7 @@ function verifyProject() {
     });
   }
   const actual = [...phase('Sources'),...phase('Resources')];
-  const needed = [...sources.filter(f => /\.(?:bin|png|swift|xcprivacy)$/.test(f)), 'Assets.xcassets','marina.json','missions.json'];
+  const needed = [...sources.filter(f => /\.(?:bin|png|swift|xcprivacy)$/.test(f)), 'Assets.xcassets','Circuit.json','marina.json','missions.json'];
   const changed = [...needed.filter(f => !actual.includes(f)), ...actual.filter(f => !needed.includes(f))];
   assert(!changed.length, 'Target differs from disk ('+changed.join(', ')+'). Refresh with node scripts/xcode.mjs');
   assert(new Set(actual).size===actual.length,'Duplicate resource in target');

@@ -41,12 +41,12 @@ function facade(u, v) {
   const suite = hash(Math.floor(col / 4), row);
   const pane = hash(col, row + 13), floor = hash(76, row);
   // Spandrels, silver mullions and a recessed shadow at the slab.
-  if (x < .046 || x > .956) return x < .02 ? [88, 114, 143] : [32, 49, 72];
-  if (y < .11 || y > .87) return y > .93 ? [52, 74, 96] : [28, 43, 62];
+  if (x < .046 || x > .956) return x < .02 ? [176, 188, 198] : [84, 104, 120];
+  if (y < .11 || y > .87) return y > .93 ? [172, 184, 197] : [73, 91, 104];
   if (Math.abs(x - .5) < .014) return [47, 68, 85];
-  const on = suite * .60 + pane * .24 + floor * .16 > .627;
+  const on = suite * .60 + pane * .24 + floor * .16 > .815;
   const bounce = (1 + Math.sin(Math.PI * (u * 12 + v * 4))) * .5;
-  const reflection = mix([27, 53, 78], [71, 111, 150], bounce * .44 + pane * .25 + x * .17);
+  const reflection = mix([59, 94, 118], [172, 199, 221], bounce * .44 + pane * .25 + x * .17);
   if (!on) {
     if (y > .77 && hash(5, col) > .88) return [85, 132, 151];
     return reflection;
@@ -76,7 +76,7 @@ function asphalt(u, v) {
 }
 
 function water(u, v) {
-  // Periodic wave trains at three angles for a seamless, slowly drifting tile.
+  // Periodic wave trains at three angles for a seamless tile anchored to world metres.
   const x = Math.PI * 2 * u, y = Math.PI * 2 * v;
   const swell = Math.sin(x + 2 * y) * .56 + Math.cos(y * 5 - x) * .32;
   const chop = Math.sin(y * 29 + x * 3 + 3 * Math.sin(x * 5)) * .32
@@ -84,8 +84,8 @@ function water(u, v) {
              + Math.cos(y * 43 + x * 13) * .34;
   const glimmer = Math.pow(clamp(chop * .62 + .47), 9);
   const lit = clamp(.42 + swell * .23 + chop * .28);
-  const body = mix([8, 47, 78], [42, 117, 144], lit);
-  return mix(body, [184, 231, 231], glimmer * .79);
+  const body = mix([29, 79, 100], [74, 135, 148], lit);
+  return mix(body, [184, 231, 231], glimmer * .34);
 }
 
 export function makeTextures(folder) {

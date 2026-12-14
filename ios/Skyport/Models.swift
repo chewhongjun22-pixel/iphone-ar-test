@@ -73,6 +73,8 @@ enum Models {
     private static let airframe = read("DL01")
     private static let districts = read("Marina")
 
+    static func preload() -> Bool { districts != nil && airframe != nil }
+
     private static func read(_ name: String) -> ModelPacket? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "bin"),
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
@@ -125,15 +127,8 @@ enum Models {
                 surface.minificationFilter = .linear
                 surface.magnificationFilter = .linear
                 surface.maxAnisotropy = 4
-                if b.id == 4 {
-                    let tide = CABasicAnimation(keyPath: "contentsTransform")
-                    tide.fromValue = NSValue(SCNMatrix4: SCNMatrix4Identity)
-                    tide.toValue = NSValue(SCNMatrix4: SCNMatrix4MakeTranslation(0, 1, 0))
-                    tide.duration = 92
-                    tide.repeatCount = .infinity
-                    tide.timingFunction = CAMediaTimingFunction(name: .linear)
-                    surface.addAnimation(tide, forKey: "harbourDrift")
-                }
+                // The bay is anchored to world-space UVs. Moving boats and
+                // wakes provide motion without sliding the entire water plane.
             }
             mesh.materials = [material]
             let layer = SCNNode(geometry: mesh)
@@ -229,7 +224,7 @@ enum Models {
             let spin = SCNAction.rotateBy(x: 0, y: sign * CGFloat.pi * 2, z: 0,
                                           duration: 0.154 + Double(i) * 0.004)
             spin.timingMode = .linear
-            prop.runAction(.repeatForever(spin))
+            prop.runAction(.repeatForever(spin), forKey: "spin")
             node.addChildNode(prop)
         }
         return node
