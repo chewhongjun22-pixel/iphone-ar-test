@@ -82,6 +82,7 @@ final class BaySession: NSObject, ObservableObject {
     func suspend(background: Bool) {
         guard active else { return }
         driver?.invalidate(); driver = nil
+        link?.standBy()
         hold()
         if background { link?.pause() }
         UIApplication.shared.isIdleTimerDisabled = idle
@@ -131,7 +132,7 @@ final class BaySession: NSObject, ObservableObject {
     @objc private func step(_ frame: CADisplayLink) {
         let dt = Float(last == 0 ? 1.0 / 60 : min(0.1, max(0, frame.timestamp - last)))
         last = frame.timestamp
-        guard renderer.prepareFrame() else { hold(); return }
+        guard renderer.prepareFrame() else { link?.standBy(); hold(); return }
         if ticket.mode == .tour {
             renderer.update(flight: flight, peers: [], me: "")
             return
@@ -200,7 +201,7 @@ final class BaySession: NSObject, ObservableObject {
 
     private func updateHUD() {
         let me = link?.me
-        let rival = link?.snapshot?.players.first { $0.id != me?.id }
+        let rival = link?.snapshot?.players.first { $0.id != me?.id && !$0.dnf }
         var next = HUD()
         next.title = flight.title
         next.time = Self.time(flight.sprintTime)

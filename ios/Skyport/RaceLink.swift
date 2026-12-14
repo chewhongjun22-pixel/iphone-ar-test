@@ -27,6 +27,7 @@ final class RaceLink {
     private var seq = 0
     private var sending = false
     private var lastInput = -Double.infinity
+    private var lastStandBy = -Double.infinity
     private var lastSeen = 0.0
     private var offset = 0.0
     private var rtt: Double?
@@ -136,6 +137,15 @@ final class RaceLink {
         if lead && s.phase == .results { send(["type": "rematch"]) }
         else if lead && s.canStart { send(["type": "start"]) }
         else if s.phase == .lobby { send(["type": "ready", "ready": !me.ready]) }
+    }
+
+    // AR placement can be lost while the other pilots are getting ready.
+    // Avoid launching a heat from a stale ready check on an obscured phone.
+    func standBy() {
+        guard connected, snapshot?.phase == .lobby, me?.ready == true,
+              uptime - lastStandBy > 1 else { return }
+        lastStandBy = uptime
+        send(["type": "ready", "ready": false])
     }
 
     @discardableResult

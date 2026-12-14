@@ -1,6 +1,11 @@
 name: Skyport iPhone SDK check
 on:
   workflow_dispatch:
+    inputs:
+      live:
+        description: Run five native clients in a new room on chewhongjun.com
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,3 +20,10 @@ jobs:
           persist-credentials: false
       - name: Compile flight tests and unsigned iPhone app
         run: bash scripts/verify-ios.sh
+      - name: Exercise Swift race clients against the deployed room
+        if: inputs.live
+        timeout-minutes: 4
+        run: |
+          src=ios/Skyport
+          xcrun --sdk macosx swiftc -swift-version 5 -O "$src/Flight.swift" "$src/Circuit.swift" "$src/RaceLink.swift" tests/CloudRace.swift -o "$RUNNER_TEMP/CloudRace"
+          "$RUNNER_TEMP/CloudRace" --live
