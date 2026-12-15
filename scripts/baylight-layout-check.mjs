@@ -36,8 +36,11 @@ async function exercise(map){
     await p.setViewportSize({width,height});
     await p.evaluate(([sl,st,sb])=>{
       for(const [key,value] of Object.entries({sl,sr:sl,st,sb}))document.documentElement.style.setProperty('--'+key,value+'px');
+      // The arena reprojects its touch targets in ResizeObserver, after
+      // animation callbacks. Sample the first completed layout. A wall
+      // clock delay can fire while WebKit is still drawing the old size.
+      return new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
     },[sides,top,bottom]);
-    await p.waitForTimeout(220);
     const check=async mode=>{
       const item=await p.evaluate(([sides,top,bottom])=>{
         const el=q=>document.querySelector(q);
@@ -57,6 +60,12 @@ async function exercise(map){
         const field=el('#field');
         const score=el('#score');
         const [sea,hud]=field.querySelectorAll('canvas');
+        // The pixel ratio may change after rotation. Both canvases must
+        // fit the current field to within one rounded pixel on each axis.
+        for(const plane of [sea,hud]){
+          const skew=Math.abs(plane.width*field.clientHeight-plane.height*field.clientWidth);
+          if(skew>field.clientWidth+field.clientHeight)throw Error(plane.id+' still uses the previous viewport');
+        }
         const pixels=sea.getContext('2d').getImageData(~~(sea.width*.4),~~(sea.height*.4),24,24).data;
         return {phase:document.body.dataset.phase,field:[field.clientWidth,field.clientHeight],pixels:pixels.some(v=>v>32),
           controls,bad:controls.filter(x=>x.bad.length).map(x=>[x.name,x.bad]),scroll:[panel.scrollWidth-panel.clientWidth,panel.scrollHeight-panel.clientHeight],clipped:score.scrollWidth-score.clientWidth};
