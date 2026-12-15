@@ -2,8 +2,6 @@ import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,clock} from 
 import {raceGates,raceColors,raceProtocol} from '/ar/skyport/race.js';
 import {inviteQR} from '/ar/skyport/invite.js';
 import {initMap,display} from './map.js';
-import {timeline} from './timeline.js';
-import {frameIndex,raceHistory} from './history.js';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -79,28 +77,24 @@ const gates=raceGates.map((g,i)=>{
   $('gates').append(li);return li;
 });
 let current,live,selected=null,track=false,activity=false,revision='',playing=false;
-let replay=-1,frames=[],replayStart=0,record,beforeInspect;
-const strip=timeline($('raceFooter'),{
-  seek(ms,event){
-    if(!frames.length)return;
-    const index=frameIndex(record.samples,ms);
-    if(index===replay&&!playing&&!event)return;
-    if(event?.pilot){
-      beforeInspect??={selected,track};
-      selected=event.pilot;track=false;
-    }
-    if(replay<0)document.body.classList.add('replay');
-    pause(false);seek(index,true);
-  },
-  exit:exitReplay
-});
+let replay=-1,frames=[],replayStart=0,strip,beforeInspect;
+const footer=document.querySelector('footer.panel');
+function inspectFrame(index,pilot){
+  if(!frames.length||index===replay&&!playing&&!pilot)return;
+  if(pilot){
+    beforeInspect??={selected,track};
+    selected=pilot;track=false;
+  }
+  if(replay<0)document.body.classList.add('replay');
+  pause(false);seek(index,true);
+}
 // The standings and inspection card share the foot of a portrait map.
 new ResizeObserver(([entry])=>{
   const height=entry.target.offsetHeight+'px';
   // Updating a sibling's max-height in the same layout pass can cause a
   // second notification at the same depth in WebKit.
   requestAnimationFrame(()=>$('stage').parentElement.style.setProperty('--dock',height));
-}).observe($('raceFooter'));
+}).observe(footer);
 const roster=new Map();
 function tab(events){
   activity=events;
@@ -249,13 +243,13 @@ function pause(play){
 }
 function seek(index,jump){
   replay=index;$('seek').value=index;
-  strip.cursor(record.samples[index]);
+  strip?.cursor(index);
   paint(frames[index],jump);
 }
 function exitReplay(){
   pause(false);replay=-1;document.body.classList.remove('replay');
   if(beforeInspect){({selected,track}=beforeInspect);beforeInspect=null}
-  strip.cursor(null);
+  strip?.cursor(null);
   paint(live,true);
   if(live.phase==='results')expandRace(true);
 }
@@ -292,10 +286,7 @@ function onState(s){
      s.phase==='results'&&frames.length&&frames.at(-1).phase!=='results'){
     frames.push(s);
   }
-  record=raceHistory(s,frames,raceGates,raceColors);
-  const first=record.samples[0];
-  record.first=first==null?null:first<500?0:first;
-  strip.update(record,changed);
+  strip?.update(s,frames,changed);
   $('seek').max=Math.max(0,frames.length-1);
   label('returnLive',s.phase==='results'?'Exit replay':'Go live');
   // Leave the course clear while waiting. Reveal the host controls on a
@@ -311,7 +302,7 @@ function onState(s){
   if(replay<0)paint(s,changed);
 }
 function onLink(status){
-  strip.online(status==='live');
+  strip?.online(status==='live');
   const words={live:'Live',connecting:'Connecting',retry:'Reconnecting',closed:'Offline'};
   $('link').dataset.link=status;$('link').title=words[status];
   $('link').querySelector('span').textContent=words[status];
@@ -335,3 +326,15 @@ function onError(message,fatal,otherMode){
 }
 const client=new Session({code,role:'watch',v:raceProtocol,create:!validCode(requested),onState,onLink,onError});
 initMap(select);
+// Connect and start drawing without waiting for the optional chart. A
+// slow load can catch up from the same recorded frames as the replay bar.
+import('./timeline.js').then(({raceTimeline})=>{
+  strip=raceTimeline(footer,raceGates,raceColors,inspectFrame,exitReplay);
+  strip.online(client.connected);
+  if(live)strip.update(live,frames,true);
+  if(replay>=0)strip.cursor(replay);
+}).catch(error=>{
+  strip=null;
+  console.warn('Timeline unavailable',error);
+  notify('Timeline unavailable. Reload to try again.');
+});

@@ -197,4 +197,29 @@ try{
     await shot('error');console.error(mode,errors,commands);throw e;
   }finally{await page.close()}
  }
+ // The viewer and the invitation must still work on a partial load.
+ if(!process.argv[5]||process.argv[5]==='missing'){
+  for(const [race,file] of [[true,'history.js'],[false,'strip.js'],[true,'timeline.css']]){
+    const page=await browser.newPage({viewport:{width:1210,height:766},serviceWorkers:'block'});
+    const errors=[];
+    page.on('pageerror',error=>errors.push(error.message));
+    let blocked=0;
+    await page.route('**/c3/'+file,route=>{blocked++;return route.abort()});
+    try{
+      await page.goto(origin+(race?'/c3/':'/c3/baylight?map=marina'));
+      await page.waitForSelector(race?'#link[data-link=live]':'#demo');
+      await page.waitForSelector(race?'#stage[data-layer="3d"]':'#field.presented');
+      if(race){
+        await page.click('#collapse');await page.waitForSelector('#quickQR canvas');
+      }else{
+        await page.click('#demo');await page.waitForSelector('body[data-phase=playing]');
+        await page.click('#stopDemo');await page.waitForSelector('body[data-phase=lobby]');
+      }
+      assert.ok(blocked);
+      assert.equal(await page.locator('#tlFold').count(),0);
+      assert.deepEqual(errors,[]);
+      console.log('PASS',race?'race':'baylight','without',file);
+    }finally{await page.close()}
+  }
+ }
 }finally{await browser.close()}

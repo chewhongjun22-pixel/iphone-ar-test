@@ -276,8 +276,7 @@ function play(slot,lane=focus,pad){
 }
 function recordRound(s,reset){
   if(!record)return;
-  const series=record.record(s),start=record.times[0];
-  series.first=record.complete?0:start==null?null:start<500?0:start;
+  const series=record.record(s);
   strip.update(series,reset);
   if(recap){
     el('scrub').max=s.game.tick;el('scrub').min=series.first/STEP;
@@ -629,14 +628,18 @@ if(watch){
   // The viewer's recording is local to C3. The phone never downloads
   // the strip or retains snapshots while someone is playing.
   import('/c3/timeline.js').then(({timeline,BayHistory})=>{
-    record=new BayHistory({step:STEP,replay,describe:describeEvent});
     strip=timeline(el('stage'),{
       seek(ms,event){inspectTime(Math.round(ms/STEP),event?.lane)},
       exit:exitReview
     });
+    record=new BayHistory({step:STEP,replay,describe:describeEvent});
     strip.online(!!session?.connected);
     if(snapshot)recordRound(snapshot,true);
-  }).catch(e=>console.warn('Timeline unavailable',e));
+  }).catch(error=>{
+    record=strip=null;
+    console.warn('Timeline unavailable',error);
+    notice('Timeline unavailable. Reload to try again.');
+  });
 }
 else if(code&&stored.get('baylight.pilot.'+code))join(code);
 else setup(code);

@@ -51,6 +51,7 @@ test('race lanes preserve seat colours, times and retirements despite a change o
   const frames=[7900,8100,9120,10400].map(now=>({now,startAt:5000}));
   const series=raceHistory(heat,frames,gates,colors);
   assert.equal(series.end,5000);
+  assert.equal(series.first,2900);
   assert.deepEqual(series.samples,[2900,3100,4120,5000]);
   assert.equal(frameIndex(series.samples,4095),2);
   assert.equal(frameIndex(series.samples,3100),1);
@@ -64,6 +65,7 @@ test('race lanes preserve seat colours, times and retirements despite a change o
   assert.match(series.events[3].label,/0:04\.10/);
   const late=raceHistory(heat,[],gates,colors);
   assert.deepEqual(late.samples,[]);
+  assert.equal(late.first,null);
   assert.deepEqual(late.events,series.events);
   assert.equal(raceHistory({...heat,phase:'racing',now:9150},[],gates,colors).events.length,4);
 });
@@ -80,6 +82,7 @@ for(const map of ['marina','reach'])test(map+' preserves local playback, recover
     if(game.tick>230&&game.tick%2===0){
       const snapshot={...info,game:structuredClone(game)};
       const a=source.record(snapshot),b=source.record(snapshot);
+      assert.equal(a.first,232*STEP);
       assert.equal(a.events.length,b.events.length);
       assert.equal(source.times.length,(game.tick-230)/2);
       first??=snapshot.game;
@@ -92,6 +95,7 @@ for(const map of ['marina','reach'])test(map+' preserves local playback, recover
   const complete=source.record(final);
   assert.equal(source.frames.length,0);
   assert.equal(complete.end,game.tick*STEP);
+  assert.equal(complete.first,0);
   assert.equal(complete.events.length,events.size);
   assert.deepEqual(complete.samples,[...events.values()].sort((a,b)=>a-b));
   assert.ok(complete.events[0].at<first.tick*STEP);

@@ -1,10 +1,26 @@
-import {clamp,stamp,timeWindow} from './history.js';
+import {clamp,frameIndex,raceHistory,stamp,timeWindow} from './history.js';
 import {paintStrip,targetAt} from './strip.js';
 export {BayHistory} from './history.js';
 
 const setText=(el,text)=>{if(el.textContent!==text)el.textContent=text};
 const text=(name,value)=>{const el=document.createElement(name);el.textContent=value;return el};
 const viewports=()=>matchMedia('(min-width:900px) and (min-height:670px)');
+
+export function raceTimeline(parent,gates,colors,inspect,exit){
+  let series;
+  const display=timeline(parent,{
+    seek(ms,event){inspect(frameIndex(series.samples,ms),event?.pilot)},
+    exit
+  });
+  return {
+    update(state,frames,reset){
+      series=raceHistory(state,frames,gates,colors);
+      display.update(series,reset);
+    },
+    cursor(index){display.cursor(index==null?null:series.samples[index])},
+    online:display.online
+  };
+}
 
 export function timeline(parent,{seek,exit}){
   const root=document.createElement('section');
@@ -36,6 +52,12 @@ export function timeline(parent,{seek,exit}){
       <div class="tl-items"></div>
     </section>`;
   parent.append(root);
+  // A failed link can still expose a CSSStyleSheet with no rules. Avoid
+  // leaving an unstyled toolbar over the game in that case.
+  if(!getComputedStyle(root).getPropertyValue('--tl-ink')){
+    root.remove();
+    throw Error('Timeline stylesheet unavailable');
+  }
   const $=query=>root.querySelector(query),fold=$('#tlFold'),canvas=$('canvas');
   const state=$('.tl-state'),count=$('.tl-count'),hint=$('.tl-hint'),drawer=$('#tlDrawer'),items=$('.tl-items');
   const key=$('#tlKey'),list=$('#tlList'),scale=$('.tl-scale');

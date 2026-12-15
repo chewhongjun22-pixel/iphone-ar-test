@@ -60,6 +60,7 @@ export const raceKey=[
   ['dot','Gate crossed'],['diamond','Finish'],['square','Did not finish']
 ];
 const neutral='#a4b5c2';
+const firstFrame=ms=>ms==null?null:ms<500?0:ms;
 export function raceHistory(state,frames,gates,colors){
   const final=state.phase==='results',live=state.phase==='racing';
   const end=live||final?Math.max(0,(final?state.endAt:state.now)-state.startAt):0;
@@ -80,9 +81,10 @@ export function raceHistory(state,frames,gates,colors){
       pilot:p.id,short:'DNF',label:'DNF',title:p.name+' · Did not finish'});
   }
   events.sort((a,b)=>a.at-b.at||a.row-b.row);
+  const samples=frames.map(s=>clamp(s.now-s.startAt,0,end));
   return {end,live,final,events,lanes,key:raceKey,activity:'Tracks',unit:'frames',
     subject:sorted.length+(sorted.length===1?' pilot':' pilots'),
-    samples:frames.map(s=>clamp(s.now-s.startAt,0,end)),
+    samples,first:firstFrame(samples[0]),
     empty:lanes.length?'Gate times appear when pilots start flying.':'Waiting for pilots'};
 }
 
@@ -133,6 +135,7 @@ export class BayHistory {
       return {id:e.id,at:e.t*this.step,row,title,label,short:label,lane:e.lane,shape,color};
     });
     return {end:ms,live:s.phase==='playing',final,lanes,events,key:bayKey,
+      first:this.complete?0:firstFrame(this.times[0]),
       activity:'Activity',unit:'events',samples:events.map(e=>e.at),
       subject:show?'Last Light':'Kestrel Reach',empty:'Plays appear when the round starts.'};
   }
