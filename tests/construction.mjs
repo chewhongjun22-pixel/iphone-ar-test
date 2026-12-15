@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assemble,buildInSteps} from '../public/js/construction.js';
+import {assemble,buildInSteps,waitForLinks} from '../public/js/construction.js';
 import {finishPixels,dimensions} from '../public/js/finish-pixels.js';
 import {sunPixels} from '../public/js/sun-pixels.js';
 import {surfacePixels,harbourPixels,streetField} from '../public/js/site-fields.js';
@@ -43,4 +43,30 @@ test('the interactive builder preserves stage order, return values and cancellat
   const cancelled=[];
   await assert.rejects(buildInSteps(layers(cancelled),async()=>{throw Error('Map changed')}),/Map changed/);
   assert.deepEqual(cancelled,[1]);
+});
+
+test('parallel links give a slow facade time to finish without waiting forever on a stalled driver',async()=>{
+  async function run(delays,lostAt=Infinity){
+    const ext={COMPLETION_STATUS_KHR:37297},queries=[];
+    let now=0;
+    const gl={
+      isContextLost:()=>now>=lostAt,
+      getProgramParameter(id,flag){
+        assert.equal(flag,ext.COMPLETION_STATUS_KHR);
+        queries.push(id);
+        return now>=delays[id];
+      }
+    };
+    const programs=delays.map((_,i)=>({program:String(i)}));
+    await waitForLinks(gl,ext,programs,async()=>now+=250,1000);
+    assert.equal(programs.length,delays.length);
+    return {now,queries};
+  }
+  const slow=await run([2250,250,0]);
+  assert.equal(slow.now,2250);
+  assert.deepEqual(slow.queries.slice(0,4),['2','1','1','0']);
+  assert.equal((await run([Infinity,Infinity])).now,1000);
+  assert.equal((await run([Infinity,0])).now,4000);
+  assert.equal((await run([Infinity,0],250)).now,250);
+  assert.equal((await run([0,0])).now,0);
 });

@@ -551,7 +551,7 @@ const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Esplanade Theatres o
 export function buildCity(data) {
   return assemble(cityLayers(data));
 }
-export function* cityLayers(data,bake) {
+export function* cityLayers(data,bake,warmWindows) {
   data={...data,buildings:skylinePlan(data.buildings),roads:streetNetwork(data)};
   bake?.survey(data);
   // Each world owns its sun atlas, including when C3 and flight run in split view.
@@ -567,6 +567,7 @@ export function* cityLayers(data,bake) {
   const glass=glazingMap(data.buildings);
   yield;
   const envelope = architecture(HOLO_COMMON, lighting, holoMaterial, glass);
+  warmWindows?.(envelope.walls);
   const mats = {
     walls: envelope.walls.day,
     roofs: envelope.roofs.day,

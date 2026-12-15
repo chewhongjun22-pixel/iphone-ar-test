@@ -29,6 +29,22 @@ export async function buildInSteps(layers,pause=pauseBuild){
   }
 }
 
+// A single link may still be busy after every other material has finished.
+// A premature draw blocks input until the slow program is complete. Give
+// that last program more time only if this driver has shown real progress.
+export async function waitForLinks(gl,ext,programs,frame,deadline){
+  let remaining=programs.length;
+  while(remaining&&!gl.isContextLost()){
+    const program=programs[remaining-1]?.program;
+    if(!program||gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR)){
+      remaining--;
+      continue;
+    }
+    const grace=remaining===1&&programs.length>1?3000:0;
+    if(await frame()>=deadline+grace)break;
+  }
+}
+
 // Keep export, data-URL previews and browsers without module workers on the
 // synchronous path. Missing or late textures are regenerated as needed.
 export function startBake(){

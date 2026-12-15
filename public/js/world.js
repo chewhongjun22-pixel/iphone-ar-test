@@ -4,7 +4,7 @@ import { createFilm } from './film.js';
 import { createStraits } from './straits.js';
 import { buildCity, cityLayers } from './city.js';
 import { buildLandmarks, landmarkLayers } from './landmarks.js';
-import { buildInSteps, pauseBuild, startBake } from './construction.js';
+import { buildInSteps, pauseBuild, startBake, waitForLinks } from './construction.js';
 import { createWaterfront } from './waterfront.js';
 import { daylight } from './sunlight.js';
 
@@ -116,9 +116,25 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
   const bake=prewarm?startBake():undefined;
+  const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
+  sun.position.set(-1000,650,-620);
+  rim.position.set(900,460,250);
+  scene.add(sun,ambient,rim);
+  const gl=renderer.getContext();
+  const ext=prewarm&&gl.getExtension?.('KHR_parallel_shader_compile');
+  scene.fog=new THREE.Fog(night?0x786886:0xb0d6ec,670,3750);
+  // The window program covers every facade in the city. Give it a head
+  // start on parallel drivers while we triangulate the district. Only the
+  // material and its light/fog layout matter for linking. Nothing is drawn.
+  function warmWindows(walls){
+    const shell=new THREE.Mesh(undefined,night?walls.dark:walls.day);
+    renderer.compile(shell,camera,scene);
+    gl.flush();
+    shell.geometry.dispose();
+  }
   let city,landmarks;
   try{
-    city=prewarm?await buildInSteps(cityLayers(data,bake)):buildCity(data);
+    city=prewarm?await buildInSteps(cityLayers(data,bake,ext?warmWindows:undefined)):buildCity(data);
     if(prewarm)await yieldFrame();
     landmarks=prewarm?await buildInSteps(landmarkLayers(data,city.field,bake?.textures))
       :buildLandmarks(data,city.field);
@@ -135,10 +151,6 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   if(prewarm)await pauseBuild();
   const waterfront=createWaterfront(scene,city,data);
   if(prewarm)await yieldFrame();
-  const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
-  sun.position.set(-1000,650,-620);
-  rim.position.set(900,460,250);
-  scene.add(sun,ambient,rim);
   const sky=createSky();scene.add(sky);
   const straits=createStraits(city.bounds,sky.material.uniforms.night,city.fog,city.group.getObjectByName('Bay canopy'));
   scene.add(straits);
@@ -171,7 +183,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     ambient.intensity=n?1.06:1.83;
     rim.color.set(n?0x8ebdff:0xc8e2ff);rim.intensity=n?.72:.6;
     sky.material.uniforms.night.value=+n;
-    scene.fog=new THREE.Fog(n?0x786886:0xb0d6ec,670,3750);
+    scene.fog.color.setHex(n?0x786886:0xb0d6ec);
     setTable(onTable);
   }
   setNight(night,prewarm);
@@ -187,19 +199,13 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     // blocking input. Bound both paths for drivers that require a real draw.
     if(prewarm)await pauseBuild();
     renderer.compile(visible,camera,scene);
-    const gl=renderer.getContext();
-    const ext=gl.getExtension?.('KHR_parallel_shader_compile');
     const batch=ext?renderer.info.programs.slice():null;
     const fence=ext?null:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
     const deadline=performance.now()+1000;
     gl.flush();
     try{
       lightDistrict(night,await lightDistrict.pending);
-      while(batch?.length&&!gl.isContextLost()){
-        const {program}=batch.at(-1);
-        if(!program||gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR))batch.pop();
-        else if(await yieldFrame()>=deadline)break;
-      }
+      if(batch)await waitForLinks(gl,ext,batch,yieldFrame,deadline);
       while(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(await yieldFrame()>=deadline)break;
       }
