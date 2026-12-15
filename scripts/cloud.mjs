@@ -49,7 +49,7 @@ if(!process.argv.includes('--terrain')){
   assert(hashes.size>0);
   const hash=createHash('sha256');
   for(const name of files.keys())hash.update(name).update(readFileSync(join(assets,name)));
-  for(const path of ['cloud/worker.mjs','cloud/room.mjs','cloud/baylight.mjs','cloud/terrain.mjs','wrangler.jsonc'])hash.update(read(join(root,path)));
+  for(const path of ['cloud/worker.mjs','cloud/room.mjs','cloud/baylight.mjs','cloud/guard.mjs','cloud/terrain.mjs','wrangler.jsonc'])hash.update(read(join(root,path)));
   const release=manifest.name+'-'+hash.digest('hex').slice(0,12);
   writeFileSync(join(out,'build.json'),JSON.stringify({hashes:[...hashes].join(' '),release}));
   console.log(files.size+' public assets · '+release);

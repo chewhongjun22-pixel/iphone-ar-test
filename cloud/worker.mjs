@@ -4,6 +4,7 @@ import { raceProtocol } from '../public/js/race.js';
 import { PROTOCOL as BAYLIGHT } from '../web/baylight/game.js';
 import { BaylightRoom } from './baylight.mjs';
 import { decodeField } from './terrain.mjs';
+import { IONIC, usesIonic, clientKey, LOBBY, allow } from './guard.mjs';
 import terrain from './generated/field.json';
 import build from './generated/build.json';
 
@@ -11,7 +12,7 @@ let flightField;
 const deny=(status,message)=>new Response(message,{status,headers:{'Cache-Control':'no-store'}});
 const secure=(response,url,ar)=>{
   const result=new Response(response.body,response),h=result.headers;
-  const cdn=ar?' https://cdn.jsdelivr.net':'';
+  const cdn=usesIonic(url.pathname)?' '+IONIC:'';
   const ws=(url.protocol==='https:'?'wss://':'ws://')+url.host;
   h.set('Content-Security-Policy',"default-src 'self'; script-src 'self' "+build.hashes+cdn+"; script-src-attr 'none'; style-src 'self' 'unsafe-inline'"+cdn+"; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' "+ws+cdn+"; worker-src 'self'; frame-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
   h.set('Permissions-Policy',(ar?'camera=(self), gyroscope=(self), accelerometer=(self), magnetometer=(self)':'camera=(), gyroscope=(), accelerometer=(), magnetometer=()')+', microphone=(), geolocation=(), screen-wake-lock=(self), web-share=(self)');
@@ -33,8 +34,8 @@ export default {
       const origin=req.headers.get('Origin');
       // Native URLSession has no browser origin. Never allow a foreign web page.
       if(origin&&origin!==url.origin)return deny(403,'Wrong origin');
-      const ip=req.headers.get('CF-Connecting-IP')||'local';
-      if(!(await env.CONNECT_LIMIT.limit({key:ip})).success)return deny(429,'Please wait before reconnecting.');
+      const key=clientKey(req.headers.get('CF-Connecting-IP'));
+      if(!(await env.CONNECT_LIMIT.limit({key})).success)return deny(429,'Please wait before reconnecting.');
       return env.RACES.get(env.RACES.idFromName(live[1])).fetch(req);
     }
     if(path==='/c3/status')return Response.json({ok:true,release:build.release,protocol:raceProtocol,baylightProtocol:BAYLIGHT,capacity:5},
@@ -52,6 +53,9 @@ const refresh='Baylight has new rules. Reload the page to rejoin.';
 const say=(ws,data)=>{try{ws.send(JSON.stringify(data))}catch{}};
 const close=(ws,code,reason)=>{try{ws.close(code,reason)}catch{}};
 const validCode=code=>code===1000||code>=3000&&code<=4999?code:1000;
+// A full gallery, returning host, five pilots and a replacement connection.
+const GALLERY=18, SOCKETS=25;
+const SAVE_GAP=2000, OVERLAY_GAP=80;
 
 // A room has its own Cloudflare event loop and its own clock. No shared
 // registry of pilots or rooms. Only a countdown or active game runs a timer.
@@ -65,6 +69,8 @@ export class RaceHub extends DurableObject {
     this.timer=null;
     this.revision=-1;
     this.saved=0;
+    this.flush=null;
+    this.overlay=null;
     this.alarmAt=Infinity;
     ctx.blockConcurrencyWhile(async()=>{
       const stored=await ctx.storage.get('race');
@@ -98,7 +104,7 @@ export class RaceHub extends DurableObject {
     this.ctx.storage.setAlarm(at);
   }
   fetch(){
-    if(this.clients.size>=24)return deny(429,'This room has too many viewers.');
+    if(this.clients.size>=SOCKETS)return deny(429,'This room has too many viewers.');
     const [client,server]=Object.values(new WebSocketPair());
     const now=Date.now();
     this.ctx.acceptWebSocket(server);
@@ -135,7 +141,8 @@ export class RaceHub extends DurableObject {
           'This is a Baylight room. Open Baylight to join.',other);
       }
       // Leave capacity for every pilot and a replacement socket during reload.
-      if(m.role==='watch'&&[...this.clients.values()].filter(c=>c.id==='watch').length>=18){
+      const returning=typeof m.resume==='string'&&m.resume===this.game?.host;
+      if(m.role==='watch'&&!returning&&[...this.clients.values()].filter(c=>c.id==='watch').length>=GALLERY){
         return this.reject(ws,'The spectator gallery is full. Try again later.');
       }
       // A failed first join must never reserve a room or create a storage record.
@@ -153,7 +160,9 @@ export class RaceHub extends DurableObject {
       ws.serializeAttachment(a);
       const resume=a.host?this.game.host:this.game.pilots.find(p=>p.id===a.id)?.token;
       say(ws,{type:'welcome',id:a.id,host:!!a.host,resume});
-      this.sync(now,true);
+      // Spectators are not part of a game snapshot. Only the new viewer
+      // needs the current frame unless joining also advanced the game.
+      this.sync(now,{only:a.id==='watch'?ws:null});
       return;
     }
     if(m.type==='ping'){
@@ -165,11 +174,28 @@ export class RaceHub extends DurableObject {
       this.drop(ws,now,true);close(ws,1000,'Left room');return;
     }
     if(!this.game)return this.reject(ws,'This room has closed.');
+    const phase=this.game.phase;
+    const cancel=phase==='countdown'&&m.type==='ready'&&m.ready===false;
+    if(LOBBY.has(m.type)&&!cancel&&!allow(a,now)){
+      if(!a.slowed)say(ws,{type:'error',message:'Too many changes. Wait a moment and try again.'});
+      a.slowed=true;
+      return;
+    }
+    if(LOBBY.has(m.type))a.slowed=false;
+    const deferrable=(m.type==='mark'||m.type==='ready'&&phase==='lobby')&&
+      !this.game.pilots.some(p=>!p.online&&p.until&&p.until<=now);
     const message=this.game.command(a,m,now);
     if(message)say(ws,{type:'error',message});
     const viewChanged=this.game.viewChanged;
     if(viewChanged)this.game.viewChanged=false;
-    if(this.game.revision!==this.revision||viewChanged&&!this.game.active)this.sync(now,true);
+    if(this.game.revision!==this.revision||viewChanged&&!this.game.active){
+      // A command can also advance the clock or expire a seat. Only batch
+      // a single cosmetic change, never a simultaneous game transition.
+      const delta=this.game.revision-this.revision;
+      const defer=deferrable&&delta===1&&phase===this.game.phase;
+      const overlay=defer&&m.type==='mark'||viewChanged&&delta===0;
+      this.sync(now,{defer,overlay});
+    }
   }
   drop(ws,now,leave=false){
     const actor=this.clients.get(ws);
@@ -178,34 +204,57 @@ export class RaceHub extends DurableObject {
     try{ws.serializeAttachment(null)}catch{}
     if(actor.id&&this.game){
       if(actor.id!=='watch')this.game.disconnect(actor.id,now,leave);
-      this.sync(now,true);
+      this.sync(now);
     }
   }
   webSocketClose(ws,code){
     this.drop(ws,Date.now());close(ws,validCode(code),'Closed');
   }
   webSocketError(ws){this.drop(ws,Date.now());close(ws,4002,'Connection lost')}
-  sync(now,notify=false){
+  persist(now){
+    clearTimeout(this.flush);
+    this.flush=null;
+    this.saved=now;
+    this.ctx.storage.put('race',{game:this.game.save(),expires:this.expires});
+  }
+  broadcast(now,only){
+    if(!only){
+      clearTimeout(this.overlay);
+      this.overlay=null;
+    }
+    const packet=JSON.stringify(this.game.snapshot(now));
+    for(const [ws,a] of this.clients)if(a.id&&(!only||ws===only)){
+      try{ws.send(packet)}catch{}
+    }
+  }
+  sync(now,{frame=false,only=null,defer=false,overlay=false}={}){
     const g=this.game;
     if(!g)return;
+    const before=g.revision;
     g.advance(now);
+    if(before!==g.revision)defer=overlay=false;
     const changed=this.revision!==g.revision;
     this.revision=g.revision;
     const occupied=[...this.clients.values()].some(a=>a.id);
     const expires=occupied?0:this.expires||now+ROOM_TTL;
     const lifetimeChanged=expires!==this.expires;
     this.expires=expires;
-    if(changed||lifetimeChanged||g.active&&now-this.saved>=3000){
-      this.saved=now;
-      this.ctx.storage.put('race',{game:g.save(),expires:this.expires});
+    if(lifetimeChanged||changed&&!defer||g.active&&now-this.saved>=3000){
+      this.persist(now);
+    }else if(changed){
+      // Leading checkpoint plus one bounded trailing save. The timer also
+      // flushes the last quiet lobby edit when no more packets arrive.
+      const remaining=SAVE_GAP-(now-this.saved);
+      if(remaining<=0)this.persist(now);
+      else this.flush??=setTimeout(()=>this.persist(Date.now()),remaining);
     }
-    if(changed||notify){
-      const packet=JSON.stringify(g.snapshot(now));
-      for(const [ws,a] of this.clients)if(a.id){
-        try{ws.send(packet)}catch{}
-      }
+    if(changed||frame||only||overlay){
+      // Live games already send a frame every 80/100 ms. In the lobby,
+      // coalesce simultaneous drawings and view updates into one frame.
+      if(!overlay)this.broadcast(now,changed?null:only);
+      else if(!g.active)this.overlay??=setTimeout(()=>this.broadcast(Date.now()),OVERLAY_GAP);
     }
-    if(g.active&&!this.timer)this.timer=setInterval(()=>this.sync(Date.now(),true),g.mode==='baylight'?100:80);
+    if(g.active&&!this.timer)this.timer=setInterval(()=>this.sync(Date.now(),{frame:true}),g.mode==='baylight'?100:80);
     if(!g.active&&this.timer){clearInterval(this.timer);this.timer=null}
     for(const p of g.pilots)if(!p.online&&p.until)this.schedule(p.until);
     if(this.clients.size)this.schedule(now+20000);
@@ -222,7 +271,8 @@ export class RaceHub extends DurableObject {
     if(!this.clients.size&&!this.game||this.expires&&this.expires<=now){
       this.game=null;this.expires=0;this.revision=-1;
       if(this.timer)clearInterval(this.timer);
-      this.timer=null;
+      clearTimeout(this.flush);clearTimeout(this.overlay);
+      this.timer=this.flush=this.overlay=null;
       await this.ctx.storage.deleteAll();
       if(this.clients.size)this.schedule(now+10000);
     }else if(this.game)this.sync(now);
