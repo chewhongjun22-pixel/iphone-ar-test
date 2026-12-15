@@ -19,9 +19,20 @@ async function exercise(map){
   await p.waitForSelector('#field[data-render=gl].presented',{timeout:45000});
   await shot('setup');
   if(map==='reach')await tap('#defend');
-  await tap('#practice');await p.waitForSelector('body[data-phase=playing]');
-  await p.waitForTimeout(670);
+  const round=async()=>{
+    await tap('#practice');await p.waitForSelector('body[data-phase=playing]');
+    await p.waitForTimeout(670);
+  };
+  await round();
   for(const [name,width,height,sides=0,top=0,bottom=0] of layouts){
+    // With no moves an attacking CPU can win in 12 s. Keep checking the
+    // real in-game UI without letting a results screen replace the hand.
+    if(map==='reach'){
+      const [m,s]=(await p.textContent('#clock')).split(':').map(Number);
+      if(m*60+s<=65){
+        await tap('#back');await tap('#leave');await round();
+      }
+    }
     await p.setViewportSize({width,height});
     await p.evaluate(([sl,st,sb])=>{
       for(const [key,value] of Object.entries({sl,sr:sl,st,sb}))document.documentElement.style.setProperty('--'+key,value+'px');
@@ -47,11 +58,12 @@ async function exercise(map){
         const score=el('#score');
         const [sea,hud]=field.querySelectorAll('canvas');
         const pixels=sea.getContext('2d').getImageData(~~(sea.width*.4),~~(sea.height*.4),24,24).data;
-        return {field:[field.clientWidth,field.clientHeight],pixels:pixels.some(v=>v>32),
+        return {phase:document.body.dataset.phase,field:[field.clientWidth,field.clientHeight],pixels:pixels.some(v=>v>32),
           controls,bad:controls.filter(x=>x.bad.length).map(x=>[x.name,x.bad]),scroll:[panel.scrollWidth-panel.clientWidth,panel.scrollHeight-panel.clientHeight],clipped:score.scrollWidth-score.clientWidth};
       },[sides,top,bottom]);
       await shot(name+mode);
       log.push({map,name,mode,...item});
+      assert.equal(item.phase,'playing',map+' '+name+mode+' must show the active hand');
       console.log(map,name+mode,item.field.join('×'),JSON.stringify(item.bad),item.scroll,item.clipped);
       if(!item.pixels||item.bad.length||Math.max(...item.scroll,item.clipped)>2)errors.push([map,name,mode,item.bad,item.scroll,item.clipped,item.pixels]);
     };
@@ -59,6 +71,7 @@ async function exercise(map){
     if(['short','wide','island','phone','mini','tall'].includes(name)){
       await tap('#more');await p.waitForSelector('#sound:visible');await tap('#sound');await tap('#sound');
       await tap('#help');await p.waitForSelector('#rules[open]');await tap('#got');
+      assert.equal(await p.getAttribute('body','data-phase'),'playing');
       assert.ok(await p.isHidden('#roundTools'));
       await tap('#fieldView');await p.waitForSelector('#field.ground');await p.waitForTimeout(230);
       await check('-field');

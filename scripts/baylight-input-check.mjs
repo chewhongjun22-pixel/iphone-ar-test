@@ -56,7 +56,12 @@ async function check(engine,width,height,map,light=false){
     await up();await advance();
     assert.ok(await page.isHidden('#dragPiece'));
   };
-  const armed=async()=>assert.equal(await page.getAttribute('#dragPiece','data-state'),'ready',await preview());
+  const armed=async()=>{
+    // A CDP move can reach the compositor before the page's pointermove.
+    // Wait for the snap within the same press, without a second gesture.
+    await page.locator('#dragPiece[data-state=ready]').waitFor({state:'visible',timeout:2200});
+    assert.equal(await page.getAttribute('#dragPiece','data-state'),'ready',await preview());
+  };
   const fresh=new Date();
   try{
     await page.clock.install({time:fresh});
