@@ -68,19 +68,32 @@ async function check(engine,width,height,map,light=false){
     await page.goto(origin+'/ar/baylight.html?map='+map+'&app=ios&sound=0');
     await page.waitForSelector(light?'#field[data-render=relief]':'#field[data-render=gl]');
     await page.clock.pauseAt(new Date(+fresh+45000));
-    if(touch&&map==='marina'){
+    if(map==='marina'){
       const before=await mid('.beacon',0),r=await page.locator('#motion').boundingBox();
       const u=r.x+r.width/2,v=r.y+r.height*.64;
-      await fingers('touchStart',[[u-41,v],[u+41,v]]);
-      await fingers('touchMove',[[u-62,v-15],[u+62,v+15]]);
-      await page.waitForTimeout(80);await fingers('touchEnd',[]);await advance();
-      const zoomed=await mid('.beacon',0);
-      assert.ok(Math.hypot(zoomed[0]-before[0],zoomed[1]-before[1])>9,'pinch zoom and twist');
-      await down([u,v]);await move([u+42,v+17]);await up();await advance();
-      const slid=await mid('.beacon',0);
-      assert.ok(Math.hypot(slid[0]-zoomed[0],slid[1]-zoomed[1])>8,'close-up drag');
+      await down([u,v]);await move([u+r.width*.18,v]);await up();await advance();
+      assert.ok((await mid('.beacon',0))[0]>before[0]+4,'right drag reverses the table orbit');
       await tap('#resetView');await advance();
-      assert.deepEqual(await mid('.beacon',0),before,'recenter');
+      await tap('#fieldView');await advance(1250);
+      const horizon=await mid('.beacon',0);
+      // Look far enough down to lift the label off its lower limit on short phones.
+      await down([u,v-64]);await move([u+48,v+20]);await up();await advance();
+      const turned=await mid('.beacon',0);
+      assert.ok(turned[0]<horizon[0]-12&&turned[1]<horizon[1]-8,'looking right and down moves the stage left and up');
+      await tap('#resetView');await tap('#table');await advance(1100);
+      assert.deepEqual(await mid('.beacon',0),before,'table angle restored after first person');
+      if(touch){
+        await fingers('touchStart',[[u-41,v],[u+41,v]]);
+        await fingers('touchMove',[[u-62,v-15],[u+62,v+15]]);
+        await page.waitForTimeout(80);await fingers('touchEnd',[]);await advance();
+        const zoomed=await mid('.beacon',0);
+        assert.ok(Math.hypot(zoomed[0]-before[0],zoomed[1]-before[1])>9,'pinch zoom and twist');
+        await down([u,v]);await move([u+42,v+17]);await up();await advance();
+        const slid=await mid('.beacon',0);
+        assert.ok(slid[0]<zoomed[0]-8,'right drag pans the camera right across the zoomed map');
+        await tap('#resetView');await advance();
+        assert.deepEqual(await mid('.beacon',0),before,'recenter');
+      }
     }
     await tap('#practice');await advance(3100);
     assert.equal(await page.getAttribute('body','data-phase'),'playing');

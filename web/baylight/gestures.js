@@ -113,8 +113,11 @@ export function gestures(canvas,pad,rig,actions){
       from=origin.map((a,j)=>a+(p[j]-a)*threshold/d);
       dragging=true;
     }
-    if(mode==='slide')rig.grab(from,p);
-    else rig.look(p[0]-from[0],p[1]-from[1]);
+    // A single drag steers the camera. Bring the point ahead back to the
+    // drag origin on a close table, and reverse both orbit and look deltas.
+    // Two-finger gestures and drawing still track the contact points.
+    if(mode==='slide')rig.grab(p,from);
+    else rig.look(from[0]-p[0],from[1]-p[1]);
     actions.changed();
   };
   function finish(e){

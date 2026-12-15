@@ -86,8 +86,8 @@ try{
   assert.equal(latest.game.lanes[0].frost.owner,player('River').id);
   await Promise.all([capture(board,'paired'),capture(red,'ride'),capture(blue,'freeze')]);
   await red.mouse.move(270,323);await red.mouse.down();await red.mouse.move(137,247,{steps:5});
-  await until(()=>Math.abs(player('Mira')?.view?.[5])>52,'orbit shared with C3',2600);
-  await until(()=>Math.abs(player('Mira')?.view?.[5])>83,'final orbit angle',2600);
+  await until(()=>player('Mira')?.view?.[5]<-52,'left orbit shared with C3',2600);
+  await until(()=>player('Mira')?.view?.[5]<-83&&player('Mira')?.view?.[6]<0,'left and up ride drag',2600);
   await tick(latest.game.tick+3);
   await Promise.all([capture(board,'orbit'),capture(red,'phone-orbit')]);
   await red.mouse.up();

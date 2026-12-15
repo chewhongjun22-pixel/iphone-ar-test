@@ -107,7 +107,7 @@ export function cameraRig(land){
       mount.turn=clamp(mount.turn-dx*4.5/w,-150*toRad,150*toRad);
       mount.lift=clamp(mount.lift-dy*1.5/h,-6*toRad,34*toRad);
     }else if(ground){
-      // Grab the panorama. A point under the finger follows the swipe.
+      // Convert screen-space scene motion to an angle at the current FOV.
       const units=2/(h*camera.projectionMatrix.elements[5]);
       walk.heading=wrap(walk.heading-dx*units);
       walk.pitch=clamp(walk.pitch+dy*units,-1.23,1.15);
@@ -121,8 +121,8 @@ export function cameraRig(land){
     orbit.zoom=clamp(tableZoom()*factor,.73,3.4);manualZoom=true;
   }
   // Keep the point between both fingers stationary while pinching or
-  // twisting. In a close-up the same transform lets one finger slide the
-  // board. Use a plane so passing over a roof never catches the camera.
+  // twisting. A slide maps the surface point at 'from' onto 'to'.
+  // Use a plane so passing over a roof never catches the camera.
   function plane([x,y]){
     const p=camera.position;
     vec.set(2*x/w-1,1-2*y/h,.5).unproject(camera).sub(p);

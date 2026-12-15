@@ -33,7 +33,7 @@ Open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [Mari
 
 Try sending **Atlas** followed by **Skiff** on the same path. Tap a moving unit to ride alongside it. Drag to look around it. On Defence, build **Pulse** and use **Frost** to hold a group in its reach. Drag a tower along the path to preview its reach. Four paid plays earn **Crew** or **Nova** for your team.
 
-Drag to turn, pinch or scroll to zoom, then drag to slide the close-up. Twist or Shift-drag to turn it. Use the pencil to share a mark. Choose **First person** to look around a beacon. On wide C3 displays, **Projector view** shows the table beside a live close-up. **Auto** follows a player first, then a moving piece. You can also pin a player or beacon. Tap the preview to swap the views. The camera is virtual. No device location, camera or motion permission is needed.
+Drag to turn the table. Pinch or scroll to zoom, then drag in the direction you want to travel. Twist or Shift-drag to turn while zoomed in. Use the pencil to share a mark. In **First person**, drag right to look right or up to look up. On wide C3 displays, **Projector view** shows the table beside a live close-up. **Auto** follows a player first, then a moving piece. You can also pin a player or beacon. Tap the preview to swap the views. The camera is virtual. No device location, camera or motion permission is needed.
 
 The room's map takes precedence over an invite's map hint. Only the C3 host or, in a player-created room, the first connected player can change it between rounds. Changing maps keeps the code, seats and teams, and clears ready checks, drawings and viewpoints. The selected map stays with the round through replay and side swaps.
 
