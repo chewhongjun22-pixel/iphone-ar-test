@@ -1,4 +1,4 @@
-import {Session,newCode,validCode,boardURL,inviteURL,copy,clock} from '/ar/js/session.js';
+import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,clock} from '/ar/js/session.js';
 import {raceGates,raceColors} from '/ar/skyport/race.js';
 import {inviteQR} from '/ar/skyport/invite.js';
 import {initMap,display} from './map.js';
@@ -264,12 +264,14 @@ function onLink(status){
   $('share').disabled=status!=='live';
   if(status==='live'){
     history.replaceState(null,'',boardURL(code));
+    linkGames('race',code);
     if($('notice').textContent.startsWith('Reconnecting'))$('notice').hidden=true;
   }
   else if(live){controls(live);scoreboard(live);if(status==='retry')notify('Reconnecting · showing last known positions')}
 }
-function onError(message,fatal){
+function onError(message,fatal,otherMode){
   if(fatal){
+    if(otherMode==='baylight'){location.replace('/c3/baylight?room='+code);return}
     onLink('closed');
     $('inviteCard').hidden=true;
     label('phase','Room unavailable');

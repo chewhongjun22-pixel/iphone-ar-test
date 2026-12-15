@@ -1,0 +1,147 @@
+// Optional Playwright smoke test. Run against a Skyport server you control.
+// Open five independent, touch-enabled phones and a C3 display in a new room.
+import {chromium,webkit,devices} from 'playwright-core';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {setTimeout as pause} from 'node:timers/promises';
+import assert from 'node:assert/strict';
+import {until} from './race-check.mjs';
+import {replay} from '../web/baylight/game.js';
+const origin=process.argv[2]||'http://127.0.0.1:8796';
+const dir=process.argv[3]||'smoke-out/baylight';
+await mkdir(dir,{recursive:true});
+const chrome=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--enable-unsafe-swiftshader','--mute-audio']});
+const safari=await webkit.launch();
+const errors=[],pages=[],events=[],screens=[];
+const sizes=[[390,744],[360,640],[812,375],[320,536],[393,852]],names=['Orchid','Nova','Sol','Ray','Nina'];
+const shot=async(p,n)=>{
+  const info=await p.evaluate(()=>{
+    const $=s=>document.querySelector(s),box=n=>[n.clientWidth,n.clientHeight,n.scrollWidth-n.clientWidth,n.scrollHeight-n.clientHeight];
+    return {field:box($('#field')),header:box($('header')),panel:box($('#panel')),
+      bad:[...document.querySelectorAll('button:not([hidden])')].filter(e=>e.offsetWidth&&e.scrollWidth>e.clientWidth+2).map(e=>e.id)};
+  });
+  screens.push({n,...info});
+  await p.screenshot({path:dir+'/'+n+'.png'});
+  assert.equal(info.header[2],0,n+' header');
+  assert.equal(info.panel[2],0,n+' rail');
+  assert.deepEqual(info.bad,[],n+' button');
+};
+let latest;
+function listen(p,who){
+  p.setDefaultTimeout(13000);
+  p.on('pageerror',e=>{console.error(who,e);errors.push([who,e.message])});
+  p.on('console',m=>{if(m.type()==='error')errors.push([who,m.text().slice(0,140)])});
+  p.on('response',r=>{if(r.status()>=400)errors.push([who,r.status(),new URL(r.url()).pathname])});
+  if(who==='C3'){
+    p.on('websocket',w=>w.on('framereceived',({payload})=>{
+      const msg=JSON.parse(payload);
+      if(msg.type==='state'){
+        if(msg.phase==='playing')events.push({tick:msg.game.tick,n:performance.now(),size:payload.length});
+        latest=msg;
+      }
+    }));
+  }
+  return p;
+}
+async function phone(i,link){
+  const [width,height]=sizes[i],b=i>=3?safari:chrome;
+  const p=listen(await b.newPage({...devices['iPhone 13'],serviceWorkers:'block',deviceScaleFactor:1,viewport:{width,height},screen:{width,height}}),names[i]);
+  pages[i]=p;
+  await p.goto(link);
+  await p.waitForSelector('body[data-ready=true]');
+  if(i%2)await p.tap('#defend');
+  await p.tap('#friends');await p.fill('#nickname',names[i]);
+  assert.equal(await p.inputValue('#roomInput'),code);
+  await p.tap('#join');await p.waitForSelector('#ready');
+  await p.tap('#ready');
+  await p.waitForSelector('#ready[aria-pressed=true]');
+}
+let code;
+const board=listen(await chrome.newPage({viewport:{width:1392,height:832}}),'C3');
+const tick=async n=>await until(()=>latest?.game.tick>=n,'tick '+n,16000);
+const select=async(i,lane)=>await pages[i].locator('.beacon').nth(lane).tap();
+const play=async(i,lane,idx)=>{
+  const who=latest.players.find(p=>p.name===names[i]),before=latest.game.stats[who.id]?.plays??0;
+  await select(i,lane);
+  const button=pages[i].locator('.card').nth(idx);
+  await button.tap();
+  await until(()=>latest.game.stats[who.id]?.plays===before+1,'card by '+names[i]+' slot '+idx,5000);
+};
+try{
+  await board.goto(origin+'/c3/baylight');
+  await board.waitForSelector('#demo:visible');
+  code=await board.textContent('#code');
+  const link=await board.getAttribute('.joinLink','href');
+  assert.equal(link,origin+'/ar/baylight.html?room='+code);
+  await shot(board,'01-invite');
+  await board.reload();await board.waitForSelector('#demo:visible');
+  assert.equal(code,await board.textContent('#code'));
+  await Promise.all(sizes.map((_,i)=>phone(i,link)));
+  await until(()=>latest.canStart,'ready for everyone');
+  assert.equal(latest.players.length,5);
+  await shot(board,'02-ready');
+  await shot(pages[3],'03-compact-ready');
+  await board.click('#start');await until(()=>latest.phase==='playing','round');
+  await Promise.all([play(0,0,0),play(1,0,0)]);
+  await Promise.all([play(2,0,1),play(3,0,1)]);
+  await tick(13);
+  await shot(board,'04-playing');
+  await shot(pages[3],'05-compact-defence');
+  await shot(pages[2],'06-widescreen');
+  await until(()=>latest.game.score.stopped>=5,'the defence');
+  console.log('Five phones, 2 WebKit + 3 Chromium, 5 drones stopped.');
+  const old=latest.players.find(p=>p.name===names[4]).id;
+  await pages[4].reload();
+  await pages[4].waitForSelector('#controls');
+  await until(()=>latest.players.find(p=>p.name===names[4]&&p.online&&p.id===old),'return same player');
+  await tick(77);
+  await Promise.all([play(4,1,1),play(0,1,0)]);
+  await shot(pages[0],'07-attack');
+  await board.click('#screen');
+  await shot(board,'08-projector');
+  await board.click('#screen');
+  await until(()=>latest.game.score.claimed===1,'first point',12000);
+  await shot(board,'09-flip');
+  await tick(166);
+  await Promise.all([play(2,2,1),play(4,2,0)]);
+  await until(()=>latest.phase==='results','win',11000);
+  await Promise.all([board,...pages].map(p=>p.waitForSelector('#winner')));
+  for(const p of [board,...pages]){
+    assert.equal(await p.textContent('#winner'),'Attack wins');
+    assert.equal(await p.textContent('#flipped'),'2');
+    assert.equal(await p.textContent('#stopped'),'5');
+  }
+  assert.deepEqual(latest.game,replay(latest.orders,latest.game.tick));
+  await shot(board,'10-outcome');await shot(pages[4],'11-outcome');
+  const capture=board.locator('#events button').filter({hasText:'flipped'}).first();
+  await capture.click();
+  await board.waitForSelector('#playback');
+  assert.ok(Number(await board.inputValue('#scrub'))>=latest.game.tick-34,'replay began near flip');
+  await board.click('#exitReplay');
+  await board.click('#review');
+  await board.waitForSelector('#play[aria-label="Pause replay"]');
+  await pause(500);await board.click('#play');
+  await board.locator('#scrub').evaluate(node=>{node.value='102';node.dispatchEvent(new Event('input',{bubbles:true}))});
+  assert.equal(await board.textContent('#cursor'),'0:10');
+  await shot(board,'12-review');
+  await board.click('#moment');await pause(1000);await board.click('#exitReplay');
+  await pages[4].tap('#review');await pages[4].waitForSelector('#playback');
+  await board.click('#swapAgain');
+  await until(()=>latest.phase==='lobby'&&latest.heat===2,'rematch');
+  for(const [i,p] of pages.entries()){
+    await p.waitForSelector('#ready[aria-pressed=false]');
+    assert.equal(await p.textContent('#waitingTitle'),(i%2?'Attack':'Defence')+' team');
+  }
+  await shot(board,'13-rematch');
+  console.log('All results agreed, replay seek and rematch passed, teams reversed.');
+  for(const page of pages){await page.tap('#back');await page.tap('#leave')}
+  await until(()=>latest.players.length===0,'empty');
+  console.log('All seats released.');
+  assert.deepEqual(errors,[]);
+} catch(e){
+  console.log(JSON.stringify({latest:latest?.phase,game:latest?.game?.score,heat:latest?.heat,tick:latest?.game?.tick,players:latest?.players,errors}));
+  for(const [i,p] of [board,...pages].entries())await p?.screenshot({path:dir+'/fail-'+i+'.png'}).catch(()=>{});
+  throw e;
+}finally{
+  await writeFile(dir+'/report.json',JSON.stringify({events,errors,screens},null,2));
+  await chrome.close();await safari.close();
+}

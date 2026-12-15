@@ -2,13 +2,23 @@
 
 # Marina Bay AR and Skyport C3
 
-This workspace contains three ways to use the Marina Bay model. All flights are simulated.
+Skyport includes a Marina Bay tour, drone racing and Baylight tower defence. All flights are simulated.
 
 | Experience | How to start | Source |
 | --- | --- | --- |
 | **Standalone AR web app** | Open [Skyport](https://chewhongjun.com/ar/) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). Select **Start AR** for a camera tabletop or **Fly in 3D** for a camera-free flight. **Classic AR** opens the original scenarios. | [Skyport](web/index.html) · [Classic AR](web/classic.html) |
-| **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Map tour and solo Race run offline. Use **Race friends** to enter a live room code. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
-| **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room. Share the QR or code, or choose **Watch another room** for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
+| **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Map tour and solo Race run offline. Use **Race friends** to enter a live room code. **Baylight** opens the hosted board in WebKit. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
+| **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room or select **Baylight** for team play. Share the QR or code, or choose **Watch another room** for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
+
+## Baylight tower defence
+
+1. Open [Baylight on C3](https://chewhongjun.com/c3/baylight) on the big screen. **Run demo** lets two computer teams play a round. The first player to join takes the room back to the lobby.
+2. Up to five players can scan the QR or choose [Baylight](https://chewhongjun.com/ar/baylight.html) → **Play together** on a phone. Pick **Attack** or **Defence**, enter a player name and join with the code. A player can also create the room. Tap its code to invite people or open the same board in C3.
+3. Put at least one person on each side. Everyone taps **Ready**, then the C3 host or the first connected player starts. A single player in a shared room gets a CPU opponent and a live C3 audience. **Play vs CPU** runs a private practice game locally.
+4. Choose Pearl, Bloom or Crown and play a card. Attack wins by turning two beacons amber. Defence wins by keeping at least two blue through the last arrival. [The game guide](SKYPORT.md#baylight) explains charge, towers, reconnecting and replay.
+5. On C3, check the team roster, watch the match log or expand the map for a projector. After the round, choose a highlight to replay the decisive play. The host can swap sides for a rematch.
+
+Baylight uses a fictional three-lane island board. It needs no camera, motion, location permission or 3D city download. The game shares its [fixed-step simulation](web/baylight/game.js) between practice, the [Cloudflare room](cloud/baylight.mjs) and replay. The [original board art](web/baylight/art.js) uses Canvas 2D. The interface follows Better BMS Lite’s Harbour layout and uses [Geist and Geist Mono under the SIL Open Font License](web/baylight/fonts/OFL.txt).
 
 ## Race with friends
 
@@ -79,7 +89,7 @@ Choose [Classic AR](https://chewhongjun.com/ar/classic.html) for the original ex
 
 Open [Skyport](https://chewhongjun.com/ar/) in Safari on your iPhone. To get a full-screen app icon, tap **Share → Add to Home Screen**.
 
-Camera access on a phone needs HTTPS. The dedicated [Skyport Worker](wrangler.jsonc) handles only `/ar`, `/ar/*`, `/c3` and `/c3/*` on chewhongjun.com. It publishes a generated allowlist of browser assets and one SQLite-backed Durable Object per race room. It leaves the portfolio and other applications on their own routes.
+Camera access on a phone needs HTTPS. The dedicated [Skyport Worker](wrangler.jsonc) handles only `/ar`, `/ar/*`, `/c3` and `/c3/*` on chewhongjun.com. It publishes a generated allowlist of browser assets and one SQLite-backed Durable Object per Race or Baylight room. It leaves the portfolio and other applications on their own routes.
 
 ### Test and publish the Cloudflare app
 
@@ -93,11 +103,13 @@ npx wrangler@4 deploy --dry-run
 npx wrangler@4 dev --port 8796
 ```
 
-Open [local C3](http://127.0.0.1:8796/c3/) and [the local pilot](http://127.0.0.1:8796/ar/). In a second terminal run the tests below. The second test requires `playwright-core`, Chrome and the matching Playwright WebKit browser. These create fresh rooms. A run never needs an existing room code. To exercise the native network client, run the manual **Skyport iPhone SDK check** workflow with its live option enabled after deployment. That option opens a fresh room, flies five Swift clients and checks the results with a separate spectator connection. The default run does the offline Swift tests and unsigned iPhone build only.
+Open [local C3](http://127.0.0.1:8796/c3/) and [the local pilot](http://127.0.0.1:8796/ar/). In a second terminal run the tests below. The two mobile browser tests require `playwright-core`, Chrome and the matching Playwright WebKit browser. These create fresh rooms. A run never needs an existing room code. To exercise the native network client, run the manual **Skyport iPhone SDK check** workflow with its live option enabled after deployment. That option opens a fresh room, flies five Swift clients and checks the results with a separate spectator connection. The default run does the offline Swift tests and unsigned iPhone build only.
 
 ```sh
 node scripts/race-check.mjs http://127.0.0.1:8796
 node scripts/team-check.mjs http://127.0.0.1:8796 smoke-out/team
+node scripts/baylight-check.mjs http://127.0.0.1:8796
+node scripts/baylight-mobile-check.mjs http://127.0.0.1:8796 smoke-out/baylight
 ```
 
 After validation, deploy from the same checkout with `npx wrangler@4 deploy` under the account that owns the zone. Check [the release and room capacity](https://chewhongjun.com/c3/status) and run the same two tests against `https://chewhongjun.com`. The server advances simulated flight with a fixed step, validates gate crossings and owns the results. The static Python server is useful for solo play and has no live rooms. C3 draws the live course over the bundled OpenStreetMap geometry first, then switches to the 3D city. It uses a rendering worker on supported browsers and a page renderer on other WebGL 2 browsers. The overhead course remains available when 3D is unavailable.

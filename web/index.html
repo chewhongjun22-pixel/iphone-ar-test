@@ -39,6 +39,7 @@
     <symbol id="fpv" viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="m15 10 7-4v12l-7-4z"/></symbol>
     <symbol id="stopCamera" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" stroke="none"/></symbol>
     <symbol id="board" viewBox="0 0 24 24"><path d="m2 12 10-6 10 6-10 6zM2 16l10 6 10-6M12 2v10M8 4l4-2 4 2"/></symbol>
+    <symbol id="beaconShield" viewBox="0 0 24 24"><path d="m12 2 9 4v5c0 5-4 9-9 11-5-2-9-6-9-11V6zM8 14l4-7 4 7-4-2z"/></symbol>
     <symbol id="raceFlag" viewBox="0 0 24 24"><path d="M4 21V4c5-4 10 4 16 0v10c-6 4-11-4-16 0M4 9c5-4 10 4 16 0M9 3v10m6-8v10"/></symbol>
     <symbol id="more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></g></symbol>
     <symbol id="focus" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/><circle cx="12" cy="12" r="4"/></symbol>
@@ -78,11 +79,13 @@
     </div>
     <form id="flightForm">
       <h1>Marina Bay<span class="cityName">Singapore</span></h1>
-      <div id="missions" inert role="group" aria-label="Mission">
+      <div id="missions" role="group" aria-label="Mission">
         <button type="button" data-mission="tour" aria-pressed="true"><svg><use href="#foldMap"/></svg>
           <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
           <span>Race<small>Fly seven gates against Kite or up to four friends.</small></span></button>
+        <button type="button" id="baylight" title="Baylight · Tower defence"><svg><use href="#beaconShield"/></svg>
+          <span>Baylight<small>Send light drones or build towers. Solo or with friends.</small></span></button>
       </div>
       <p id="loadCity" role="status">Loading Marina Bay…</p>
       <p id="missionHint" aria-live="polite">Drag with a finger or mouse to turn the map.</p>

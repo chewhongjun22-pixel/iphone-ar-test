@@ -1,0 +1,455 @@
+import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js';
+import {inviteQR} from '../skyport/invite.js';
+import {STEP,LAST,names,sides,cards,state,denied,dispatch,step,cpu,replay} from './game.js';
+import {arena,drawCard} from './arena.js';
+import {initUI,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
+import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,stamp} from './display.js';
+
+const watch=location.pathname.startsWith('/c3/');
+const params=new URLSearchParams(location.search);
+const native=params.get('app')==='ios';
+const pilotURL=code=>new URL('baylight.html'+(code?'?room='+code:''),document.baseURI).href;
+const boardURL=code=>new URL('/c3/baylight'+(code?'?room='+code:''),location.origin).href;
+const initialCode=(params.get('room')||'').toUpperCase();
+const lesson=[
+  'Send light drones to turn two beacons amber.',
+  'Build towers to keep at least two beacons blue.'
+];
+const sections=['intro','waiting','controls','watching','result','playback','participants','checks','feed','stopDemo','recover'];
+let game=state(),phase='setup',snapshot,session,me,solo=false,team=0,focus=1,seq=0,pending=false;
+let code=validCode(initialCode)?initialCode:'',connection='',simTimer,requested,alarm,focusTimer;
+let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
+initUI();
+document.body.classList.toggle('watch',watch);
+if(watch)document.title='Baylight · Skyport C3';
+show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch);show('title',!watch);
+
+el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
+const draw=arena(el('field'),choose);
+function choose(lane){
+  if(focus!==lane)chime('select');
+  focus=lane;render();
+  clearTimeout(focusTimer);
+  if(!recap&&me&&phase==='playing'&&!solo){
+    focusTimer=setTimeout(()=>{
+      if(phase==='playing'&&session?.connected&&!recap&&me?.focus!==focus)
+        session.send({type:'focus',heat:snapshot.heat,lane:focus});
+    },200);
+  }
+}
+function chooseTeam(t){
+  team=t;
+  pressed('attack',!t);pressed('defend',!!t);
+  txt('mission',lesson[t]);
+  [...el('pieces').children].forEach((figure,i)=>{
+    drawCard(figure.firstElementChild,t*3+i);
+    txt(figure.lastElementChild,cards[t*3+i].name);
+  });
+  if(phase==='setup')draw(game,phase,focus,team);
+}
+function urlRoom(value){
+  code=value;
+  const next=new URL(location.href);
+  if(code)next.searchParams.set('room',code);else next.searchParams.delete('room');
+  if(location.href!==next.href)history.replaceState(null,'',next.href);
+  txt('code',code);
+  show('room',!!code&&(watch||phase!=='setup'));
+  el('openBoard').href=el('watchLink').href=boardURL(code);
+  if(!code)return;
+  const link=pilotURL(code);
+  el('url').value=link;
+  txt('shareCode',code);txt('quickCode',code);
+  document.querySelector('.joinLink').href=link;
+  el('roleLink').href=watch?link:boardURL(code);
+  txt('roleLink',watch?'Join as a player':'Watch on C3');
+  show('change',watch);
+  show('roleLink',true);
+  for(const name of ['qr','quickQR']){
+    const node=el(name);
+    try{
+      const q=inviteQR(link);q.setAttribute('aria-label','Scan to join Baylight '+code);
+      node.replaceChildren(q);
+    }catch{node.replaceChildren()}
+  }
+}
+function clearSession(leave=true){
+  clearTimeout(focusTimer);clearInterval(simTimer);clearTimeout(requested);clearTimeout(alarm);
+  stopReview();
+  session?.stop(leave);session=null;
+  snapshot=me=undefined;panelPhase=connection='';observed=lastCount=lastStart=seq=0;
+  pending=solo=false;show('room',false);show('connection',false);
+  hidePop();notice('');
+  projector(false);focus=1;game=state();
+}
+function setup(invite=''){
+  clearSession();phase='setup';
+  urlRoom(invite);
+  chooseTeam(team);
+  label('friends',code?'Join '+code:'Play together','people');
+  el('friends').classList.toggle('primary',!!code);
+  el('practice').classList.toggle('primary',!code);
+  if(code)el('roomInput').value=code;
+  render();
+}
+function linkState(status){
+  connection=status;
+  show('connection',!!status&&!solo);
+  txt('connection',status==='live'?'Live':status==='connecting'?'Connecting':'Reconnecting…');
+  el('connection').classList.toggle('retry',status!=='live');
+  if(status==='retry'){pending=false;notice('Reconnecting to your room…')}
+  if(status==='live'){notice('');if(watch)linkGames('baylight',code)}
+}
+function join(value,create=false){
+  if(!validCode(value))return;
+  clearSession(false);
+  phase='connecting';urlRoom(value);
+  el('nickname').value=el('nickname').value.trim();
+  stored.set('baylight.alias',el('nickname').value);
+  render();
+  session=new Session({mode:'baylight',team,name:el('nickname').value,role:watch?'watch':'pilot',code,create,
+    onLink:linkState,
+    onState:(s,live)=>{
+      if(live!==session)return;
+      receive(s,live.id);
+    },
+    onError:(msg,fatal,other)=>{
+      pending=false;clearTimeout(requested);
+      if(!fatal){notice(msg);render();return}
+      if(watch&&other==='race'){
+        location.replace('/c3/?room='+value);return;
+      }
+      clearSession(false);
+      phase='error';txt('error',msg);txt('retry','Reconnect');
+      show('openBoard',!watch);show('another',true);
+      label('another',watch?'Watch another room':'Back to teams');
+      if(!watch&&other==='race'){
+        txt('openBoard','Open Race');
+        el('openBoard').href=new URL('./?mission=race&room='+value,document.baseURI).href;
+      }
+      if(!watch&&/name|letter|in use/i.test(msg))txt('retry','Change name');
+      if(watch&&create)txt('retry','Create a new room');
+      el('retry').onclick=()=>{
+        if(watch&&create)return join(newCode(),true);
+        if(!watch&&/name|letter|in use/i.test(msg))return openLobby(value);
+        join(value);
+      };
+      render();
+    }
+  });
+}
+function send(type,extra={}){
+  if(session?.send({type,heat:snapshot?.heat,...extra}))return true;
+  notice('Waiting for the room to reconnect.');
+  return false;
+}
+function localMatch(t){
+  clearSession();solo=true;phase='countdown';urlRoom('');
+  team=t;
+  const start=performance.now()+3000,seed=crypto.getRandomValues(new Uint16Array(1))[0];
+  const first={id:'me',name:'You',online:true,ready:true,team,focus};
+  const s={game,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
+  function run(){
+    const now=performance.now();
+    if(now>=start){
+      s.phase='playing';
+      const target=Math.floor((now-start)/STEP);
+      while(game.winner===null&&game.tick<target){
+        step(game);cpu(game,s.orders,1-team,seed);
+      }
+      if(game.winner!==null){
+        s.phase='results';clearInterval(simTimer);
+      }
+    }
+    receive(s,'me');
+  }
+  simTimer=setInterval(run,STEP);run();
+}
+function host(){
+  return solo||session?.host||!!me&&snapshot?.captain===me.id;
+}
+function play(slot){
+  if(!me||phase!=='playing'||recap||pending)return;
+  if(!solo&&!session?.connected)return notice('Waiting for a connection.');
+  const card=me.team*3+slot;
+  const why=denied(game,me.id,me.team,card,focus);
+  if(why){if(why!=='Recharging…')notice(why);return}
+  notice('');
+  if(solo){
+    dispatch(game,snapshot.orders,me.id,team,card,focus);
+    me.focus=focus;receive(snapshot,me.id);
+  }else if(send('play',{seq:++seq,card,lane:focus})){
+    pending=true;clearTimeout(requested);
+    requested=setTimeout(()=>{pending=false;render()},1600);
+    render();
+  }
+}
+function receive(s,id){
+  if(recap&&(s.phase!=='results'||s.heat!==snapshot?.heat))stopReview();
+  const previous=phase;
+  snapshot=s;me=s.players.find(p=>p.id===id);
+  if(me)team=me.team;
+  phase=s.phase;
+  if(recap)return;
+  game=s.game;
+  if(s.startAt!==lastStart||phase==='lobby'){
+    lastStart=s.startAt;observed=lastCount=0;pending=false;
+    if(phase==='lobby'){hidePop();projector(false);focus=1}
+    else if(me?.focus>=0)focus=me.focus;
+  }
+  if(phase==='playing'&&previous!=='playing'){
+    if(previous==='countdown'){
+      pop('Go!',me?lesson[team]:'First light',950);chime('start');
+      if(me&&!solo)send('focus',{lane:focus});
+    }else{
+      hidePop();
+      if(me?.focus>=0)focus=me.focus;
+      observed=game.serial;
+    }
+  }
+  if(phase==='playing'){
+    const changes=game.events.filter(e=>e.id>observed);
+    const mine=changes.find(e=>e.key==='play'&&e.actor===me?.id);
+    if(mine){pending=false;clearTimeout(requested);chime(mine.team?'defend':'launch')}
+    const flip=changes.find(e=>e.key==='flip'),wave=changes.find(e=>e.key==='wave');
+    if(flip){
+      pop(names[flip.lane]+' flipped',game.score.claimed+' of 2 for Attack',1150);chime('flip');
+      if(me&&focus===flip.lane)choose(game.lanes.findIndex(b=>b.hp>0));
+    }else if(wave){
+      pop(game.tick>=LAST?'Last flight':game.tick<480?'Wave 2':'Wave 3',wave.text,1250);chime('wave');
+    }else if(!mine){
+      if(changes.some(e=>e.key==='hit'))chime('hit');
+      else if(changes.some(e=>e.key==='catch'||e.key==='save'))chime('catch');
+    }
+  }
+  observed=game.serial;
+  if(phase==='results'&&previous!=='results'){
+    hidePop();
+    if(previous==='playing')chime(!me||game.winner===team?'win':'end');
+    if(document.body.classList.contains('projector'))pop(sides[game.winner]+' wins',game.reason);
+  }
+  if(phase==='countdown'){
+    const n=Math.min(3,Math.max(1,Math.ceil((s.startAt-(solo?performance.now():session.now()))/1000)));
+    if(n!==lastCount){
+      lastCount=n;pop(String(n),me?lesson[team]:'First light · Ready');chime('count');
+    }
+  }
+  if(previous!==phase&&phase!=='lobby'){
+    for(const id of ['invite','lobby'])el(id).close();
+  }
+  render();
+}
+function hidePop(){clearTimeout(alarm);show('announce',false)}
+function pop(title,desc,ms){
+  hidePop();
+  const box=el('announce');
+  txt(box.firstElementChild,title);txt(box.lastElementChild,desc);
+  show('announce',true);
+  if(ms)alarm=setTimeout(hidePop,ms);
+}
+function projector(enabled){
+  document.body.classList.toggle('projector',enabled);
+  pressed('screen',enabled);icon(el('screen'),enabled?'shrink':'expand');
+  if(phase==='results'&&!recap&&game.winner!==null){
+    if(enabled)pop(sides[game.winner]+' wins',game.reason);else hidePop();
+  }
+  show('ticker',enabled&&(phase==='playing'||!!recap));
+}
+function render(){
+  const view=recap?'replay':phase;
+  const playing=view==='playing',spectating=playing&&watch||!!recap;
+  const results=view==='results',waiting=view==='lobby',countdown=view==='countdown';
+  const owner=host();
+  const projected=document.body.classList.contains('projector');
+  const panelKey=[view,owner,!!me,snapshot?.demo,snapshot?.players.length,projected].join('/');
+  if(panelPhase!==panelKey){
+    panelPhase=panelKey;
+    const visible={
+      intro:view==='setup',waiting,controls:!!me&&(playing||countdown),
+      watching:spectating||countdown&&watch,result:results,playback:!!recap,
+      participants:waiting&&snapshot?.players.length||watch&&(playing||countdown||results)||!!recap,
+      checks:waiting&&snapshot?.players.length,feed:watch&&(playing||results)||!!recap,
+      stopDemo:watch&&snapshot?.demo&&owner&&(playing||countdown||results)&&!recap,
+      recover:view==='error'||view==='connecting'
+    };
+    sections.forEach(id=>show(id,visible[id]));
+    show('score',!!(results||countdown||playing||recap));
+    show('screen',watch&&(playing||results||countdown)&&!recap);
+    show('tabs',watch&&(playing||results||!!recap));
+    show('heat',!visible.stopDemo);
+    show('ticker',projected&&(playing||!!recap));
+    if(view==='connecting'){
+      txt(el('recover').querySelector('h2'),'Connecting…');txt('error','Opening room '+code);
+      show('retry',false);show('openBoard',false);show('another',true);
+      label('another',watch?'Change room':'Back to teams');
+    }else if(view==='error'){
+      txt(el('recover').querySelector('h2'),'Room unavailable');show('retry',true);
+    }
+    document.body.dataset.phase=view;
+    if(lastView!==view)el('panel').scrollTop=0;
+    lastView=view;
+  }
+  if(waiting)lobby(snapshot,me,owner);
+  if(!el('score').hidden)scoreboard(game,playing,!!recap,results);
+  if(!el('controls').hidden)hand(game,focus,me,pending||countdown||(!solo&&!session?.connected));
+  if(!el('participants').hidden)teamList(snapshot,game,me?.id,!!recap);
+  if(!el('watching').hidden)overview(snapshot,game,focus);
+  if(!el('feed').hidden){
+    txt('activity',results?'Highlights':'Match log');
+    if(results)showHighlights(snapshot,startReview);
+    else feed(snapshot,game);
+  }
+  if(results)outcome(snapshot,owner,solo);
+  const showFocus=!recap&&!solo&&playing&&snapshot.players.length>1;
+  const flags=document.querySelectorAll('.beacon');
+  flags.forEach((button,i)=>{
+    const crews=showFocus?snapshot.players.filter(p=>p.online&&p.focus===i&&(watch||p.id!==me?.id&&p.team===me?.team)):[];
+    const key=crews.map(p=>p.id).join('/');
+    if(button.dataset.focus===key)return;
+    button.dataset.focus=key;
+    const dots=button.querySelector('em');
+    dots.replaceChildren(...crews.map(p=>{
+      const dot=document.createElement('b');
+      dot.className=p.team?'def':'atk';return dot;
+    }));
+    button.title=crews.map(p=>p.name+' · '+sides[p.team]).join(', ');
+    dots.hidden=!crews.length;
+  });
+  draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,!!recap&&!recap.running);
+}
+
+function stopReview(){
+  clearInterval(recap?.timer);recap=null;
+}
+function scrubTo(t){
+  if(!recap)return;
+  const tick=Math.max(0,Math.min(Math.round(t),snapshot.game.tick));
+  game=replay(snapshot.orders,tick);
+  el('scrub').value=tick;txt('cursor',stamp(tick));
+  if(tick===snapshot.game.tick)toggleReview(false);
+  render();
+}
+function toggleReview(on){
+  if(!recap)return;
+  clearInterval(recap.timer);
+  recap.running=on;
+  icon(el('play'),on?'pause':'play');
+  el('play').setAttribute('aria-label',on?'Pause replay':'Play replay');
+  if(on){
+    if(game.tick===snapshot.game.tick)scrubTo(0);
+    const at=performance.now(),initial=game.tick;
+    recap.timer=setInterval(()=>scrubTo(initial+(performance.now()-at)/STEP),STEP);
+  }
+  render();
+}
+function startReview(moment){
+  if(!snapshot.orders||recap)return;
+  projector(false);hidePop();recap={running:false};
+  el('scrub').max=snapshot.game.tick;
+  if(moment)focus=moment.lane;
+  scrubTo(moment?moment.t-32:0);toggleReview(true);
+}
+el('review').onclick=()=>startReview();
+el('exitReplay').onclick=()=>{stopReview();game=snapshot.game;projector(false);render()};
+el('play').onclick=()=>toggleReview(!recap.running);
+el('scrub').oninput=e=>{toggleReview(false);scrubTo(Number(e.target.value))};
+el('moment').onclick=()=>{scrubTo(snapshot.game.tick-65);toggleReview(true)};
+function openLobby(value=''){
+  el('roomInput').value=value;
+  show('nameLabel',!watch);show('privacy',!watch);
+  txt('lobbyTitle',watch?'Watch a room':'Play as '+sides[team]);
+  txt('join',watch?'Watch room':'Join room');
+  txt('joinInfo',watch?'Use a room code from a player or start a new room.':'Up to five players. Each side shares its charge.');
+  el('join').disabled=!validCode(value);
+  el('lobby').showModal();
+  if(watch||!value)el('roomInput').focus();else el('nickname').select();
+}
+el('roomInput').oninput=e=>{
+  const field=e.target;
+  field.value=field.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  el('join').disabled=!validCode(field.value);
+};
+el('lobby').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&e.target.tagName==='INPUT'){
+    e.preventDefault();
+    if(!el('join').disabled)el('join').click();else el('roomInput').focus();
+  }
+});
+function commit(create){
+  if(!watch&&!/[\p{L}\p{N}]/u.test(el('nickname').value)){
+    txt('joinInfo','Enter a name with at least one letter or number.');
+    el('nickname').focus();return;
+  }
+  el('lobby').close();
+  join(create?newCode():el('roomInput').value,create);
+}
+function invite(){
+  if(!code||phase==='error'||phase==='connecting')return openLobby();
+  label('copy','Copy player link','copy');
+  el('invite').showModal();
+}
+el('copy').onclick=async()=>{
+  if(await copy(el('url').value))label('copy','Copied','copy');
+  else{el('url').select();label('copy','Select and copy the link','copy')}
+};
+el('url').onclick=e=>e.target.select();
+el('share').onclick=el('room').onclick=invite;
+el('change').onclick=()=>{el('invite').close();openLobby()};
+el('another').onclick=()=>watch?openLobby():setup();
+el('join').onclick=()=>commit(false);
+el('create').onclick=()=>commit(true);
+el('attack').onclick=()=>chooseTeam(0);
+el('defend').onclick=()=>chooseTeam(1);
+el('practice').onclick=()=>localMatch(team);
+el('friends').onclick=()=>openLobby(code);
+el('switch').onclick=()=>send('team',{team:1-me.team});
+el('demo').onclick=()=>send('demo');
+el('stopDemo').onclick=()=>send('end-demo');
+el('ready').onclick=()=>send('ready',{ready:!me.ready});
+el('start').onclick=()=>send('start');
+el('again').onclick=()=>{
+  if(solo)return localMatch(team);
+  const restart=snapshot.demo;
+  if(send('rematch')&&restart)send('demo');
+};
+el('swapAgain').onclick=()=>solo?localMatch(1-team):send(snapshot.demo?'end-demo':'rematch',{swap:true});
+function details(teams){
+  el('panel').classList.toggle('showTeams',teams);
+  pressed('activity',!teams);pressed('teams',teams);
+}
+el('activity').onclick=()=>details(false);
+el('teams').onclick=()=>details(true);
+el('screen').onclick=()=>projector(!document.body.classList.contains('projector'));
+el('back').onclick=()=>{
+  if(phase==='setup'){location.assign('./');return}
+  if(phase==='results'||phase==='error'||phase==='connecting'){setup();return}
+  txt('leaveTitle',phase==='lobby'?'Leave this room?':'Leave this round?');
+  txt('leaving',solo?'This practice round will end.':phase==='lobby'?'You can join again with the room code.':
+    'Your team will continue. A CPU takes over if your side is empty.');
+  el('confirm').showModal();
+};
+el('leave').onclick=()=>{el('confirm').close();setup()};
+[...el('hand').children].forEach((card,i)=>card.onclick=()=>play(i));
+document.addEventListener('keydown',e=>{
+  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.tagName==='INPUT')return;
+  const key=e.key.toLowerCase();
+  if(key==='escape'&&document.body.classList.contains('projector'))projector(false);
+  const lane=['a','s','d'].indexOf(key);
+  if(lane!==-1)choose(lane);
+  const slot=['1','2','3'].indexOf(key);
+  if(slot!==-1)play(slot);
+});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&me?.ready&&!solo&&session?.connected&&(phase==='lobby'||phase==='countdown'))
+    send('ready',{ready:false});
+});
+addEventListener('pagehide',()=>session?.stop(false));
+addEventListener('pageshow',e=>{
+  if(e.persisted&&session?.stopped&&code)join(code);
+});
+if(watch)join(code||newCode(),!code);
+else if(code&&stored.get('baylight.pilot.'+code))join(code);
+else setup(code);
+document.body.dataset.ready='true';
+if(!watch&&!native&&'serviceWorker' in navigator&&isSecureContext){
+  addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}));
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 enum BayMode: String, CaseIterable, Identifiable {
     case tour, race
@@ -42,6 +43,7 @@ struct BayHome: View {
     @State private var failed = false
     @State private var invitation: RoomInvite?
     @State private var localEvent: RoomInvite?
+    @State private var baylight: BaylightInvite?
     @Environment(\.verticalSizeClass) private var height
 
     private var compact: Bool { height == .compact }
@@ -92,13 +94,14 @@ struct BayHome: View {
             Button("OK", role: .cancel) {}
         } message: { Text("Reinstall Skyport to restore the offline map.") }
         .onOpenURL { url in
-            guard ticket == nil, !loading, !form, localEvent == nil else { return }
+            guard ticket == nil, !loading, !form, localEvent == nil, baylight == nil else { return }
             if let offer = RoomInvite(url: url) { invitation = offer }
             else if let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                    link.scheme == "skyport-bay", link.host == "race",
+                    link.scheme == "skyport-bay", ["race", "baylight"].contains(link.host ?? ""),
                     let room = link.queryItems?.first(where: { $0.name == "room" })?.value?.uppercased(),
                     RaceInvite.valid(room) {
-                mode = .race; draft = room; form = true
+                if link.host == "baylight" { baylight = BaylightInvite(room: room) }
+                else { mode = .race; draft = room; form = true }
             }
         }
         .alert(item: $invitation) { offer in
@@ -106,6 +109,10 @@ struct BayHome: View {
                   message: Text("Check that \(offer.host) matches the event display before continuing."),
                   primaryButton: .default(Text("Review settings")) { localEvent = offer },
                   secondaryButton: .cancel())
+        }
+        .fullScreenCover(item: $baylight) { invite in
+            BaylightScreen(invite: invite, audio: audio) { baylight = nil }
+                .preferredColorScheme(.light)
         }
         .fullScreenCover(item: $localEvent) { offer in
             EventHangar(invitation: offer) { localEvent = nil }.preferredColorScheme(.dark)
@@ -150,11 +157,10 @@ struct BayHome: View {
                         .tracking(-1.3)
                     Text("Singapore").font(.caption)
                 }.lineLimit(1).minimumScaleFactor(0.7)
-                HStack(spacing: 10) {
+                HStack(spacing: 7) {
                     ForEach(BayMode.allCases) { choice in
                         Button { mode = choice } label: {
-                            Label(choice.title, systemImage: choice.symbol)
-                                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                            modeLabel(choice.title, symbol: choice.symbol)
                                 .frame(maxWidth: .infinity, minHeight: compact ? 44 : 55)
                                 .background(mode == choice ? Color.bayOrange.opacity(0.19) : .white,
                                             in: RoundedRectangle(cornerRadius: 12))
@@ -162,6 +168,12 @@ struct BayHome: View {
                                     .stroke(mode == choice ? Color.orange : Color.bayInk.opacity(0.22)))
                         }.accessibilityAddTraits(choice == mode ? .isSelected : [])
                     }
+                    Button { baylight = BaylightInvite(room: nil) } label: {
+                        modeLabel("Baylight", symbol: "shield.lefthalf.filled")
+                            .frame(maxWidth: .infinity, minHeight: compact ? 44 : 55)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.bayInk.opacity(0.22)))
+                    }.accessibilityHint("Play tower defence solo or with friends")
                 }
                 if mode == .race {
                     Button {
@@ -194,6 +206,13 @@ struct BayHome: View {
                     .font(.caption).underline()
             }.padding(.horizontal, 19).padding(.vertical, compact ? 5 : 14)
         }.scrollBounceBehavior(.basedOnSize).foregroundStyle(Color.bayInk)
+    }
+
+    private func modeLabel(_ title: String, symbol: String) -> some View {
+        VStack(spacing: 3) {
+            Image(systemName: symbol)
+            Text(title).lineLimit(1).minimumScaleFactor(0.75)
+        }.font(.subheadline.bold()).accessibilityElement(children: .combine)
     }
 
     private var raceSetup: some View {
@@ -239,5 +258,119 @@ struct BayHome: View {
             if available { ticket = next } else { failed = true }
             loading = false
         }
+    }
+}
+
+// The team game and projector use the same version of the board. No camera
+// bridge, session token or native player profile is exposed to the page.
+private struct BaylightInvite: Identifiable {
+    let id = UUID()
+    let room: String?
+
+    func url(audio: Bool) -> URL {
+        var url = URLComponents(string: "https://chewhongjun.com/ar/baylight.html")!
+        var query = [URLQueryItem(name: "app", value: "ios"),
+                     URLQueryItem(name: "sound", value: audio ? "1" : "0")]
+        if let room { query.append(URLQueryItem(name: "room", value: room)) }
+        url.queryItems = query
+        return url.url!
+    }
+}
+
+@MainActor
+private struct BaylightScreen: View {
+    let invite: BaylightInvite
+    let audio: Bool
+    let close: () -> Void
+    @State private var attempt = 0
+    @State private var loading = true
+    @State private var failed = false
+
+    var body: some View {
+        ZStack {
+            Color.white.ignoresSafeArea()
+            BaylightWeb(url: invite.url(audio: audio), close: close) { success in
+                loading = false
+                failed = !success
+            }.id(attempt).ignoresSafeArea(.container)
+            if loading || failed {
+                VStack(spacing: 18) {
+                    if failed {
+                        Text("Baylight couldn’t load").font(.title2.bold())
+                        Text("Check your connection to the game room and try again.")
+                            .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                        Button("Try again") {
+                            failed = false; loading = true; attempt += 1
+                        }.buttonStyle(.borderedProminent)
+                    } else {
+                        ProgressView("Opening Baylight…")
+                    }
+                    Button("Back to Skyport", action: close).frame(minHeight: 44)
+                }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white)
+            }
+        }
+    }
+}
+
+@MainActor
+private struct BaylightWeb: UIViewRepresentable {
+    let url: URL
+    let close: () -> Void
+    let loaded: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let web = WKWebView(frame: .zero)
+        web.navigationDelegate = context.coordinator
+        web.scrollView.bounces = false
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.load(URLRequest(url: url, timeoutInterval: 20))
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
+        web.navigationDelegate = nil
+        web.stopLoading()
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, WKNavigationDelegate {
+        private let parent: BaylightWeb
+        init(parent: BaylightWeb) { self.parent = parent }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url, url.scheme == "https", url.host == "chewhongjun.com",
+                  url.port == nil, url.user == nil, url.password == nil else {
+                decisionHandler(.cancel)
+                return
+            }
+            if url.path == "/ar/baylight.html", action.targetFrame?.isMainFrame == true {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            if url.path == "/ar" || url.path == "/ar/" { parent.close() }
+            if url.path == "/c3/baylight", action.navigationType == .linkActivated {
+                UIApplication.shared.open(url)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.evaluateJavaScript("document.body.dataset.ready === 'true'") { [weak self] value, _ in
+                self?.parent.loaded(value as? Bool == true)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                     withError error: Error) { parent.loaded(false) }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,
+                     withError error: Error) { parent.loaded(false) }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { parent.loaded(false) }
     }
 }

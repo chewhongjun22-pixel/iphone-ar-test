@@ -1496,6 +1496,7 @@ async function start(){
   } else byId('launch').querySelector('span').textContent='Launch flight';
 }
 start().catch(error=>{
+  if(byId('baylight')?.dataset?.leaving)return;
   document.body.classList.remove('loading');
   console.error(error);
   byId('fault').hidden=false;

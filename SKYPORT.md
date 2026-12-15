@@ -4,6 +4,26 @@ Tour Marina Bay or race through seven gates with up to four friends. The browser
 
 **On your phone.** Open [Skyport](https://chewhongjun.com/ar/) for **Map tour** and **Race**. Choose **Race** and tap **Fly in 3D** to fly without a camera. Both modes offer **Start AR** for a tabletop view with your camera.
 
+## Baylight
+
+During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last drone lands. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop drones in flight.
+
+Tap a lane and then one card. Dots on a beacon show teammates’ selections. Players on a team share the same charge and each player has a one-second cooldown. A keyboard can use **A**, **S**, **D** to select lanes and **1**, **2**, **3** for cards.
+
+| Attack | Charge | Defence | Charge |
+| --- | ---: | --- | ---: |
+| Dart arrives in 4 seconds and takes one light | 2 | Pulse tags one drone at a time for 8 seconds | 3 |
+| Swarm sends four small drones worth one light each | 4 | Prism sends a wave through a whole lane for 11 seconds | 4 |
+| Atlas has nine layers and can take three lights | 5 | Shield catches three points for 5.5 seconds and recharges in 11 seconds | 2 |
+
+Play Pulse or Prism twice in a lane to upgrade that tower. The second play refreshes its timer. A level two tower can be renewed when 2.5 seconds remain. Shields protect the beacon at the end of the lane.
+
+The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a lane to see incoming drones and active defences. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
+
+The host and first connected player can start a round and offer a rematch. A dropped connection holds its seat for 20 seconds. If everyone on one team drops during play, a CPU plays for them until someone returns. When a player leaves the countdown the room goes back to ready checks. Mid-round arrivals can watch on C3.
+
+Use a nickname. Anyone with the code can watch player names, choices and the result. The Worker keeps the current round’s accepted choices for replay until the room resets. The room expires after 30 minutes without connections. Practice stays on the device. The iPhone app opens the online board in WebKit and accepts invitations in the form `skyport-bay://baylight?room=ABC123`.
+
 ## Live races on Cloudflare
 
 Open [C3](https://chewhongjun.com/c3) and scan its QR on each phone. Use [Race friends](https://chewhongjun.com/ar/?mission=race) in the browser or the native app to enter a code manually. A pilot can also create a room. Use **Watch another room** in C3 to follow a race started on a phone. **Watch on C3** opens that same room from the grid.

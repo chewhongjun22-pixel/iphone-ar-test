@@ -18,6 +18,7 @@ const manifest=JSON.parse(read(join(site,'skyport/precache.js')).split('self.sky
 const files=new Map();
 for(const path of [...manifest.paths,'sw.js','skyport/precache.js'])files.set('ar/'+path,join(site,path));
 for(const file of ['index.html','board.css','board.js','map.js','scene.js','render-worker.js'])files.set('c3/'+file,join(root,'c3',file));
+files.set('c3/baylight.html',join(site,'baylight.html'));
 const imports=JSON.parse(read(join(site,'index.html')).match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
 if(!process.argv.includes('--terrain')){
   for(const [name,source] of files){
@@ -28,7 +29,7 @@ if(!process.argv.includes('--terrain')){
   for(const [name,source] of files){
     const dest=join(assets,name);mkdirSync(dirname(dest),{recursive:true});
     if(name.endsWith('.html')){
-      const html=read(source);
+      const html=name==='c3/baylight.html'?read(source).replace('<head>','<head><base href="/ar/">'):read(source);
       for(const [,code] of html.matchAll(/<script type="importmap">([\s\S]*?)<\/script>/g)){
         hashes.add("'sha256-"+createHash('sha256').update(code).digest('base64')+"'");
       }
@@ -46,7 +47,7 @@ if(!process.argv.includes('--terrain')){
   assert(hashes.size>0);
   const hash=createHash('sha256');
   for(const name of files.keys())hash.update(name).update(readFileSync(join(assets,name)));
-  for(const path of ['cloud/worker.mjs','cloud/room.mjs','cloud/terrain.mjs','wrangler.jsonc'])hash.update(read(join(root,path)));
+  for(const path of ['cloud/worker.mjs','cloud/room.mjs','cloud/baylight.mjs','cloud/terrain.mjs','wrangler.jsonc'])hash.update(read(join(root,path)));
   const release=manifest.name+'-'+hash.digest('hex').slice(0,12);
   writeFileSync(join(out,'build.json'),JSON.stringify({hashes:[...hashes].join(' '),release}));
   console.log(files.size+' public assets · '+release);

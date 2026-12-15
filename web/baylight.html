@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="robots" content="noindex">
+  <title>Baylight · Skyport</title>
+  <link rel="icon" href="icons/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="baylight/fonts/Geist-SemiBold.woff2" crossorigin>
+  <link rel="stylesheet" href="baylight/style.css">
+  <link rel="modulepreload" href="baylight/game.js">
+  <link rel="modulepreload" href="baylight/arena.js">
+  <link rel="modulepreload" href="baylight/art.js">
+  <script type="module" src="baylight/app.js"></script>
+</head>
+<body>
+  <header>
+    <button class="icon" id="back" aria-label="Back to Skyport" data-icon="back"></button>
+    <a class="brand" href="/c3/" id="brand" hidden><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z"/></svg>Skyport <b>C3</b></a>
+    <nav id="modes" aria-label="Game" hidden><a id="raceTab" href="/c3/">Race</a><a id="bayTab" href="/c3/baylight" aria-current="page">Baylight</a></nav>
+    <h1 id="title">Baylight</h1>
+    <span id="connection" hidden role="status"></span>
+    <div class="tools">
+      <button id="room" title="Room options" aria-label="Room options" data-icon="people" hidden><b id="code"></b></button>
+      <button id="screen" aria-label="Projector view" title="Projector view" aria-pressed="false" class="icon" data-icon="expand" hidden></button>
+      <button id="sound" aria-label="Sound" title="Sound" aria-pressed="false" class="icon" data-icon="mute"></button>
+      <button id="help" aria-label="How to play" title="How to play" data-icon="help" class="icon"></button>
+    </div>
+  </header>
+
+  <main>
+    <section id="stage" aria-label="Beacon map">
+      <div id="score" hidden>
+        <div class="points atk"><i data-icon="dart"></i><span>Attack</span><b id="flipped">0</b><small>flipped</small></div>
+        <div id="round"><span id="wave">Wave 1 / 3</span><time id="clock">1:12</time></div>
+        <div class="points def"><i data-icon="shield"></i><span>Defence</span><b id="held">3</b><small>held</small></div>
+        <div id="elapsed" aria-hidden="true"><i></i></div>
+      </div>
+      <div id="field">
+        <canvas id="sea" aria-hidden="true"></canvas>
+        <canvas id="motion" aria-hidden="true"></canvas>
+        <button class="beacon" aria-pressed="false"><span>Pearl</span><i></i><em hidden></em></button>
+        <button class="beacon" aria-pressed="false"><span>Bloom</span><i></i><em hidden></em></button>
+        <button class="beacon" aria-pressed="false"><span>Crown</span><i></i><em hidden></em></button>
+        <div id="announce" hidden role="status"><strong></strong><span></span></div>
+        <div id="notice" hidden role="status"></div>
+        <div id="ticker" hidden></div>
+      </div>
+    </section>
+
+    <aside id="panel" aria-label="Game controls">
+      <section id="intro" class="stack">
+        <div class="heading"><h2>Pick a side</h2><span class="tag">Tower defence</span></div>
+        <div class="seg" id="roles" role="group" aria-label="Choose a side">
+          <button id="attack" data-icon="dart" aria-pressed="true">Attack</button>
+          <button id="defend" data-icon="shield" aria-pressed="false">Defence</button>
+        </div>
+        <div id="pieces" aria-hidden="true">
+          <figure><canvas></canvas><figcaption></figcaption></figure>
+          <figure><canvas></canvas><figcaption></figcaption></figure>
+          <figure><canvas></canvas><figcaption></figcaption></figure>
+        </div>
+        <p id="mission">Send light drones to turn two beacons amber.</p>
+        <div class="row">
+          <button class="primary" id="practice">Play vs CPU</button>
+          <button id="friends" data-icon="people">Play together</button>
+        </div>
+        <a id="watchLink" class="textLink" target="_blank" rel="noopener" href="/c3/baylight">Watch on C3 <i data-icon="arrow"></i></a>
+      </section>
+      <section class="stack" id="waiting" hidden>
+        <div class="heading"><h2 id="waitingTitle">Invite players</h2><span class="tag" id="count">0 / 5</span></div>
+        <div id="quick" hidden>
+          <div id="quickQR"></div>
+          <div><strong id="quickCode"></strong><p>Scan to play or enter the room code in Baylight.</p>
+            <a class="joinLink textLink" target="_blank" rel="noopener">Join as a player <i data-icon="arrow"></i></a>
+          </div>
+        </div>
+        <div class="row" id="waitTools">
+          <button id="share" data-icon="invite">Invite</button>
+          <button id="switch" data-icon="swap">Swap side</button>
+          <button id="demo" data-icon="play" class="primary">Run demo</button>
+        </div>
+      </section>
+
+      <section id="controls" class="stack" hidden>
+        <div class="heading">
+          <h2 id="focusName">Bloom</h2>
+          <span class="tag" id="mySide"></span>
+          <div class="energy"><b id="bank"></b><div class="meter"><i></i></div></div>
+        </div>
+        <div id="hand" role="group" aria-label="Play a card in the selected lane">
+          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
+          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
+          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
+        </div>
+        <p id="coach">Tap a lane, then a card.</p>
+      </section>
+
+      <section id="watching" class="stack" hidden>
+        <div class="heading"><h2 id="monitor">First light</h2><span class="tag" id="heat"></span>
+          <button id="stopDemo" hidden>End demo</button>
+        </div>
+        <div id="banks">
+          <div class="energy atk"><span>Attack</span><div class="meter"><i></i></div><b></b></div>
+          <div class="energy def"><span>Defence</span><div class="meter"><i></i></div><b></b></div>
+        </div>
+        <div id="laneInfo"></div>
+      </section>
+
+      <section id="result" class="stack" hidden>
+        <div class="heading"><h2 id="winner"></h2><span id="duration" class="tag"></span></div>
+        <p id="why"></p>
+        <div id="decisive"></div>
+        <dl id="totals">
+          <div><dt>Launched</dt><dd id="launched"></dd></div>
+          <div><dt>Stopped</dt><dd id="stopped"></dd></div>
+          <div><dt>Points saved</dt><dd id="saved"></dd></div>
+        </dl>
+        <div class="row">
+          <button id="review" data-icon="play">Replay</button>
+          <button id="again" class="primary">Play again</button>
+        </div>
+        <button id="swapAgain" data-icon="swap">Rematch with sides swapped</button>
+        <p id="pending" hidden>Waiting for the host to open a rematch.</p>
+      </section>
+      <section id="playback" hidden class="stack">
+        <div class="heading"><h2>Round replay</h2><button id="exitReplay" data-icon="close">Results</button></div>
+        <div class="row">
+          <button id="play" class="icon" aria-label="Pause replay" data-icon="pause"></button>
+          <input id="scrub" type="range" aria-label="Round timeline" min="0" step="1">
+          <time id="cursor"></time>
+        </div>
+        <button id="moment" data-icon="skip">Jump to finish</button>
+      </section>
+      <div id="tabs" role="group" aria-label="Live details" hidden>
+        <button id="activity" aria-pressed="true">Match log</button>
+        <button id="teams" aria-pressed="false">Teams</button>
+      </div>
+      <div id="participants" hidden>
+        <div class="heading"><h3>Teams</h3><small id="legend"></small></div>
+        <ol id="roster"></ol>
+      </div>
+      <section id="checks" class="stack" hidden>
+        <p id="instruction"></p>
+        <div class="row">
+          <button id="ready">Ready</button>
+          <button id="start" class="primary" hidden>Start round</button>
+        </div>
+      </section>
+      <section id="feed" hidden><h3 id="feedTitle">Match log</h3><ol id="events"></ol></section>
+      <section id="recover" class="stack" hidden>
+        <h2>Room unavailable</h2><p id="error"></p>
+        <button class="primary" id="retry">Reconnect</button>
+        <button id="another">Watch another room</button>
+        <a class="textLink" id="openBoard" target="_blank" rel="noopener">Watch on C3</a>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="lobby" aria-labelledby="lobbyTitle">
+    <div class="heading"><h2 id="lobbyTitle">Play together</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+    <div class="stack">
+      <label for="nickname" id="nameLabel">Player name<input id="nickname" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
+      <label for="roomInput">Room code<input id="roomInput" placeholder="6 characters" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <button id="join" class="primary">Join room</button>
+      <button id="create">Create a room</button>
+      <p id="joinInfo">Up to five players. Each side shares its charge.</p>
+      <small id="privacy">People with the code can see your player name and plays.</small>
+    </div>
+  </dialog>
+  <dialog id="invite" aria-labelledby="shareTitle">
+    <div class="heading"><h2 id="shareTitle">Invite players</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+    <div class="stack">
+      <div id="qr"></div>
+      <strong id="shareCode"></strong>
+      <input id="url" aria-label="Player link" readonly>
+      <button id="copy" class="primary" data-icon="copy">Copy player link</button>
+      <a id="roleLink" target="_blank" rel="noopener" class="textLink"></a>
+      <button id="change">Watch another room</button>
+    </div>
+  </dialog>
+  <dialog id="rules" aria-labelledby="ruleTitle">
+    <div class="heading"><h2 id="ruleTitle">How to play</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+    <p>Three waves. 72 seconds. Drones in flight get to land after time runs out. Each beacon starts with five blue lights.</p>
+    <p><b>Tap a lane, then a card.</b> Your team shares ten charge. It refills faster each wave. You can play once a second. Dots by a beacon show which lane your teammates selected.</p>
+    <div id="guide"></div>
+    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select lanes. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play cards.</p>
+    <button id="got" class="primary">Got it</button>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="leaveTitle">
+    <div class="heading"><h2 id="leaveTitle">Leave this round?</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+    <p id="leaving"></p>
+    <div class="row"><button class="close">Stay</button><button id="leave" class="primary">Leave</button></div>
+  </dialog>
+  <noscript>Enable JavaScript to play Baylight.</noscript>
+</body>
+</html>

@@ -5,6 +5,22 @@ if (query.has('scenario') || query.has('style')) {
   location.replace('classic.html' + location.search + location.hash);
 } else {
   const get = id => document.getElementById(id);
+  // Baylight only needs a 2D canvas. It can launch while the city is loading.
+  const baylight = get('baylight');
+  baylight.onclick = () => {
+    // WebKit cancels the module graph or map fetch when the player leaves
+    // immediately. The departing page should never flash a city load error.
+    baylight.dataset.leaving = 'true';
+    location.assign('baylight.html');
+  };
+  addEventListener('pageshow', event => {
+    if (!event.persisted || !baylight.dataset.leaving) return;
+    delete baylight.dataset.leaving;
+    if (get('launch').disabled) location.reload();
+  });
+  const alternate = baylight.cloneNode(true);
+  alternate.id = 'play-baylight';
+  alternate.onclick = baylight.onclick;
   const options = get('options');
   get('openOptions').onclick = () => options.showModal();
   get('closeOptions').onclick = () => options.close();
@@ -14,7 +30,8 @@ if (query.has('scenario') || query.has('style')) {
     if (event.clientX < box.left || event.clientX > box.right ||
         event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
-  import('../skyport/fly.js').catch(error => {
+  import('../skyport/fly.js').then(() => get('modeChoices').append(alternate)).catch(error => {
+    if (baylight.dataset.leaving) return;
     document.body.classList.remove('loading');
     console.error(error);
     get('fault').hidden = false;

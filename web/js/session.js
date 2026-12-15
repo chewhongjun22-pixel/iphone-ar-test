@@ -19,10 +19,10 @@ export async function copy(text){
   try{await navigator.clipboard.writeText(text);return true}catch{return false}
 }
 export class Session {
-  constructor({code,role,create=false,name,gentle=false,onState,onLink,onError}){
+  constructor({code,role,create=false,name,gentle=false,mode='race',team,onState,onLink,onError}){
     if(!validCode(code))throw Error('A six-character room code is required.');
-    this.code=code;this.key=role+'.'+code;this.resume=create?'':stored.get(this.key);
-    this.join={type:'join',v:1,role,create,name,gentle};
+    this.code=code;this.key=(mode==='baylight'?'baylight.':'')+role+'.'+code;this.resume=create?'':stored.get(this.key);
+    this.join={type:'join',v:1,role,create,name,gentle,mode,team};
     this.onState=onState;this.onLink=onLink;this.onError=onError;
     this.status='';this.attempt=0;this.offset=0;this.rtt=null;this.id='';this.host=false;
     this.open();
@@ -83,7 +83,7 @@ export class Session {
         if(this.rtt==null)this.offset=m.now-Date.now();
         this.state=m;this.onState(m,this);
       }else if(m.type==='error'){
-        if(m.fatal)this.fail(m.message);
+        if(m.fatal)this.fail(m.message,true,m.otherMode);
         else this.onError(m.message,false);
       }
     };
@@ -106,14 +106,23 @@ export class Session {
     if(!this.connected||w?.readyState!==1||w.bufferedAmount>16000)return false;
     w.send(JSON.stringify(msg));return true;
   }
-  fail(message,forget=true){
+  fail(message,forget=true,otherMode){
     this.stop(false);
     if(forget)stored.set(this.key,'');
-    this.onError(message,true);
+    this.onError(message,true,otherMode);
   }
   stop(leave=true){
     if(leave){this.send({type:'leave'});stored.set(this.key,'')}
     this.stopped=true;clearInterval(this.pulse);clearTimeout(this.retry);
     this.ws?.close();this.ws=null;this.status='closed';
+  }
+}
+
+// C3 keeps each game's room in this tab while switching between the two boards.
+export function linkGames(mode,code){
+  stored.set('board.'+mode,code);
+  for(const [key,id,base] of [['race','raceTab','/c3/'],['baylight','bayTab','/c3/baylight']]){
+    const value=stored.get('board.'+key);
+    if(validCode(value))document.getElementById(id).href=base+'?room='+value;
   }
 }

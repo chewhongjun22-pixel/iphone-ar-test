@@ -1,0 +1,146 @@
+import {callsign,GRACE,CAPACITY} from './room.mjs';
+import {STEP,state,step,cpu,dispatch} from '../web/baylight/game.js';
+
+const team=n=>n===0||n===1;
+const lane=n=>Number.isInteger(n)&&n>=0&&n<3;
+const fresh=()=>({ready:false,seq:-1,focus:-1,lastFocus:0});
+const reset=()=>({phase:'lobby',startAt:0,endAt:0,demo:false,orders:[],game:state(),auto:[false,false],seed:1});
+
+// One code, one match. The room owns time, teams, shared energy and every
+// accepted move. The two spectator roles never occupy a playable seat.
+export class BaylightRoom {
+  constructor(saved){
+    Object.assign(this,{mode:'baylight',host:null,pilots:[],revision:0,heat:1,...reset()},saved);
+  }
+  save(){return structuredClone({...this})}
+  get active(){return this.phase==='countdown'||this.phase==='playing'}
+  get captain(){return this.pilots.find(p=>p.online)?.id??null}
+  get canStart(){
+    return this.phase==='lobby'&&this.pilots.length>0&&this.pilots.every(p=>p.online&&p.ready)&&
+      (this.pilots.length===1||this.pilots.some(p=>p.team!==this.pilots[0].team));
+  }
+  reset(next=false,swap=false){
+    if(next){
+      this.heat++;
+      this.pilots=this.pilots.filter(p=>p.online);
+    }
+    Object.assign(this,reset());
+    for(const p of this.pilots){
+      Object.assign(p,fresh());
+      if(swap)p.team=1-p.team;
+    }
+    this.revision++;
+  }
+  join(m,now,token){
+    this.advance(now);
+    if(m.create!==undefined&&typeof m.create!=='boolean')return {error:'Invalid room request.'};
+    if(m.role==='watch'){
+      if(m.create&&this.host)return {error:'Room code already in use.'};
+      if(m.create)this.host=token;
+      return {id:'watch',host:!!this.host&&(this.host===m.resume||m.create===true)};
+    }
+    if(m.role!=='pilot')return {error:'Choose a team or spectate.'};
+    const back=this.pilots.find(p=>p.token===m.resume&&(p.online||p.until>now));
+    if(back){
+      back.online=true;back.seq=-1;back.until=0;
+      if(this.active)this.auto[back.team]=false;
+      this.revision++;
+      return {id:back.id};
+    }
+    if(m.resume)return {error:'Seat expired. Rejoin for the next round.'};
+    const name=callsign(m.name);
+    if(!/[\p{L}\p{N}]/u.test(name))return {error:'Add a letter or number to your name.'};
+    if(!team(m.team))return {error:'Choose Attack or Defence.'};
+    const reopen=this.phase==='results'&&!this.pilots.some(p=>p.online||p.until>now);
+    if(!this.demo&&!reopen&&this.phase!=='lobby')return {error:'Round in play. Watch on C3 or join the next round.'};
+    if(reopen||this.demo)this.reset(reopen&&!this.demo);
+    if(this.pilots.length>=CAPACITY)return {error:'All five seats are taken. Watch on C3.'};
+    if(this.pilots.some(p=>p.name.toLowerCase()===name.toLowerCase()))return {error:'Name in use. Choose another.'};
+    const p={id:crypto.randomUUID().slice(0,12),token,name,team:m.team,online:true,until:0,...fresh()};
+    this.pilots.push(p);this.revision++;
+    return {id:p.id};
+  }
+  disconnect(id,now,leave=false){
+    this.advance(now);
+    const p=this.pilots.find(p=>p.id===id&&p.online);
+    if(!p)return;
+    p.online=false;p.ready=false;p.focus=-1;p.until=leave?0:now+GRACE;
+    if(this.phase==='countdown')this.reset();
+    if(this.phase==='lobby'&&leave)this.pilots.splice(this.pilots.indexOf(p),1);
+    if(this.phase==='playing'&&!this.pilots.some(u=>u.team===p.team&&u.online)){
+      this.auto[p.team]=true;
+    }
+    this.revision++;
+  }
+  begin(now,demo=false){
+    this.phase='countdown';this.startAt=now+3000;this.demo=demo;
+    this.auto=[0,1].map(t=>!this.pilots.some(p=>p.team===t&&p.online));
+    this.seed=now%65536;
+    this.revision++;
+  }
+  command(actor,m,now){
+    this.advance(now);
+    const p=this.pilots.find(u=>u.id===actor.id&&u.online);
+    const host=actor.host||p&&p.id===this.captain;
+    switch(m.type){
+      case 'team':
+        if(!p||this.phase!=='lobby'||!team(m.team)||m.team===p.team)return;
+        p.team=m.team;p.ready=false;this.revision++;return;
+      case 'ready':
+        if(!p||typeof m.ready!=='boolean')return;
+        if(this.phase==='countdown'&&!m.ready)return this.reset();
+        if(this.phase!=='lobby'||p.ready===m.ready)return;
+        p.ready=m.ready;this.revision++;return;
+      case 'demo':
+        if(!actor.host||this.phase!=='lobby'||this.pilots.length)return 'Demo requires an empty host room.';
+        this.begin(now,true);return;
+      case 'end-demo':
+        if(actor.host&&this.demo)this.reset();
+        return;
+      case 'start':
+        if(!host)return 'Only the host or first player can start.';
+        if(!this.canStart)return 'Wait for ready checks and a player on each side.';
+        this.begin(now);return;
+      case 'rematch':
+        if(!host||this.phase!=='results')return 'Wait for the host to open a rematch.';
+        this.reset(!this.demo,m.swap===true);return;
+      case 'focus':
+        if(!p||this.phase!=='playing'||m.heat!==this.heat||!lane(m.lane)||m.lane===p.focus||now-p.lastFocus<180)return;
+        p.focus=m.lane;p.lastFocus=now;return;
+      case 'play':{
+        if(!p||this.phase!=='playing'||m.heat!==this.heat||!Number.isSafeInteger(m.seq)||m.seq<=p.seq)return;
+        p.seq=m.seq;
+        const error=dispatch(this.game,this.orders,p.id,p.team,m.card,m.lane);
+        if(error)return error;
+        p.focus=m.lane;this.revision++;return;
+      }
+    }
+  }
+  advance(now){
+    for(const p of [...this.pilots]){
+      if(!p.online&&p.until&&now>=p.until){
+        p.until=0;
+        if(this.phase==='lobby')this.pilots.splice(this.pilots.indexOf(p),1);
+        this.revision++;
+      }
+    }
+    if(!this.active||now<this.startAt)return;
+    if(this.phase==='countdown'){this.phase='playing';this.revision++}
+    const g=this.game,goal=Math.floor((now-this.startAt)/STEP);
+    // The last launch lands within eight seconds after the third wave.
+    while(g.tick<goal&&g.winner===null){
+      step(g);
+      for(const t of [0,1])if(this.auto[t])cpu(g,this.orders,t,this.seed);
+    }
+    if(g.winner!==null){
+      this.phase='results';this.endAt=this.startAt+g.tick*STEP;this.revision++;
+    }
+  }
+  snapshot(now){
+    const players=this.pilots.map(({id,name,online,until,ready,team,focus})=>({id,name,online,until,ready,team,focus}));
+    return {type:'state',mode:this.mode,phase:this.phase,heat:this.heat,revision:this.revision,
+      startAt:this.startAt,endAt:this.endAt,now,captain:this.captain,canStart:this.canStart,
+      players,auto:this.auto,demo:this.demo,game:this.game,
+      orders:this.phase==='results'?this.orders:undefined};
+  }
+}

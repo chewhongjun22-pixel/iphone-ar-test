@@ -24,7 +24,7 @@ button, #classic { font-variation-settings: "wght" 600; }
 #flightForm { width: min(44vw,480px); grid-row: 2; padding-block: 24px; }
 #hangar h1 { font-size: clamp(42px,6vw,84px); margin: 9px 0 24px; letter-spacing: -.04em; }
 #hangar .cityName { display: block; color: var(--light); margin-top: 4px; font: 500 16px/1.25 "DM Sans",sans-serif; letter-spacing: 0; }
-#missions { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+#missions { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
 #missions button {
   flex-direction: column; justify-content: center; gap: 6px;
   height: 80px; padding: 0 2px; font-size: 15px; line-height: 1.2;

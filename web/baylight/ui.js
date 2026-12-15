@@ -1,0 +1,107 @@
+import {drawCard} from './arena.js';
+import {cards} from './game.js';
+
+export const el=id=>document.getElementById(id);
+export const show=(id,on)=>{el(id).hidden=!on};
+export function txt(element,value){
+  const node=typeof element==='string'?el(element):element;
+  if(node.textContent!==String(value))node.textContent=value;
+}
+export function tag(name,text,cls){
+  const e=document.createElement(name);
+  if(cls)e.className=cls;
+  if(text!=null)e.textContent=text;
+  return e;
+}
+const paths={
+  back:'M20 12H4m7 7-7-7 7-7',
+  arrow:'M6 18 18 6M7 6h11v11',
+  people:'M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M9 10a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7M16 4a3 3 0 0 1 0 6m2 4q4 1 4 6',
+  expand:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
+  shrink:'M9 4v5H4m11-5v5h5m0 6h-5v5M4 15h5v5',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3m0 3v.2',
+  sound:'M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12',
+  mute:'M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5',
+  dart:'M12 2 3 21l9-5 9 5zM12 16v-5',
+  shield:'M12 2 3 6v5q0 6 9 11 9-5 9-11V6zM8 12l3 3 5-6',
+  invite:'M14 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2m6-10a4 4 0 1 0 0-8 4 4 0 1 0 0 8M15 11h7m-3.5-3.5v7',
+  swap:'M3 7h17l-4-4M21 17H4l4 4',play:'M6 3v18l14-9z',pause:'M8 4v16m8-16v16',
+  skip:'M4 4v16l12-8zM20 4v16',
+  close:'M5 5l14 14M19 5 5 19',
+  copy:'M9 9h12v12H9zM5 15H3V3h12v2'
+};
+export function icon(node,name){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  for(const [k,v] of Object.entries({d:paths[name],stroke:'currentColor','stroke-width':'1.9','stroke-linecap':'round','stroke-linejoin':'round',fill:'none'}))path.setAttribute(k,v);
+  svg.append(path);
+  node.querySelector('svg')?.remove();
+  node.prepend(svg);
+  return node;
+}
+export const teamBadge=team=>icon(tag('i',null,team?'def':'atk'),team?'shield':'dart');
+export function label(id,title,name){
+  const node=el(id);
+  if(node.dataset.label===title)return;
+  node.dataset.label=title;node.textContent=title;
+  if(name)icon(node,name);
+}
+export function pressed(id,on){el(id).setAttribute('aria-pressed',String(on))}
+let timer;
+export function notice(text){
+  clearTimeout(timer);txt('notice',text);show('notice',!!text);
+  timer=setTimeout(()=>show('notice',false),2200);
+}
+
+const params=new URLSearchParams(location.search);
+let audio,enabled=params.has('sound')?params.get('sound')==='1':matchMedia('(pointer: coarse)').matches;
+export function chime(key){
+  if(!enabled||!audio||audio.state!=='running'||document.hidden)return;
+  const notes={
+    select:[540],launch:[330,494],defend:[659,523],start:[392,523,784],count:[392],
+    hit:[330,220],catch:[740],flip:[440,554,659],wave:[523,698],win:[392,523,659,784,1046],end:[494,392,330]
+  }[key];
+  if(!notes)return;
+  const start=audio.currentTime,short=key==='select'||key==='catch';
+  notes.forEach((hz,j)=>{
+    const t=start+j*.094,o=audio.createOscillator(),env=audio.createGain();
+    o.type=key==='launch'||key==='hit'?'triangle':'sine';
+    o.frequency.value=hz;
+    env.gain.setValueAtTime(.0001,t);
+    env.gain.exponentialRampToValueAtTime(short?.027:.075,t+.012);
+    env.gain.exponentialRampToValueAtTime(.0001,t+(short?.115:.37));
+    o.connect(env);env.connect(audio.destination);o.start(t);o.stop(t+.39);
+  });
+}
+function unlock(){
+  if(!enabled)return;
+  try{
+    audio??=new AudioContext();
+    if(audio.state!=='running')audio.resume().catch(()=>{});
+  }catch{enabled=false;updateSound()}
+}
+function updateSound(){
+  pressed('sound',enabled);icon(el('sound'),enabled?'sound':'mute');
+  el('sound').title=enabled?'Mute sound':'Enable sound';
+}
+export function initUI(){
+  for(const node of document.querySelectorAll('[data-icon]'))icon(node,node.dataset.icon);
+  for(const button of document.querySelectorAll('.close'))button.onclick=()=>button.closest('dialog').close();
+  el('help').onclick=()=>el('rules').showModal();
+  el('got').onclick=()=>el('rules').close();
+  cards.forEach((card,i)=>{
+    if(i%3===0)el('guide').append(tag('h3',i?'Defence · Keep two beacons blue':'Attack · Turn two beacons amber',i?'def':'atk'));
+    const row=tag('div'),img=tag('canvas'),p=tag('p');
+    drawCard(img,i);p.append(tag('b',card.name+' · '+card.cost+' charge. '),card.info);
+    row.append(img,p);el('guide').append(row);
+  });
+  updateSound();
+  document.addEventListener('pointerdown',unlock);
+  document.addEventListener('keydown',unlock);
+  el('sound').onclick=()=>{
+    enabled=!enabled;unlock();updateSound();
+    if(enabled)chime('select');
+  };
+}

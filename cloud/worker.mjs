@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { RaceRoom, ROOM_TTL } from './room.mjs';
+import { BaylightRoom } from './baylight.mjs';
 import { decodeField } from './terrain.mjs';
 import terrain from './generated/field.json';
 import build from './generated/build.json';
@@ -39,8 +40,9 @@ export default {
     if(!/^\/(?:ar|c3)(?:\/|$)/.test(path))return deny(404,'Not found');
     if(path==='/ar'||path==='/c3'){url.pathname+='/';return Response.redirect(url.href,308)}
     if(path==='/ar/'||path==='/c3/')url.pathname+='index.html';
+    if(path==='/c3/baylight'||path==='/c3/baylight/')url.pathname='/c3/baylight.html';
     const response=await env.ASSETS.fetch(new Request(url,req));
-    return secure(response,url,path.startsWith('/ar/'));
+    return secure(response,url,path.startsWith('/ar/')&&!path.startsWith('/ar/baylight'));
   }
 };
 
@@ -49,7 +51,10 @@ const close=(ws,code,reason)=>{try{ws.close(code,reason)}catch{}};
 const validCode=code=>code===1000||code>=3000&&code<=4999?code:1000;
 
 // A room has its own Cloudflare event loop and its own clock. No shared
-// registry of pilots or rooms. Only countdown and active racing run a timer.
+// registry of pilots or rooms. Only a countdown or active game runs a timer.
+function openGame(saved,mode=saved?.mode){
+  return mode==='baylight'?new BaylightRoom(saved):new RaceRoom(flightField??=decodeField(terrain),saved);
+}
 export class RaceHub extends DurableObject {
   constructor(ctx,env){
     super(ctx,env);
@@ -62,7 +67,7 @@ export class RaceHub extends DurableObject {
       const stored=await ctx.storage.get('race');
       this.alarmAt=(await ctx.storage.getAlarm())??Infinity;
       if(stored){
-        this.game=new RaceRoom(flightField??=decodeField(terrain),stored.game);
+        this.game=openGame(stored.game);
         this.expires=stored.expires;
         this.revision=this.game.revision;
       }
@@ -95,8 +100,8 @@ export class RaceHub extends DurableObject {
     this.schedule(now+10000);
     return new Response(null,{status:101,webSocket:client});
   }
-  reject(ws,reason){
-    say(ws,{type:'error',message:reason,fatal:true});
+  reject(ws,reason,otherMode){
+    say(ws,{type:'error',message:reason,fatal:true,otherMode});
     this.drop(ws,Date.now());
     close(ws,4003,'Join rejected');
   }
@@ -113,12 +118,19 @@ export class RaceHub extends DurableObject {
       if(m.type!=='join'||m.v!==1)return this.reject(ws,'Refresh to use the latest version of Skyport.');
       if(!this.game&&m.create!==true)return this.reject(ws,'Room not found. Check the six-character code.');
       if(this.game&&m.create===true)return this.reject(ws,'That room code is already in use.');
+      const mode=m.mode??'race';
+      if(!['race','baylight'].includes(mode))return this.reject(ws,'Unknown game mode.');
+      if(this.game&&(this.game.mode??'race')!==mode){
+        const other=this.game.mode??'race';
+        return this.reject(ws,other==='race'?'This is a Race room. Open Race to join.':
+          'This is a Baylight room. Open Baylight to join.',other);
+      }
       // Leave capacity for every pilot and a replacement socket during reload.
       if(m.role==='watch'&&[...this.clients.values()].filter(c=>c.id==='watch').length>=18){
         return this.reject(ws,'The spectator gallery is full. Try again later.');
       }
       // A failed first join must never reserve a room or create a storage record.
-      const game=this.game??new RaceRoom(flightField??=decodeField(terrain));
+      const game=this.game??openGame(undefined,mode);
       const token=crypto.randomUUID();
       const result=game.join(m,now,token);
       if(result.error)return this.reject(ws,result.error);
@@ -182,7 +194,7 @@ export class RaceHub extends DurableObject {
         try{ws.send(packet)}catch{}
       }
     }
-    if(g.active&&!this.timer)this.timer=setInterval(()=>this.sync(Date.now(),true),80);
+    if(g.active&&!this.timer)this.timer=setInterval(()=>this.sync(Date.now(),true),g.mode==='baylight'?100:80);
     if(!g.active&&this.timer){clearInterval(this.timer);this.timer=null}
     for(const p of g.pilots)if(!p.online&&p.until)this.schedule(p.until);
     if(this.clients.size)this.schedule(now+20000);

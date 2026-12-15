@@ -132,8 +132,8 @@ try {
       count++;
     }
   }
-  const games=['tour','race'];
-  assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission)),games);
+  const games=['tour','race','baylight'];
+  assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission||b.id)),games);
   assert.equal(await page.locator('#missions [aria-pressed=true]').getAttribute('data-mission'),'tour');
   assert.equal(await page.locator('#launch').innerText(),'Start tour');
   await measure('hangar');

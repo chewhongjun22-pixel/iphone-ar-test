@@ -211,3 +211,12 @@ body.projector #standings{display:flex;align-items:center;left:var(--edge);top:m
 @media(max-width:650px){#broadcastOrder li:nth-child(n+2){display:none}#broadcastOrder li{font-size:14px}}
 body.projector nav{opacity:.55}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.games{display:flex;align-items:center;background:#ecf0f3;border-radius:9px;padding:3px;gap:3px}
+.games a{display:grid;place-items:center;font-weight:700;font-size:14px;min-height:38px;border-radius:7px;padding:0 16px;color:var(--muted);text-decoration:none}
+.games a[aria-current]{color:var(--ink);background:white;box-shadow:0 0 0 1px #0001,0 1px 2px #0001}
+.games a:hover{color:var(--blue)}
+@media(max-width:990px){.location{display:none}}
+@media(max-width:820px){header{gap:10px}.games a{padding-inline:10px}.brand{font-size:15px;gap:4px}.brand svg{width:25px}#share span{display:none}}
+@media(max-width:665px){.brand{display:none}.games a{padding-inline:9px}#room{padding-inline:8px;gap:4px}.tools{margin-left:auto}#link{margin-left:2px}}
+@media(max-width:380px){header{padding-inline:6px;gap:5px}#link{margin:0 3px}.games a{font-size:13px;padding-inline:7px}#room b{letter-spacing:.03em}}

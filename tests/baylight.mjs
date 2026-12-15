@@ -1,0 +1,188 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {state,step,play,replay,highlights,dispatch,cpu,HEALTH,LAST,WAVE,STEP} from '../web/baylight/game.js';
+import {BaylightRoom} from '../cloud/baylight.mjs';
+import {GRACE} from '../cloud/room.mjs';
+
+const then=1234500;
+const moves=(g,n)=>{for(let i=0;i<n;i++)step(g)};
+const add=(room,i,t=then,side=i%2)=>room.join({name:'Crew '+i,role:'pilot',team:side},t,'private-'+i);
+function group(n=5){
+  const room=new BaylightRoom(),host=room.join({role:'watch',create:true},then,'control-token');
+  const players=Array.from({length:n},(_,i)=>add(room,i));
+  const watch=room.join({role:'watch'},then,'guest-token');
+  return {room,host,players,watch};
+}
+function ready(room,players,at=then){
+  for(const p of players)room.command(p,{type:'ready',ready:true},at);
+}
+const act=(card,lane,seq=1)=>({type:'play',card,lane,heat:1,seq});
+
+test('Baylight rejects wrong-side cards, invalid lanes and team charge overdrafts',()=>{
+  const g=state(),original=structuredClone(g);
+  for(const kind of [-1,3,77,1.1,'1',null,{},NaN]){
+    assert.ok(play(g,'u',0,kind,0));assert.ok(play(g,'u',0,0,kind));
+  }
+  assert.ok(play(g,'u',1,2,1));assert.deepEqual(g,original);
+  assert.equal(play(g,'u',0,2,0),'');
+  assert.match(play(g,'u',0,0,1),/Recharging/);
+  assert.match(play(g,'v',0,2,1),/charge/);
+  assert.equal(play(g,'v',0,0,0),'');
+  assert.deepEqual(g.charge,[0,700]);
+  moves(g,20);
+  assert.deepEqual(g.charge,[140,840]);
+});
+test('The three towers can stop a dart, a whole swarm or a heavy delivery',()=>{
+  for(const [drone,tower,count] of [[0,3,1],[1,4,4],[2,5,1]]){
+    const g=state();
+    play(g,'a',0,drone,2);
+    if(tower===5)moves(g,30);
+    play(g,'b',1,tower,2);
+    moves(g,80);
+    assert.equal(g.lanes[2].hp,HEALTH);assert.equal(g.score.stopped,count);
+    assert.equal(g.stats.b.stops,count);assert.equal(g.score.saved,drone===2?3:count);
+  }
+});
+test('Towers expire and can be upgraded once. Shields must recharge before reuse',()=>{
+  const g=state();g.charge[1]=1000;
+  assert.equal(play(g,'p',1,3,1),'');
+  moves(g,10);assert.equal(play(g,'p',1,3,1),'');
+  assert.equal(g.lanes[1].pulse.level,2);
+  moves(g,10);assert.match(play(g,'p',1,3,1),/level 2/);
+  play(g,'p',1,5,0);moves(g,70);
+  assert.equal(g.lanes[0].shield,null);assert.equal(g.lanes[1].pulse,null);
+  assert.match(play(g,'p',1,5,0),/recharging/);
+  moves(g,40);assert.equal(play(g,'p',1,5,0),'');
+});
+test('A final launch plays out and a game cannot change after the outcome',()=>{
+  const g=state();
+  moves(g,LAST-1);assert.equal(play(g,'p',0,2,1),'');step(g);
+  assert.equal(g.winner,null);assert.match(play(g,'p',0,0,0),/flight/);
+  moves(g,90);assert.equal(g.winner,1);assert.equal(g.lanes[1].hp,2);
+  const ended=structuredClone(g);step(g);assert.ok(play(g,'p',0,2,2));assert.deepEqual(g,ended);
+});
+test('Two flipped beacons win. Replays are identical even with many same-tick choices',()=>{
+  const g=state(),orders=[];
+  for(const lane of [0,1]){
+    const order=(id,card)=>assert.equal(dispatch(g,orders,id,0,card,lane),'');
+    order('A',1);order('B',0);moves(g,100);
+  }
+  assert.equal(g.winner,0);assert.equal(g.score.claimed,2);assert.equal(g.lanes[2].hp,HEALTH);
+  assert.deepEqual(replay(orders,g.tick),g);
+});
+test('Seeded rivals obey charge and both teams can win on the current rules',()=>{
+  let attacks=0;
+  for(let seed=1;seed<=100;seed++){
+    const g=state(),orders=[];
+    while(g.winner===null){
+      step(g);cpu(g,orders,0,seed);cpu(g,orders,1,seed);
+      assert.ok(g.tick<LAST+80&&g.charge.every(c=>c>=0&&c<=1000));
+    }
+    attacks+=g.winner===0;
+    assert.ok(orders.length<100);
+    assert.deepEqual(replay(orders,g.tick),g);
+  }
+  assert.ok(attacks>=30&&attacks<=70,'bot matches should remain competitive');
+});
+test('Five seats, both roles, spectators and host permission checks',()=>{
+  const {room,host,players,watch}=group();
+  assert.equal(host.host,true);assert.equal(watch.host,false);
+  assert.match(add(room,5).error,/five/);
+  assert.match(room.command(host,{type:'demo'},then),/empty/);
+  assert.match(room.command(watch,{type:'start'},then),/host/);
+  for(const p of players)room.command(p,{type:'team',team:0},then);
+  ready(room,players);assert.equal(room.canStart,false);
+  room.command(players[3],{type:'team',team:1},then);
+  assert.equal(room.pilots[3].ready,false);
+  ready(room,players);assert.equal(room.canStart,true);
+  room.command(host,{type:'start'},then);
+  assert.match(add(room,5).error,/play/);
+  room.command(players[2],{type:'ready',ready:false},then+2999);
+  assert.equal(room.phase,'lobby');assert.ok(room.pilots.every(p=>!p.ready));
+  ready(room,players,then+4000);
+  room.command(players[0],{type:'start'},then+4100);room.advance(then+7100);
+  for(const msg of [{type:'result',winner:0},{...act(0,0),heat:2},act(4,0),act(0,9)])room.command(players[0],msg,then+7100);
+  room.command(watch,act(0,0),then+7100);
+  assert.equal(room.orders.length,0);
+  room.command(players[0],act(0,0,2),then+7110);
+  room.command(players[0],act(0,1,2),then+8120);
+  assert.equal(room.orders.length,1);
+  assert.doesNotMatch(JSON.stringify(room.snapshot(then+8120)),/private-|token|resume|lastFocus|seq/);
+});
+test('Dropped pilots regain their team and the CPU returns control. Storage restarts keep results and replay',()=>{
+  const {room,host,players}=group(2);ready(room,players);room.command(host,{type:'start'},then);
+  const t=then+3000;
+  room.command(players[0],act(1,0),t+10);
+  room.disconnect(players[1].id,t+100);
+  assert.deepEqual(room.auto,[false,true]);
+  const loaded=new BaylightRoom(JSON.parse(JSON.stringify(room.save())));
+  loaded.advance(t+2300);
+  const back=loaded.join({role:'pilot',resume:'private-1',team:0},t+2400,'other');
+  assert.equal(back.id,players[1].id);
+  assert.deepEqual(loaded.auto,[false,false]);assert.equal(loaded.pilots[1].team,1);
+  loaded.advance(t+90000);
+  const game=loaded.snapshot(t+90000);assert.equal(game.phase,'results');
+  assert.deepEqual(replay(game.orders,game.game.tick),game.game);
+  assert.equal(loaded.command(host,{type:'rematch',swap:true},t+91000),undefined);
+  assert.equal(loaded.heat,2);assert.deepEqual(loaded.pilots.map(p=>p.team),[1,0]);
+  assert.equal(loaded.orders.length,0);assert.equal(loaded.game.score.sent,0);
+});
+test('C3 demo yields immediately to a real seat. A single player can also play CPU',()=>{
+  const {room,host}=group(0);
+  room.command(host,{type:'demo'},then);room.advance(then+6500);
+  assert.ok(room.demo&&room.orders.length>0);
+  const now=then+7100;
+  const first=add(room,0,now,1);
+  assert.equal(room.demo,false);assert.equal(room.phase,'lobby');
+  ready(room,[first],now);room.command(first,{type:'start'},now);
+  assert.deepEqual(room.auto,[true,false]);
+  room.advance(now+3000+WAVE*STEP);
+  assert.ok(room.game.score.sent>0);
+  room.disconnect(first.id,now+30000);
+  room.advance(now+120000);
+  const newPlayer=add(room,2,now+120010);
+  assert.ok(newPlayer.id&&room.canStart===false);assert.equal(room.heat,2);
+  assert.match(room.join({role:'pilot',resume:'private-0'},now+120010+GRACE,'no').error,/expired/);
+});
+
+test('A late viewer can recover the two captures and early defence even after the log rolls over',()=>{
+  const g=state(),orders=[];
+  const send=(id,card,lane)=>assert.equal(dispatch(g,orders,id,Math.floor(card/3),card,lane),'');
+  send('a',1,0);send('d',4,0);
+  moves(g,80);
+  for(const lane of [1,2]){
+    send('a',1,lane);send('b',0,lane);
+    moves(g,100);
+  }
+  assert.equal(g.winner,0);
+  assert.equal(g.events.some(e=>e.key==='catch'),false);
+  const moments=highlights(orders,g.tick);
+  assert.equal(moments[0].key,'flip');
+  assert.deepEqual(moments.filter(e=>e.key==='flip').map(e=>e.lane),[2,1]);
+  const stop=moments.find(e=>e.key==='catch');
+  assert.ok(stop&&stop.actor==='d');
+  for(const e of moments){
+    const at=replay(orders,e.t);
+    assert.ok(at.events.some(event=>event.id===e.id));
+  }
+});
+test('A player-created match has a captain, room isolation, and no guest controller',()=>{
+  const room=new BaylightRoom(),p=add(room,1);
+  const guest=room.join({role:'watch'},then+10,'never-used');
+  assert.equal(room.captain,p.id);
+  assert.equal(guest.host,false);
+  assert.match(room.command(guest,{type:'start'},then+11),/host/);
+  ready(room,[p],then+12);
+  room.command(p,{type:'start'},then+13);
+  assert.deepEqual(room.auto,[true,false]);
+  room.advance(then+3014);
+  const other=new BaylightRoom();
+  assert.equal(other.game.score.sent,0);
+  room.command(p,act(3,1),then+3020);
+  assert.equal(other.game.lanes[1].pulse,null);
+  room.advance(then+200000);
+  assert.equal(room.phase,'results');
+  assert.equal(room.game.winner,0);
+  assert.equal(other.phase,'lobby');
+  assert.equal(other.game.tick,0);
+});
