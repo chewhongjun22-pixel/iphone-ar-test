@@ -21,11 +21,12 @@ The compact model uses the flight scene's daylight water, glazing and four gener
 
 The single Marina route uses a cumulative distance table shared by placement, the phone, C3 and replay. It changes how progress maps to the curve while preserving its endpoints and the duration of each crossing. The ride camera uses a local chord with a small lead and keeps turns continuous across the heading seam. The tests in `tests/baylight-scene.mjs` check 400 steps of a steady run and 128 moving camera entries. A one-eighth viewport swipe after gesture recognition turns the table about 21 degrees horizontally or 12 degrees vertically. A pinch or a close-up pan has its own gesture.
 
-Use Chrome and a locally resolvable installation of `playwright-core`. The baker reads from the bundled Skyport scene and survey. No remote imagery or map service is needed. Preserve the original [OpenStreetMap attribution](https://www.openstreetmap.org/copyright).
+Use Chrome and a locally resolvable installation of `playwright-core`. The baker reads from the bundled Skyport scene and survey. No remote imagery or map service is needed. Preserve the original [OpenStreetMap attribution](https://www.openstreetmap.org/copyright). The startup encoder uses FFmpeg (`FFMPEG` or the system path) and checks every decoded channel before replacing the height file.
 
 ```sh
 npm run build:web
 node scripts/baylight-marina.mjs
+node scripts/baylight-startup.mjs --marina
 npm run build:cloud
 npm test
 ```
