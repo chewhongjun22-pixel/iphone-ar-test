@@ -15,8 +15,8 @@ const {buildCity,HeightField,wallBases}=await import('../public/js/city.js');
 const {buildLandmarks}=await import('../public/js/landmarks.js');
 const {daylight,bakeSun}=await import('../public/js/sunlight.js');
 const {crownAtlas}=await import('../public/js/canopy.js');
-const {streetNetwork,onPadang}=await import('../public/js/civic.js');
-const {drives,walks,trees}=await import('../public/js/civic-plan.js');
+const {streetNetwork,onPadang,contains}=await import('../public/js/civic.js');
+const {drives,walks,trees,shores,basins}=await import('../public/js/civic-plan.js');
 const {dry,northSkyline,cruisePier,vergeTrees}=await import('../public/js/approaches.js');
 const {Vector3}=await import('three');
 hooks.deregister();
@@ -32,6 +32,16 @@ try {
   else globalThis.document=oldDocument;
 }
 const get=name=>city.group.getObjectByName(name);
+
+test('the shoreline index preserves survey edges, islands and open water',()=>{
+  const coast=[[...shores[0],shores[0].at(-2),-12000,shores[0][0],-12000],...shores.slice(1)];
+  function compare(x,z){
+    const land=coast.some(p=>contains(x,z,p))&&!basins.some(p=>contains(x,z,p));
+    assert.equal(dry(x,z),land,'coast at '+x+', '+z);
+  }
+  for(let z=-4096;z<=4608;z+=128)for(let x=-5041;x<8740;x+=188)compare(x,z);
+  for(const p of [...coast,...basins])for(let i=0;i<p.length;i+=2)compare(p[i],p[i+1]);
+});
 
 test('Overlapping wall segments keep the exposed parts and their original facade grid',()=>{
   const a={x:-765.3,y:213.2},b={x:-769.2,y:221.5},c={x:-784.9,y:229.5};

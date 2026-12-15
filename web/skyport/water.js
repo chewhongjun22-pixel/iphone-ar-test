@@ -2,54 +2,10 @@ import * as THREE from 'three';
 import { offshore } from './straits.js';
 import { roofHeight } from './skyline.js';
 
-// One map for the water shader, quays, and the land mask. Red measures
-// shoreline proximity, green stores soft shadows and alpha identifies wet spots.
-// The origin matches uBounds in city.js (west, north in east/south metres).
-export function makeHarbourMap(data) {
-  const size=1024, pixels=new Uint8Array(size*size*4);
-  const [west,south,east,north]=data.meta.bounds;
-  const dx=(east-west)/size, dz=(north-south)/size;
-  const u=x=>(x-west)/dx-.5, v=y=>(north-y)/dz-.5;
-  const clamp=i=>Math.max(0,Math.min(size-1,i));
-  const cross=[];
-  function fill(p) {
-    let lo=size-1,hi=0;
-    for(let i=1;i<p.length;i+=2) {
-      const t=v(p[i]); lo=Math.min(lo,t); hi=Math.max(hi,t);
-    }
-    for(let row=clamp(Math.ceil(lo));row<=clamp(Math.floor(hi));row++) {
-      cross.length=0;
-      for(let i=0,j=p.length-2;i<p.length;j=i,i+=2) {
-        const a=v(p[j+1]),b=v(p[i+1]);
-        if((a>row)!==(b>row))cross.push(u(p[j]+(p[i]-p[j])*(row-a)/(b-a)));
-      }
-      cross.sort((a,b)=>a-b);
-      for(let i=0;i+1<cross.length;i+=2) {
-        const end=clamp(Math.floor(cross[i+1]));
-        for(let col=clamp(Math.ceil(cross[i]));col<=end;col++){
-          pixels[4*(row*size+col)+3]=255;
-        }
-      }
-    }
-  }
-  for(const p of [...data.sea,...data.water]){
-    fill(p);
-    for(let i=0;i<p.length;i+=2) {
-      const j=(i+2)%p.length, ax=p[i],ay=p[i+1],bx=p[j],by=p[j+1];
-      // Ignore the outer edges left by clipping the map to the survey area.
-      if((ax===bx&&(ax===west||ax===east)) || (ay===by&&(ay===north||ay===south)))continue;
-      const x=bx-ax,y=by-ay,len=x*x+y*y||1;
-      const left=clamp(Math.floor(u(Math.min(ax,bx)-40))),right=clamp(Math.ceil(u(Math.max(ax,bx)+40)));
-      const top=clamp(Math.floor(v(Math.max(ay,by)+40))),bottom=clamp(Math.ceil(v(Math.min(ay,by)-40)));
-      for(let row=top;row<=bottom;row++)for(let col=left;col<=right;col++){
-        const a=west+(col+.5)*dx-ax,b=north-(row+.5)*dz-ay;
-        const q=Math.max(0,Math.min(1,(a*x+b*y)/len));
-        const dist=Math.sqrt((a-q*x)**2+(b-q*y)**2);
-        const at=4*(row*size+col);
-        pixels[at]=Math.max(pixels[at],Math.round(255*(1-dist/40)));
-      }
-    }
-  }
+import {harbourSize,harbourPixels} from './site-fields.js';
+
+export function makeHarbourMap(data,pixels=harbourPixels(data)) {
+  const size=harbourSize;
   const map=new THREE.DataTexture(pixels,size,size);
   map.magFilter=map.minFilter=THREE.LinearFilter;
   map.needsUpdate=true;
@@ -141,48 +97,7 @@ export function reflectionStrip({buildings}) {
   return {draw,uniforms};
 }
 
-/**
- * Build a seamless displacement field. Each mode of the spectrum completes
- * an integer number of cycles on the tile. The first two channels carry
- * analytic slopes, the last two height and wind variation.
- * Mip filtering integrates sub-pixel crests to avoid flashes at a distance.
- */
-export function makeWindField() {
-  const n=128, field=new Float32Array(n*n*4);
-  const phase=new Float32Array(n),q=new Float32Array(n);
-  let state=7321;
-  const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
-  for(let k=0;k<48;k++) {
-    const gust=k<8, ky=gust?1+Math.floor(random()*3):8+Math.floor(random()*28);
-    const kx=Math.round(ky*(random()-.5)*(gust?2:.82));
-    const origin=random()*Math.PI*2;
-    const dx=kx/Math.hypot(kx,ky),dy=ky/Math.hypot(kx,ky);
-    for(let x=0;x<n;x++) {
-      const angle=origin+x*kx*2*Math.PI/n;
-      phase[x]=Math.sin(angle); q[x]=Math.cos(angle);
-    }
-    for(let y=0;y<n;y++){
-      const theta=y*ky*2*Math.PI/n, c=Math.cos(theta),s=Math.sin(theta);
-      for(let x=0;x<n;x++){
-        const i=(y*n+x)*4, h=phase[x]*c+q[x]*s;
-        if(gust)field[i+3]+=h;
-        else {
-          const slope=q[x]*c-phase[x]*s;
-          field[i]+=dx*slope; field[i+1]+=dy*slope; field[i+2]+=h;
-        }
-      }
-    }
-  }
-  const data=new Uint8ClampedArray(field.length), gains=[99,25,23,49];
-  for(let i=0;i<data.length;i++)data[i]=127.5+field[i]*gains[i%4];
-  const map=new THREE.DataTexture(new Uint8Array(data.buffer),n,n);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  map.magFilter=THREE.LinearFilter;map.minFilter=THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps=true;
-  map.anisotropy=2;
-  map.needsUpdate=true;
-  return map;
-}
+export {makeWindField} from './atmosphere.js';
 
 // The water, quay and city use the same world coordinates in metres.
 // Surface, sky and reflection colors are composed in linear light.

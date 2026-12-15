@@ -804,7 +804,7 @@ function pavilion({ glass, solid, warm }, building) {
   solid.ring(0xf8f5ea,base.clone().setY(15.82),3.8,.55,20,.02);
 }
 
-export function signatureLandmarks(data, group, anchors, trees, nightHooks, updaters=[]) {
+export function* signatureLayers(data,group,anchors,trees,nightHooks,updaters=[],baked) {
   const L = data.landmarks;
   const parts = { solid: new Faces(), glass: new Faces(), warm: new Faces(), lamp: new Faces(),
     rooms:new Faces(true), leaf:new Faces(true), panes:new Faces(true), wood:new Faces(true), water:new Faces(true), shade:new Faces(true), blossom:new Faces(), steel:new Faces(), rail:new Faces() };
@@ -816,6 +816,7 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
     hotel(parts,132.6,45.45,.435,30.3,25,2);
     hotel(parts,163.95,-53.4,.265,26.6,15.6,3);
   }
+  yield;
   const apple = data.buildings.find(b => b.n === 'Apple Marina Bay Sands');
   if (apple) pavilion(parts,apple);
   for (const b of data.buildings) {
@@ -825,9 +826,11 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
     if (b.n === 'Esplanade Theatres on the Bay' || b.n === 'Esplanade Annexe') esplanadeMall(parts,b);
     if (b.n === 'DBS Foundation Outdoor Theatre') outdoorStage(parts,b);
   }
+  yield;
   if (trees.length) grove(parts,trees,L.skyway);
   if (L.helix) bridge(parts,L.helix,anchors);
   if (L.artScience) museum(parts,data,L.artScience);
+  yield;
 
   const common = { vertexColors: true, side: THREE.DoubleSide };
   const dusk={value:0};
@@ -841,12 +844,13 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
     depthWrite:false,opacity:.45,forceSinglePass:true});
   const mats = { solid, glass, warm, lamp, blossom, steel, rail };
   if(parts.panes.index.length)mats.panes=glaze(new THREE.MeshStandardMaterial({
-    ...common,map:paneGrid(),roughness:.29,metalness:.14}),dusk);
-  if(trees.length)mats.leaf=new THREE.MeshStandardMaterial({...common,map:livingWall(),roughness:.93});
+    ...common,map:paneGrid(baked),roughness:.29,metalness:.14}),dusk);
+  if(trees.length)mats.leaf=new THREE.MeshStandardMaterial({...common,map:livingWall(baked),roughness:.93});
   if(anchors.skypark) {
-    Object.assign(mats,terraceFinishes(common,dusk,updaters));
-    mats.rooms=glaze(new THREE.MeshStandardMaterial({...common,roughness:.24,metalness:.17}),dusk,true);
+    Object.assign(mats,terraceFinishes(common,dusk,updaters,baked));
+    mats.rooms=glaze(new THREE.MeshStandardMaterial({...common,roughness:.24,metalness:.17}),dusk,true,baked);
   }
+  yield;
   for (const [key, out] of Object.entries(parts)) {
     if (out.index.length) group.add(out.mesh(mats[key],'Bay architecture • '+key));
   }

@@ -1537,17 +1537,25 @@ async function start(){
       if(tour)syncMusic();
     });
   }
+  const optionsPanel=byId('options');
+  let idleSince=0;
   function tick(now){
     if(recovery?.open){requestAnimationFrame(tick);return}
     // Room updates arrive independently. Spare the GPU behind the lobby
     // and result cards, but keep AR and the shared countdown at full speed.
-    const idle=!!liveRace&&!table.active&&hud.classList.contains('inGrid');
-    if(idle&&now-previous<80){requestAnimationFrame(tick);return}
+    const menu=modePicker?.open||flightPanel?.open;
+    const idle=!table.active&&(liveRace?hud.classList.contains('inGrid'):menu||optionsPanel?.open||game?.complete);
+    if(idle&&idleSince&&now-idleSince<80){
+      if(menu)previous=now;
+      requestAnimationFrame(tick);
+      return;
+    }
+    idleSince=idle?now:0;
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
     if(mapStop!==null&&!tour)renderMap(dt);
     else if(!game)hangar(t,dt);
-    else if(!modePicker?.open&&!flightPanel?.open&&!document.hidden&&(!game.complete||liveRace))flying(t,dt);
+    else if(!menu&&!document.hidden&&(!game.complete||liveRace))flying(t,dt);
     const map=previewMap||table.active;
     effect.update(game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
     world.render(tour?tour.time+11:t,idle);

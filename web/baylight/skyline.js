@@ -2,7 +2,8 @@
 // their native units so the glass, sunshine and water shaders still agree.
 import * as T from '../vendor/three.module.js';
 import {cityLayers} from '../skyport/city.js';
-import {buildLandmarks} from '../skyport/landmarks.js';
+import {landmarkLayers} from '../skyport/landmarks.js';
+import {assemble,buildInSteps} from '../skyport/construction.js';
 import {daylight} from '../skyport/sunlight.js';
 import {createSky} from '../skyport/atmosphere.js';
 import {createWaterfront} from '../skyport/waterfront.js';
@@ -20,26 +21,15 @@ export const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-orie
 
 // The offline asset generator drains the same steps synchronously.
 export function district(data){
-  const layers=buildDistrict(data);
-  let result=layers.next();
-  while(!result.done)result=layers.next();
-  return result.value;
+  return assemble(buildDistrict(data));
 }
-export async function prepareDistrict(data,pause){
-  const layers=buildDistrict(data);
-  let start=performance.now();
-  for(let next=layers.next();;next=layers.next()){
-    if(next.done)return next.value;
-    if(performance.now()-start>=10){
-      await pause();
-      start=performance.now();
-    }
-  }
+export function prepareDistrict(data,pause){
+  return buildInSteps(buildDistrict(data),pause);
 }
 function* buildDistrict(data){
   const city=yield* cityLayers(data);
   yield;
-  const landmarks=buildLandmarks(data,city.field);
+  const landmarks=yield* landmarkLayers(data,city.field);
   yield;
   city.addGrove(landmarks.group.userData.grovePlan);
   city.setSolid(true);city.setStyle('day');city.setPlinth(8);

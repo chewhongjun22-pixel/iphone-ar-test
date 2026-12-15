@@ -115,6 +115,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     matchMedia:q=>({matches:q.includes('coarse')||q.includes('max-width: 760px')}),WebSocket:Socket,PilotRenderer:Renderer,
     localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,String(v))},
     fetch:async path=>{assert.match(path,standalone?/^\.\/data\/\w+\.json$/:/^\/data\/\w+\.json$/);return {ok:true,json:async()=>JSON.parse(read(path))}},
+    scheduler:{postTask:async cb=>{assert.equal($('launch').disabled,true);cb()}},
     requestAnimationFrame:cb=>queue.push(cb),setTimeout:(cb,ms)=>delay(cb,ms).unref(),
     addEventListener:(type,cb)=>{(handlers[type]??=[]).push(cb)},
     removeEventListener:(type,cb)=>{handlers[type]=handlers[type]?.filter(f=>f!==cb)}
@@ -170,8 +171,8 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   assert.equal(drone?.visible,!standalone);
 
   let now=performance.now();
-  function step(n=1,ms=1000/60){
-    const expected=frames+n;
+  function step(n=1,ms=1000/60,draws=n){
+    const expected=frames+draws;
     while(n--){
       assert.equal(queue.length,1,'one animation loop across launches');
       queue.shift()(now+=ms);
@@ -331,9 +332,10 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
         assert.match($('action').textContent,/right stick/);
         $('flightMenu').click();step();
         assert.equal($('flightPanel').open,true);
-        key('Escape');key('KeyT');step(30);
+        key('Escape');key('KeyT');
+        step(30,1000/60,6); // at most one draw every 80 ms while paused
         assert.equal($('tableTools').hidden,true);
-        $('resumePanel').click();
+        $('resumePanel').click();step();
         assert.equal($('flightPanel').open,false);
       }else if(id==='tour'){
         assert.ok($('hud').classList.contains('touring'));
@@ -357,7 +359,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     }
     assert.equal(mediaRequests,0);
     const stopped=drone.position.clone();
-    key('KeyM');step(20);
+    key('KeyM');step(20,1000/60,4);
     assert.ok(stopped.distanceTo(drone.position)<.001,'the picker pauses the race');
     assert.equal(pick('race').getAttribute('aria-pressed'),'true');
     $('resumeFlight').click();

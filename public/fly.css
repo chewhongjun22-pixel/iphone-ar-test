@@ -445,6 +445,16 @@ h1{font-size:clamp(51px,5.4vw,80px);margin:12px 0 24px;line-height:1.06;letter-s
 .tourDock{padding:5px;gap:3px;border:1px solid #eff7ff31;border-radius:17px;background:#080f20c9;backdrop-filter:blur(14px)}
 #tour button{min-width:44px;height:44px}
 #tour .tourDock button{width:44px;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+/* The image behind these controls changes every frame. Avoid repeatedly
+   filtering the canvas on touch devices, including the tour and hangar. */
+@media (pointer: coarse) {
+  #missions button, #hud .flightbar button, #hud #banner, #hud .metrics, #hud #face,
+  #hangar .skyTools button, #hangar #command, #hangar .model, #tour .tourDock,
+  #tour button, #fidelity, #complete::backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
 #tour button:enabled:active{transform:none}
 #tour button:enabled:active svg{opacity:.68}
 #tour #playback{color:var(--orange);background:#fff1}

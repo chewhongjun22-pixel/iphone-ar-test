@@ -9,7 +9,7 @@ import { conservatoryRoofs, isGroveLayer } from './gardens.js';
 import { museumShelter } from './signature.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
 import { glazingMap, roofHeight, skylinePlan } from './skyline.js';
-import { addQuay, quaySection } from './quay.js';
+import { quayLayers, quaySection } from './quay.js';
 import { streetNetwork, publicRealm } from './civic.js';
 import { civicRoofs, suntecLight } from './civic-roofs.js';
 import { plantLayers } from './trees.js';
@@ -18,6 +18,8 @@ import { beds } from './parterre.js';
 import { avenue, junctions, traffic } from './avenues.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { sunMask } from './sunlight.js';
+import { lightsSize, surfacePixels } from './site-fields.js';
+import { assemble } from './construction.js';
 
 const TMP_COLOR = new THREE.Color();
 
@@ -64,7 +66,7 @@ export function wallBases(parts) {
   return count;
 }
 
-const buildingGeometry = (buildings, pickColor, field) => {
+function* buildingGeometry(buildings, pickColor, field) {
   // Two material groups keep all walls and all roofs in shared buffers.
   let roofIdx = 0, roofVerts = 0;
   const tris = [];
@@ -76,6 +78,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
     roofVerts += ring.length;
     roofIdx += faces.length * 3;
   }
+  yield;
   const wallVerts = wallBases(tris) * 4;
   const total = wallVerts + roofVerts;
   const pos = new Float32Array(total * 3);
@@ -92,6 +95,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
 
   let v = 0, ii = 0;
   for (let bi = 0; bi < buildings.length; bi++) {
+    if(bi&&bi%128===0)yield;
     const b = buildings[bi];
     const { ring } = tris[bi];
     const h = b.h, m = b.m || 0;
@@ -530,31 +534,8 @@ function makeNoiseMap(office) {
   return map;
 }
 
-function makeSurfaceMap(data) {
-  const size = 512, bytes = new Uint8Array(size*size*4);
-  const [x0,y0,x1,y1] = data.meta.bounds;
-  const sx=size/(x1-x0), sz=size/(y1-y0);
-  function trace(p, channel, radius, gain, close) {
-    for (let i=0; i<p.length - (close ? 0 : 2); i+=2) {
-      const j = (i+2)%p.length;
-      const x = (p[i]-x0)*sx, z = (y1-p[i+1])*sz;
-      const dx=(p[j]-p[i])*sx, dz=(p[i+1]-p[j+1])*sz;
-      const count = Math.max(1,Math.ceil(Math.hypot(dx,dz)));
-      for(let k=0; k<count; k++) {
-        const u = Math.round(x+dx*k/count), v = Math.round(z+dz*k/count);
-        for(let b=Math.max(0,v-radius); b<=Math.min(size-1,v+radius); b++) {
-          for(let a=Math.max(0,u-radius); a<=Math.min(size-1,u+radius); a++) {
-            const d = ((a-u)**2 + (b-v)**2)/(radius*radius);
-            const off=(b*size+a)*4+channel;
-            bytes[off]=Math.max(bytes[off], gain*Math.max(0,1-d));
-          }
-        }
-      }
-    }
-  }
-  for (const r of data.roads) trace(r.p,0,r.w>12 ? 5 : 3,127,false);
-  for (const p of data.water) if (p.length>=150) trace(p,0,4,172,true);
-  for (const b of data.buildings) trace(b.p,1,b.h>80 ? 6 : 3,198,true);
+function makeSurfaceMap(data,bytes=surfacePixels(data)) {
+  const size=lightsSize;
   const map = new THREE.DataTexture(bytes,size,size);
   map.magFilter=map.minFilter=THREE.LinearFilter;
   map.needsUpdate=true;
@@ -568,13 +549,11 @@ const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Esplanade Theatres o
 // playable table can yield between the same layers without changing their
 // order, height samples, materials or seeded random sequences.
 export function buildCity(data) {
-  const layers=cityLayers(data);
-  let result=layers.next();
-  while(!result.done)result=layers.next();
-  return result.value;
+  return assemble(cityLayers(data));
 }
-export function* cityLayers(data) {
+export function* cityLayers(data,bake) {
   data={...data,buildings:skylinePlan(data.buildings),roads:streetNetwork(data)};
+  bake?.survey(data);
   // Each world owns its sun atlas, including when C3 and flight run in split view.
   const sunHeight={value:null};
   const lighting={...HOLO,uSunHeight:sunHeight};
@@ -585,7 +564,9 @@ export function* cityLayers(data) {
   const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2;
 
   // ----- daylight ("architect's model") materials
-  const envelope = architecture(HOLO_COMMON, lighting, holoMaterial, glazingMap(data.buildings));
+  const glass=glazingMap(data.buildings);
+  yield;
+  const envelope = architecture(HOLO_COMMON, lighting, holoMaterial, glass);
   const mats = {
     walls: envelope.walls.day,
     roofs: envelope.roofs.day,
@@ -602,9 +583,7 @@ export function* cityLayers(data) {
   const wash=new THREE.Vector4(0,0,0,0);
   const mirror = {...strip.uniforms, uSweep:{value:new THREE.Vector2()}, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
     uTime:HOLO.uTime, uWaterTime:{value:0}, uRipples:{value:makeWindField()}};
-  HOLO.uLightMap.value = makeSurfaceMap(data);
   yield;
-  HOLO.uShore.value = makeHarbourMap(data);
   HOLO.uBounds.value.set(bx0, -by1, bx1, -by0);
   const terrain = terrainLight(data.meta.bounds);
   const gardenDusk = { value: 0 };
@@ -658,6 +637,7 @@ export function* cityLayers(data) {
   for (const m of [sea, water, parks]) { m.receiveShadow = true; group.add(m); }
   sea.name = 'sea'; water.name = 'water'; parks.name = 'parks';
 
+  yield;
   const roads = new THREE.Mesh(ribbon(data.roads, 0.6, 9, data.meta.bounds), mats.road);
   roads.receiveShadow = true;
   roads.name = 'roads';
@@ -693,6 +673,7 @@ export function* cityLayers(data) {
     }
     if (b.h > 120) out.lerp(TMP_GLASS, 0.35);
   };
+  yield;
   // Height field for drone pathing and collisions
   const field = new HeightField(data.meta.bounds, 4);
   for (const b of data.buildings) {
@@ -702,9 +683,9 @@ export function* cityLayers(data) {
   yield;
   const setCivic=civicRoofs(group,regular,field,roads.geometry);
   yield;
-  const setQuay=addQuay(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
+  const setQuay=yield* quayLayers(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
   yield;
-  const bGeo = buildingGeometry(regular, pickColor, field);
+  const bGeo = yield* buildingGeometry(regular, pickColor, field);
   const buildings = new THREE.Mesh(bGeo, [mats.walls, mats.roofs]);
   buildings.castShadow = true;
   buildings.receiveShadow = true;
@@ -712,7 +693,14 @@ export function* cityLayers(data) {
   group.add(buildings);
 
   yield;
-  const {setNight: setCanopy, setEconomy: simplifyTrees} = yield* plantLayers(group, data, field, terrain, HOLO);
+  // These uniforms are shared by reference. Populate them just before
+  // the first consumer so the survey can run in parallel with the towers.
+  HOLO.uLightMap.value = makeSurfaceMap(data,bake?.fields?.lights);
+  yield;
+  HOLO.uShore.value = makeHarbourMap(data,bake?.fields?.shore);
+  yield;
+  const {setNight: setCanopy, setEconomy: simplifyTrees} =
+    yield* plantLayers(group,data,field,terrain,HOLO,bake?.fields?.clearance);
   function setEconomy(on) {
     simplifyTrees(on);
     if (grove) grove.geometry.setDrawRange(0, on ? grove.userData.baseIndices : Infinity);

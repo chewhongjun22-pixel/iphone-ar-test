@@ -3,7 +3,8 @@
 import * as T from 'three';
 import { onPadang, onHelixApproach } from './civic.js';
 import { trees as surveyed } from './civic-plan.js';
-import { canopy } from './canopy.js';
+import {streetField} from './site-fields.js';
+import { canopyLayers } from './canopy.js';
 const range=flat=>{
  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
  for(let i=0;i<flat.length;i+=2){
@@ -22,29 +23,9 @@ function inside(x,z,{minX,maxX,minZ,maxZ,flat}){
  return on;
 }
 
-// Keep a 2 m raster of carriageway clearance. Sampling both sides of a
-// street against the whole network also avoids planting across junctions.
-function streetClearance(data) {
-  const [x0,y0,x1,y1]=data.meta.bounds;
-  const w=Math.ceil((x1-x0)/2), h=Math.ceil((y1-y0)/2);
-  const map=new Float32Array(w*h).fill(20);
-  for(const {p,w:width} of data.roads) {
-    for(let i=2;i<p.length;i+=2) {
-      const x=p[i-2],z=-p[i-1],dx=p[i]-x,dz=-p[i+1]-z;
-      const d2=dx*dx+dz*dz;
-      if(!d2)continue;
-      const half=width/2,pad=half+8;
-      const xmin=Math.max(0,Math.floor((x+Math.min(0,dx)-pad-x0)/2));
-      const xmax=Math.min(w-1,Math.floor((x+Math.max(0,dx)+pad-x0)/2));
-      const ymin=Math.max(0,Math.floor((z+Math.min(0,dz)-pad+y1)/2));
-      const ymax=Math.min(h-1,Math.floor((z+Math.max(0,dz)+pad+y1)/2));
-      for(let j=ymin;j<=ymax;j++)for(let k=xmin;k<=xmax;k++){
-        const u=x0+2*k+1-x,v=2*j+1-y1-z;
-        const t=Math.max(0,Math.min(1,(u*dx+v*dz)/d2));
-        map[k+w*j]=Math.min(map[k+w*j],Math.sqrt((u-t*dx)**2+(v-t*dz)**2)-half);
-      }
-    }
-  }
+function streetClearance(data,map=streetField(data)) {
+  const [x0,,x1,y1]=data.meta.bounds;
+  const w=Math.ceil((x1-x0)/2);
   return (x,z)=>map[Math.floor((x-x0)/2)+w*Math.floor((z+y1)/2)];
 }
 
@@ -59,10 +40,10 @@ function pathClear(x,z,outer) {
   return Math.abs(ring-94)>5 && distance(a,b,outer?198:128)>3.7 && distance(b,a,outer?238:157)>3.2;
 }
 
-function chooseSites(data,field,rand) {
+function chooseSites(data,field,rand,streets) {
   const water=[...data.water,...data.sea].map(range);
   const [x0,y0,x1,y1]=data.meta.bounds;
-  const clearance=streetClearance(data);
+  const clearance=streetClearance(data,streets);
   const sites=[],occupied=new Map();
   const key=(x,z)=>Math.floor(x/12)*8192+Math.floor(z/12);
   const underwater=(x,z)=>water.some(w=>inside(x,z,w));
@@ -239,11 +220,11 @@ function canopyMaterial(terrain,globals) {
   return {mat,simple,setNight:night=>{dusk.value=+night;mat.color.set(night?0x87a8bd:0xffffff)}};
 }
 
-export function* plantLayers(group,data,field,terrain,globals) {
+export function* plantLayers(group,data,field,terrain,globals,streets) {
   let seed=420;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const position=[],colours=[],indices=[],foliage=[],silhouette=[];
-  const {sites:candidates,clearance,underwater}=chooseSites(data,field,rand),sites=[];
+  const {sites:candidates,clearance,underwater}=chooseSites(data,field,rand,streets),sites=[];
   const shade=new T.Color();
   const evergreen=[0x326842,0x648753,0x41774a,0x507545,0x2a6748,0x758e48,0x417442,0x275b3d];
   const fan=[0x438958,0x508c49,0x79a243,0x2a734e];
@@ -369,6 +350,6 @@ export function* plantLayers(group,data,field,terrain,globals) {
     geo.setIndex(on?reduced:all);
   }
   yield;
-  const shadeCrowns=canopy(group,data,field,terrain,globals,clearance,pathClear,data.parks.map(range),inside,underwater);
+  const shadeCrowns=yield* canopyLayers(group,data,field,terrain,globals,clearance,pathClear,data.parks.map(range),inside,underwater);
   return {setNight(night){setNight(night);shadeCrowns(night)},setEconomy};
 }

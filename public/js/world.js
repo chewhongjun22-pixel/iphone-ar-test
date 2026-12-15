@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { createSky } from './atmosphere.js';
 import { createFilm } from './film.js';
 import { createStraits } from './straits.js';
-import { buildCity } from './city.js';
-import { buildLandmarks } from './landmarks.js';
+import { buildCity, cityLayers } from './city.js';
+import { buildLandmarks, landmarkLayers } from './landmarks.js';
+import { buildInSteps, pauseBuild, startBake } from './construction.js';
 import { createWaterfront } from './waterfront.js';
 import { daylight } from './sunlight.js';
 
@@ -32,7 +33,9 @@ export function renderBudget({mirrors=false, adaptive=true, mobile=false}={}) {
       if(!adaptive)return;
       // Each sample represents about a second. Two poor windows reduce
       // load. Recovery requires eight consecutive comfortable windows.
-      slow=ms>(mobile?38:32)?slow+1:0;
+      // Allow a stable 30 Hz phone display, but shed load before the
+      // controls spend multiple seconds below 29 frames per second.
+      slow=ms>(mobile?34.5:32)?slow+1:0;
       fast=ms<21?fast+1:0;
       if(slow>=2 || ms>74) {
         level=Math.min(level+1,scales.length-1);slow=0;
@@ -112,15 +115,26 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
-  const city=buildCity(data);
-  if(prewarm)await yieldFrame();
-  const landmarks=buildLandmarks(data,city.field);
+  const bake=prewarm?startBake():undefined;
+  let city,landmarks;
+  try{
+    city=prewarm?await buildInSteps(cityLayers(data,bake)):buildCity(data);
+    if(prewarm)await yieldFrame();
+    landmarks=prewarm?await buildInSteps(landmarkLayers(data,city.field,bake?.textures))
+      :buildLandmarks(data,city.field);
+  }catch(error){
+    bake?.cancel();
+    throw error;
+  }
+  if(night)bake?.cancel();
+  const lightDistrict=daylight(city,landmarks,night?undefined:bake?.sun);
+  if(prewarm)await pauseBuild();
   city.addGrove?.(landmarks.group.userData.grovePlan);
   scene.add(city.group,landmarks.group);
   city.setSolid(true);
+  if(prewarm)await pauseBuild();
   const waterfront=createWaterfront(scene,city,data);
   if(prewarm)await yieldFrame();
-  const lightDistrict=daylight(city,landmarks);
   const sun=new THREE.DirectionalLight(), rim=new THREE.DirectionalLight(0xc8e2ff,0.75), ambient=new THREE.HemisphereLight(0xaed6ff,0x716f91,1.3);
   sun.position.set(-1000,650,-620);
   rim.position.set(900,460,250);
@@ -128,6 +142,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   const sky=createSky();scene.add(sky);
   const straits=createStraits(city.bounds,sky.material.uniforms.night,city.fog,city.group.getObjectByName('Bay canopy'));
   scene.add(straits);
+  if(prewarm)await pauseBuild();
   let onTable=false;
   function setTable(active) {
     onTable=active;
@@ -167,19 +182,24 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     scene.traverseVisible(o=>{
       if(o.isMesh||o.isPoints||o.isLine||o.isSprite)visible.children.push(o);
     });
-    // Some drivers never report parallel link completion until the first
-    // draw, especially with several race views open. Submit the whole batch
-    // and check one WebGL2 fence per frame instead of polling every material.
+    // A fence can signal while a parallel shader link is still outstanding.
+    // Use the completion hint where available to keep the first draw from
+    // blocking input. Bound both paths for drivers that require a real draw.
+    if(prewarm)await pauseBuild();
     renderer.compile(visible,camera,scene);
     const gl=renderer.getContext();
-    const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    const ext=gl.getExtension?.('KHR_parallel_shader_compile');
+    const batch=ext?renderer.info.programs.slice():null;
+    const fence=ext?null:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
     const deadline=performance.now()+1000;
     gl.flush();
     try{
-      // Bake the sun atlas on the CPU while the GPU links the programs.
-      lightDistrict(night);
-      // The first draw can finish linking. A missing fence, a lost context
-      // or a driver that never signals must not hold the launch button.
+      lightDistrict(night,await lightDistrict.pending);
+      while(batch?.length&&!gl.isContextLost()){
+        const {program}=batch.at(-1);
+        if(!program||gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR))batch.pop();
+        else if(await yieldFrame()>=deadline)break;
+      }
       while(fence&&gl.clientWaitSync(fence,0,0)===gl.TIMEOUT_EXPIRED){
         if(await yieldFrame()>=deadline)break;
       }

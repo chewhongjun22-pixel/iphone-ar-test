@@ -67,7 +67,7 @@ export function crownAtlas() {
   return tex;
 }
 
-export function canopy(group,data,field,terrain,globals,clearance,pathClear,parks,inside,underwater){
+export function* canopyLayers(group,data,field,terrain,globals,clearance,pathClear,parks,inside,underwater){
   const random=stream(71925);
   const [west,south,east,north]=data.meta.bounds;
   const shore=globals.uShore.value.image;
@@ -134,6 +134,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     grid[cell]=1;
   }
   civicGroves(plant,random);
+  yield;
   // Plant both sides of the boulevards first, then the larger park stands.
   for(const {p,w,b} of data.roads) {
     if(b||w<6)continue;
@@ -145,6 +146,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
       }
     }
   }
+  yield;
   for(const park of parks){
     for(let z=park.minZ;z<park.maxZ;z+=9)for(let x=park.minX;x<park.maxX;x+=9){
       const u=x+random()*9,v=z+random()*9;
@@ -152,8 +154,10 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
       if((opening>-.44||v< -390&&u<740) && inside(u,v,park))plant(u,v,'garden');
     }
   }
-  for(let z=-north;z<-south;z+=11)for(let x=west;x<east;x+=11){
-    plant(x+random()*8,z+random()*8,'coast');
+  yield;
+  for(let z=-north,row=0;z<-south;z+=11,row++){
+    for(let x=west;x<east;x+=11)plant(x+random()*8,z+random()*8,'coast');
+    if(row%48===47)yield;
   }
   // Rows between the Shoppes and the boardwalk. Keep the open event plaza,
   // bridge landings and museum approaches clear. The same shore and building
@@ -212,6 +216,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     if(crowns.some(t=>Math.hypot(u-t.x,v-t.z)<t.h*.36+field.cell))continue;
     if(pathClear(u,v,false))plant(u,v,'rainforest');
   }
+  yield;
   const geometry=new T.InstancedBufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
   geometry.setIndex([0,1,2,0,2,3]);

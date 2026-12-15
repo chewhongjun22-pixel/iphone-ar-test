@@ -157,3 +157,48 @@ export function createSky() {
   sky.name='Straits sky';sky.renderOrder=-999;sky.frustumCulled=false;
   return sky;
 }
+
+// The lightweight Baylight water view uses this same weather texture
+// without loading the flight renderer and its full city model.
+/**
+ * Build a seamless displacement field. Each mode of the spectrum completes
+ * an integer number of cycles on the tile. The first two channels carry
+ * analytic slopes, the last two height and wind variation.
+ * Mip filtering integrates sub-pixel crests to avoid flashes at a distance.
+ */
+export function makeWindField() {
+  const n=128, field=new Float32Array(n*n*4);
+  const phase=new Float32Array(n),q=new Float32Array(n);
+  let state=7321;
+  const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+  for(let k=0;k<48;k++) {
+    const gust=k<8, ky=gust?1+Math.floor(random()*3):8+Math.floor(random()*28);
+    const kx=Math.round(ky*(random()-.5)*(gust?2:.82));
+    const origin=random()*Math.PI*2;
+    const dx=kx/Math.hypot(kx,ky),dy=ky/Math.hypot(kx,ky);
+    for(let x=0;x<n;x++) {
+      const angle=origin+x*kx*2*Math.PI/n;
+      phase[x]=Math.sin(angle); q[x]=Math.cos(angle);
+    }
+    for(let y=0;y<n;y++){
+      const theta=y*ky*2*Math.PI/n, c=Math.cos(theta),s=Math.sin(theta);
+      for(let x=0;x<n;x++){
+        const i=(y*n+x)*4, h=phase[x]*c+q[x]*s;
+        if(gust)field[i+3]+=h;
+        else {
+          const slope=q[x]*c-phase[x]*s;
+          field[i]+=dx*slope; field[i+1]+=dy*slope; field[i+2]+=h;
+        }
+      }
+    }
+  }
+  const data=new Uint8ClampedArray(field.length), gains=[99,25,23,49];
+  for(let i=0;i<data.length;i++)data[i]=127.5+field[i]*gains[i%4];
+  const map=new T.DataTexture(new Uint8Array(data.buffer),n,n);
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;
+  map.anisotropy=2;
+  map.needsUpdate=true;
+  return map;
+}

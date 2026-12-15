@@ -12,6 +12,8 @@ const hooks=registerHooks({resolve(name,context,next){
   return imports.has(name)?{shortCircuit:true,url:imports.get(name)}:next(name,context);
 }});
 const {Drone,makeDroneMesh}=await import('../public/js/drone.js');
+const {rotorAssembly}=await import('../public/js/drone-shell.js');
+const {buildDroneModel}=await import('../public/vendor/dl01-model.js');
 hooks.deregister();
 
 function surfaces(t){
@@ -23,6 +25,26 @@ function surfaces(t){
   }};
   t.after(()=>{if(previous===undefined)delete globalThis.document;else globalThis.document=previous});
 }
+
+test('the direct rotor bake matches the original DL-01 motor mounts and blade vertices',t=>{
+  surfaces(t);
+  const source=buildDroneModel(new Scene());
+  const {mounts,rotor}=rotorAssembly();
+  assert.deepEqual(mounts.map(v=>v.toArray()),source.rotorBases.map(v=>v.toArray()));
+  const geometry=rotor.attributes.position;
+  let offset=0;
+  const point=new Vector3(),actual=new Vector3();
+  for(const part of source.rotors[0].children){
+    if(!part.material?.isMeshToonMaterial)continue;
+    part.updateMatrix();
+    const {attributes:{position},index}=part.geometry;
+    for(let i=0;i<(index?.count??position.count);i++){
+      point.fromBufferAttribute(position,index?index.getX(i):i).applyMatrix4(part.matrix);
+      assert.ok(actual.fromBufferAttribute(geometry,offset++).distanceTo(point)<1e-6);
+    }
+  }
+  assert.equal(offset,geometry.count);
+});
 
 test('the DL-01 retains the native bake contract and loads the close-up finishes on demand',t=>{
   surfaces(t);

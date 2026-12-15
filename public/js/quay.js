@@ -708,7 +708,7 @@ function rafflesPodium({solid:s,windows:g,lamps:l,sign},field){
 // Each upper outline is tied to its corresponding footprint in the city.
 // The source survey only contains the water tower lantern and the rear
 // part of the post office. Fill those gaps before planting or flying.
-export function addQuay(group,sections,buildings,field,grain,px) {
+export function* quayLayers(group,sections,buildings,field,grain,px) {
   const solid=new Faces(),windows=new Faces(),lamps=new Faces(),names=[];
   const parts={solid,windows,lamps,shoreLights:[],sign:(...entry)=>names.push(entry)};
   if(sections.has('hotel')){
@@ -737,6 +737,7 @@ export function addQuay(group,sections,buildings,field,grain,px) {
     field.addDisc(-612.53,74.66,12.65,10.4);
     rotunda(parts,true);
   }
+  yield;
   if(sections.has('post')){
     field.addPolygon([-755,246,-755,260,-726,306,-697,303,-692,292,-691,202,
       -694,189,-723,184,-734,198],35.7);
@@ -750,6 +751,7 @@ export function addQuay(group,sections,buildings,field,grain,px) {
   }
   towerDetails(parts,buildings,field);
   if(!solid.position.length)return;
+  yield;
   const dusk={value:0};
   const material=(roughness,metalness)=>new T.MeshStandardMaterial({
     vertexColors:true,side:T.DoubleSide,roughness,metalness
@@ -759,6 +761,7 @@ export function addQuay(group,sections,buildings,field,grain,px) {
   const glow=lamps.mesh(new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true}),'Fullerton · lights');
   glow.userData.shoreLights=parts.shoreLights;
   const signs=lettering(names);
+  yield;
   quayFinishes(masonry,curtain,glow,grain,dusk,px);
   group.add(masonry,curtain,glow);
   if(signs)group.add(signs);

@@ -1,9 +1,7 @@
 // Quadcopter model, simple flight kinematics, reactive rotors and light trails.
 
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildDroneModel } from '../vendor/dl01-model.js';
-import { buildShell, coatGeometry, carbonTexture, insigniaTexture, beaconGeometry } from './drone-shell.js';
+import { buildShell, rotorAssembly, carbonTexture, insigniaTexture, beaconGeometry } from './drone-shell.js';
 import { bodyVertex, bodyFragment, discVertex, discFragment, beaconVertex, beaconFragment } from './drone-light.js';
 
 // Drones are drawn larger than life (real ~0.6 m) so they read on a 3 km model.
@@ -15,26 +13,10 @@ export const DRONE_SPAN = 12;
 let baked;
 const bakeDL01 = high => {
   if(!baked){
-    const model=buildDroneModel(new THREE.Scene());
-    model.drone.rotation.set(0,0,0);
-    model.drone.updateMatrixWorld(true);
     const S=DRONE_SPAN/3;
     const fix=new THREE.Matrix4().makeScale(-S,S,-S);
-    const prop=model.rotors[0],parts=[];
-    const toLocal=prop.matrixWorld.clone().invert();
-    prop.traverse(o=>{
-      if(!o.isMesh || !o.material?.isMeshToonMaterial)return;
-      const g=o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(toLocal,o.matrixWorld));
-      const hex=o.material.color.getHex();
-      const accent=hex===0xe08a4f,bright=hex===0xa5b2aa||hex===0xeceee8;
-      parts.push(coatGeometry(g,{
-        colour:new THREE.Color(accent?0xffffff:bright?0x99aaca:0x263348),
-        glow:accent?1:0,finish:accent?4:bright?2:0
-      }));
-    });
-    const rotor=mergeGeometries(parts).scale(S,S,S);
-    for(const g of parts)g.dispose();
-    const mounts=model.rotorBases;
+    const {mounts,rotor}=rotorAssembly();
+    rotor.scale(S,S,S);
     const radius=S*.735;
     baked={
       fix,mounts,rotor,radius,

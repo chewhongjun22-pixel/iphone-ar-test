@@ -39,6 +39,7 @@ function visit(name) {
   }
 }
 visit('fly.js');
+visit('city-bake.js'); // Dedicated module worker, outside the pilot's static graph.
 visit('invite.js'); // C3 renders invitation QR codes locally.
 
 // An explicit list also keeps unrelated local files out of the offline cache.

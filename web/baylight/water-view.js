@@ -1,8 +1,7 @@
 // Water level shares the tabletop vertex buffers, landmarks, sun direction
 // and camera rig. Only this view needs a sky and a skyline reflection.
 import * as T from '../vendor/three.module.js';
-import {createSky} from '../skyport/atmosphere.js';
-import {makeWindField} from '../skyport/water.js';
+import {createSky,makeWindField} from '../skyport/atmosphere.js';
 import {radius,festival,basin,orientation} from './marina.js';
 
 function backdrop(scene){

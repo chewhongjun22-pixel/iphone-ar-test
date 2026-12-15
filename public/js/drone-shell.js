@@ -90,6 +90,31 @@ export function coatGeometry(geometry,coating) {
   return g;
 }
 
+// DL-01 mount centres and its first rotor from vendor/dl01-model.js.
+// The fleet shares one rotor. Building the entire lab demonstration for
+// this part also built hundreds of unused meshes, labels and outlines.
+export function rotorAssembly(){
+  const mounts=[[-1.14,-.94],[1.14,-.94],[-1.14,.94],[1.14,.94]]
+    .map(([x,z])=>new T.Vector3(x,.47,z));
+  const cap=paint(0x99aaca,2),blade=paint(0x263348,0);
+  const parts=[
+    coatGeometry(new T.CylinderGeometry(.075,.075,.06,40).translate(0,.01,0),cap),
+    coatGeometry(new T.CylinderGeometry(.025,.025,.075,40).translate(0,.02,0),cap)
+  ];
+  for(const side of [-1,1]){
+    const shape=new T.Shape();
+    shape.moveTo(.04*side,-.035);
+    shape.bezierCurveTo(.3*side,-.12,.66*side,-.09,.72*side,.005);
+    shape.bezierCurveTo(.64*side,.11,.24*side,.07,.04*side,.035);
+    shape.closePath();
+    const foil=new T.ExtrudeGeometry(shape,{depth:.018,bevelEnabled:true,
+      bevelThickness:.008,bevelSize:.01,bevelSegments:2,steps:1});
+    parts.push(coatGeometry(foil.rotateX(-halfPi),blade),
+      coatGeometry(new T.BoxGeometry(.11,.02,.065).rotateY(.07*side).translate(side*.62,.014,0),trim));
+  }
+  return {mounts,rotor:mergeGeometries(parts)};
+}
+
 export function buildShell(mounts,high){
   const parts=[];
   const add=(g,mat,x,y,z,ry=0,rx=0,rz=0)=>{

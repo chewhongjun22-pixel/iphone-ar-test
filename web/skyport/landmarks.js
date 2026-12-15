@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { groveSites } from './gardens.js';
 import { merlionSculpture } from './merlion.js';
-import { signatureLandmarks, deckPoint, Faces } from './signature.js';
+import { assemble } from './construction.js';
+import { signatureLayers, deckPoint, Faces } from './signature.js';
 import { toWorld } from './city.js';
 
 const flatToPoints = (flat, y = 0) => {
@@ -12,7 +13,9 @@ const flatToPoints = (flat, y = 0) => {
   return out;
 };
 
-export const buildLandmarks = (data, field) => {
+export const buildLandmarks = (data,field) => assemble(landmarkLayers(data,field));
+
+export function* landmarkLayers(data,field,baked){
   const group = new THREE.Group();
   group.name = 'Landmarks';
   const L = data.landmarks;
@@ -219,7 +222,8 @@ export const buildLandmarks = (data, field) => {
     });
   }
 
-  signatureLandmarks(data, group, anchors, mappedTrees, nightHooks, updaters);
+  yield;
+  yield* signatureLayers(data,group,anchors,mappedTrees,nightHooks,updaters,baked);
 
   // Other useful anchors for scenarios
   const label = (name) => data.labels.find((l) => l.n === name);
@@ -237,4 +241,4 @@ export const buildLandmarks = (data, field) => {
     update: (t, dt) => updaters.forEach((u) => u(t, dt, night)),
     setNight: (n) => { night = n; nightHooks.forEach((h) => h(n)); },
   };
-};
+}

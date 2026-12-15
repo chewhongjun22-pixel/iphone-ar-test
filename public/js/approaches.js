@@ -3,14 +3,42 @@
 import * as T from 'three';
 import {approaches,commons,outerBlocks,shores,basins,parkways,greenbelts} from './civic-plan.js';
 import {Faces} from './signature.js';
-import {contains} from './civic.js';
 
 // Close the mainland north of the texture. The other contours are islands.
 // Use exactly these rings for freighter and distant building placement too.
 const mainland=[...shores[0],shores[0].at(-2),-12000,shores[0][0],-12000];
-const islands=shores.slice(1);
+// Thousands of placements query the same coastline. Group crossing edges by
+// north/south strip once, then do the original exact test in that strip.
+// Keep each polygon separate so overlapping islands remain land.
+function shoreline(ring){
+  const bands=new Map();
+  for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2){
+    const a=ring[i+1],b=ring[j+1];
+    if(a===b)continue;
+    for(let k=Math.floor(Math.min(a,b)/128);k<=Math.floor(Math.max(a,b)/128);k++){
+      if(!bands.has(k))bands.set(k,[]);
+      bands.get(k).push(i,j);
+    }
+  }
+  return (x,z,row)=>{
+    const edges=bands.get(row);
+    let inside=false;
+    if(edges)for(let k=0;k<edges.length;k+=2){
+      const i=edges[k],j=edges[k+1],a=ring[i+1],b=ring[j+1];
+      if((a>z)!==(b>z)&&x<(ring[j]-ring[i])*(z-a)/(b-a)+ring[i])inside=!inside;
+    }
+    return inside;
+  };
+}
+const coastlines=[mainland,...shores.slice(1)];
+const land=coastlines.map(shoreline),water=basins.map(shoreline);
 export function dry(x,z){
-  return (contains(x,z,mainland)||islands.some(p=>contains(x,z,p)))&&!basins.some(p=>contains(x,z,p));
+  const row=Math.floor(z/128);
+  for(const test of land)if(test(x,z,row)){
+    for(const basin of water)if(basin(x,z,row))return false;
+    return true;
+  }
+  return false;
 }
 
 export function backdrop(){
@@ -29,7 +57,7 @@ export function backdrop(){
   }
   c.save();
   c.beginPath();
-  for(const p of [mainland,...islands]){line(p);c.closePath();}
+  for(const p of coastlines){line(p);c.closePath();}
   c.fillStyle='#f00';c.fill('evenodd');c.clip('evenodd');
   for(const p of greenbelts)fill(p,'#f0f');
   c.beginPath();
