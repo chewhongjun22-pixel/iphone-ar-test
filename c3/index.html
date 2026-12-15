@@ -16,7 +16,7 @@
   <link rel="modulepreload" href="/c3/map.js">
   <link rel="modulepreload" href="/ar/skyport/world.js">
 </head>
-<body>
+<body class="empty">
 <header>
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 24 16 2l14 22-14-9zM5 29l11-10 11 10-11-4z"/></svg>SKYPORT <b>C3</b></div>
   <div class="games" role="navigation" aria-label="Game"><a id="raceTab" href="/c3/" aria-current="page">Race</a><a id="bayTab" href="/c3/baylight">Baylight</a></div>
@@ -40,14 +40,16 @@
     <ol id="broadcastOrder"></ol>
   </aside>
   <section id="panel" class="panel" aria-label="Race control">
-    <button id="collapse" aria-expanded="true" aria-controls="panelBody">
-      <div><span id="heat">Heat 01</span><h1 id="phase">Waiting for pilots</h1></div><time id="raceClock">00:00</time><i></i>
+    <button id="collapse" aria-expanded="false" aria-controls="panelBody">
+      <div><span id="heat">Heat 01</span><h1 id="phase">Waiting for pilots</h1></div>
+      <time id="raceClock">00:00</time>
+      <span id="joinHint">Room QR</span><i aria-hidden="true"></i>
     </button>
-    <div id="panelBody">
+    <div id="panelBody" hidden>
       <div id="inviteCard">
         <div id="quickQR"></div>
         <b class="roomText"></b>
-        <p>Scan to join on your phone or enter this code in Race friends.</p>
+        <p>Scan to join or enter the code in Race friends.</p>
         <a class="launch" target="_blank" rel="noopener" data-icon="launch">Fly in this room</a>
         <button id="watchRoom">Watch another room</button>
       </div>

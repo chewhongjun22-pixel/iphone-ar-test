@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { offshore } from './straits.js';
 import { roofHeight } from './skyline.js';
 
 // One map for the water shader, quays, and the land mask. Red measures
@@ -185,7 +186,7 @@ export function makeWindField() {
 
 // The water, quay and city use the same world coordinates in metres.
 // Surface, sky and reflection colors are composed in linear light.
-export const waterFragment=/* glsl */ `
+export const waterFragment=offshore+/* glsl */ `
   uniform sampler2D uMirror;
   uniform mat4 uReflect;
   uniform float uGlass;
@@ -298,14 +299,19 @@ export const waterFragment=/* glsl */ `
     reflected=mix(reflected,sky,aerial);
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.
-    vec3 deep=mix(vec3(.019,.051,.049),vec3(.001,.025,.053),night);
-    vec3 shoal=mix(vec3(.053,.122,.097),vec3(.003,.099,.127),night);
+    vec3 deep=mix(vec3(.042,.084,.063),vec3(.001,.025,.053),night);
+    vec3 shoal=mix(vec3(.092,.168,.129),vec3(.003,.099,.127),night);
     float currentBand=texture2D(uRipples,p/1180.).a;
     vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
       (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;
     float scatter=mix(.183,.32,night);
     vec3 col=mix(body,reflected*mix(vec3(.84,.87,.787),vec3(.88,.98,1.),night),scatter+(.51-.08*night)*fresnel);
+    // Green-grey, silted basin in daylight. Keep specular reflections
+    // distinct and retain the deeper blue of the open water beyond it.
+    float reservoir=step(.30,vPos.y)*(1.-night);
+    float milk=reservoir*(.15+.13*smoothstep(15.,560.,length(cameraPosition-vPos)));
+    col=mix(col,vec3(.55,.598,.411)*(.93+.065*currentBand+.03*breeze),milk);
     float shadow=harbour.g*(1.-night);
     col*=mix(vec3(1.),vec3(.738,.803,.887),shadow);
     col*=clamp(1.+.09*crest+.082*wobble.y,.76,1.24);
@@ -340,7 +346,17 @@ export const waterFragment=/* glsl */ `
     col+=vec3(.08,.16,.17)*bank*max(0.,crest+.04);
     col+=night*vec3(.38,.144,.035)*light.r*light.r*(.14+bank)*(.76+.48*crest);
     col+=vec3(.154,.248,.295)*spray;
-    gl_FragColor=vec4(withFog(col),mix(1.,holoAlpha(.68,p),night));
+    vec2 offEdge=uBounds.zw-p;
+    float border=min(min(offEdge.x,offEdge.y),p.y-uBounds.y);
+    float fade=(1.-smoothstep(0.,190.,border))*uSolid;
+    // The open sea is one polygon at .25 m, reservoir polygons at .35 m.
+    // Fog the offshore band by distance to the eye on both sides of the
+    // survey line, independent of C3's orbit-dependent building fog.
+    float ocean=1.-step(.3,vPos.y);
+    float haze=smoothstep(470.,2930.,length(cameraPosition-vPos));
+    float reach=max(ocean*haze,smoothstep(1070.,1480.,p.x)*.68);
+    vec3 distanceColor=mix(withFog(col),openWater(p,night),max(fade,uSolid*reach));
+    gl_FragColor=vec4(distanceColor,mix(1.,holoAlpha(.68,p),night));
     #include <colorspace_fragment>
   }`;
 

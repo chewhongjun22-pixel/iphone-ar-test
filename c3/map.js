@@ -17,7 +17,11 @@ const viewport={w:1,h:1,x:0,y:0,fit:1550,blocked:[]};
 const camera=new PerspectiveCamera(48,1,1,13500);
 let world,data,overhead=false,night=false,dirty=true,drawPlan=true,warming=true;
 let worker,busy=false,ready=false,epoch=0;
-let yaw=1.26,pitch=.85,zoom=1,range=1680,focus='',selected='',onSelect,packet;
+// Look past the Padang and the Esplanade towards the Sands, with room
+// for the outer gates and enough elevation to separate the return leg.
+const approach={yaw:3.68,pitch:.535,zoom:.87};
+let {yaw,pitch,zoom}=approach;
+let range=1680,focus='',selected='',onSelect,packet;
 const units=new Map();
 const line=svg('polyline',{fill:'none',stroke:'#10293d','stroke-width':4.5,opacity:'.7','stroke-linejoin':'round'});
 const route=svg('polyline',{fill:'none',stroke:'#fff','stroke-width':2.2,'stroke-dasharray':'7 5','stroke-linejoin':'round'});
@@ -29,24 +33,35 @@ const rings=points.map((p,i)=>{
   svg('title',{},g).textContent=p.name||'Start';
   return {g,dot,label};
 });
-function project(p){
+function project(p,lens=camera){
   const {w,h}=viewport;
-  const v=tmp.set(p.x,drawPlan&&!warming?0:p.y,p.z).project(camera);
+  const v=tmp.set(p.x,drawPlan&&!warming?0:p.y,p.z).project(lens);
   return {x:(1+v.x)*w/2,y:(1-v.y)*h/2,visible:v.z>0&&v.z<1&&Math.abs(v.x)<1&&Math.abs(v.y)<1};
 }
 function layout(){
   const box=stage.getBoundingClientRect();
   const w=box.width,h=box.height;
   const blocked=[];
+  const bar=document.querySelector('header');
   let left=12,right=w-12,top=12,bottom=h-20;
+  if(bar.offsetHeight){
+    top=bar.getBoundingClientRect().bottom-box.top;
+    // A transparent header is open to the map. Only avoid the visible
+    // labels and buttons when placing a pilot's name.
+    for(const node of bar.children){
+      if(!node.offsetWidth)continue;
+      const r=node.getBoundingClientRect();
+      blocked.push({x:r.left-box.left,y:r.top-box.top,r:r.right-box.left,b:r.bottom-box.top});
+    }
+  }
   for(const el of document.querySelectorAll('.panel')){
     if(!el.offsetWidth)continue;
     const r=el.getBoundingClientRect();
     const b={x:r.left-box.left,y:r.top-box.top,r:r.right-box.left,b:r.bottom-box.top};
     blocked.push(b);
     if(el.id==='panel'){
-      if(b.r-b.x>w*.66)bottom=b.y;
-      else left=b.r;
+      if(b.y>h*.5||b.r-b.x>w*.66)bottom=b.y;
+      else if(!$('panelBody').hidden)left=b.r;
     }else if(el.id==='standings')top=b.b;
     else if(el.tagName==='FOOTER')bottom=Math.min(bottom,b.y);
     else if(el.tagName==='NAV')right=b.x;
@@ -97,7 +112,7 @@ function rotation(angle,rise){
 }
 function toggle(id,v){$(id).setAttribute('aria-pressed',v)}
 function home(){
-  yaw=1.26;pitch=.85;zoom=1;
+  ({yaw,pitch,zoom}=approach);
   onSelect(null,false);dirty=true;
 }
 let bindSurface;
@@ -105,7 +120,7 @@ function bind(){
   $('home').onclick=home;
   $('flat').onclick=()=>{overhead=!overhead;toggle('flat',overhead);dirty=true};
   $('night').onclick=()=>{
-    night=!night;toggle('night',night);dirty=true;
+    night=!night;toggle('night',night);document.body.classList.toggle('dusk',night);dirty=true;
   };
   $('zoomIn').onclick=()=>applyZoom(1.24);
   $('zoomOut').onclick=()=>applyZoom(1/1.24);
@@ -135,7 +150,7 @@ function bind(){
   attach(canvas);attach(plan);
   bindSurface=attach;
   const ro=new ResizeObserver(()=>{dirty=true});
-  for(const el of [stage,...document.querySelectorAll('.panel')])ro.observe(el);
+  for(const el of [stage,document.querySelector('header'),...document.querySelectorAll('.panel')])ro.observe(el);
 }
 function drawOverhead(){
   const {w,h}=viewport,k=Math.min(devicePixelRatio,2);
@@ -200,29 +215,31 @@ function remove(u){
 }
 // Allocate label slots in lane order, independent of changing rank.
 // Keep the previous slot when possible so close passes don't flicker.
-function labels(){
+function labels(lens=camera,snapshot){
+  const locate=u=>snapshot?.find(p=>p.id===u.p.id)??u.point;
   const blocked=viewport.blocked.slice();
   const {w,h}=viewport;
   const noRoom=(x,y,r,b)=>x<5||r>w-5||y<6||b>h-12||blocked.some(a=>x<a.r+5&&r>a.x-5&&y<a.b+5&&b>a.y-5);
   const priority=selected||packet?.players[0]?.id;
   const order=[...units.values()].sort((a,b)=>Number(b.p.id===priority)-Number(a.p.id===priority)||a.p.seat-b.p.seat);
   const compact=w<650||h<390;
-  for(const {point} of order){
-    const {x,y}=project(point);
+  for(const u of order){
+    const {x,y}=project(locate(u),lens);
     blocked.push({x:x-8,y:y-8,r:x+8,b:y+8});
   }
   for(const gate of raceGates){
-    const {x,y}=project(gate);
+    const {x,y}=project(gate,lens);
     blocked.push({x:x-11,y:y-11,r:x+11,b:y+11});
   }
   for(const u of order){
-    const {point,tag,tether,arrow,p}=u;
-    const pos=project(point),{x,y}=pos;
+    const {tag,tether,arrow,p}=u,point=locate(u);
+    const pos=project(point,lens),{x,y}=pos;
     const show=pos.visible&&(p.finish==null||p.id===priority);
     tag.hidden=!show;
     arrow.style.display=tether.style.display=show?'':'none';
     if(!show)continue;
-    const nose=project({x:point.x-12*Math.sin(p.yaw),y:point.y,z:point.z-12*Math.cos(p.yaw)});
+    const heading=point.yaw??p.yaw;
+    const nose=project({x:point.x-12*Math.sin(heading),y:point.y,z:point.z-12*Math.cos(heading)},lens);
     const rot=Math.atan2(nose.x-x,y-nose.y)*180/Math.PI;
     const scale=compact?.68:range>1200?.82:1;
     set(arrow,{transform:'translate('+x+' '+y+') rotate('+rot+') scale('+scale+')',opacity:p.online?1:.5});
@@ -246,8 +263,8 @@ function labels(){
     set(tether,{d:'M'+x+' '+y+'L'+(bx+tw/2)+' '+(by+th/2)});
   }
 }
-function drawCourse(){
-  const positions=points.map(project);
+function drawCourse(lens=camera){
+  const positions=points.map(p=>project(p,lens));
   const next=packet?.players.find(p=>p.id===selected)??packet?.players[0];
   // Do not draw a line through the camera when following at low altitude.
   const valid=positions.every(({x,y})=>Math.abs(x)<50000&&Math.abs(y)<50000);
@@ -262,6 +279,8 @@ function drawCourse(){
   }
 }
 let last=-1000,stamp=0,first=true,reset=true;
+const submittedCamera=new PerspectiveCamera();
+let submittedUnits;
 function frame(now){
   requestAnimationFrame(frame);
   const dt=Math.min(.12,(now-last)/1000);
@@ -294,8 +313,11 @@ function frame(now){
         vx:p.vx,vy:p.vy,vz:p.vz,yaw:p.yaw,pitch:p.pitch,roll:p.roll
       }))};
     if(worker){
-      // Never buffer obsolete camera moves or queue a second expensive
-      // draw. The course and pilot tags continue updating independently.
+      // There is only one frame in flight. Present the course in the
+      // camera that actually drew the city, even across a rapid recenter,
+      // a panel resize or a switch between an orbit and a moving pilot.
+      submittedCamera.copy(camera);
+      submittedUnits=view.units;
       busy=true;worker.postMessage(view);
     }else if(world){
       try{world.draw(view);present()}catch(e){console.warn('3D map unavailable',e);ready=false;fallback()}
@@ -304,12 +326,13 @@ function frame(now){
   if(first&&data&&warming){
     first=false;stage.dataset.layer='map';$('status').textContent='Loading 3D…';
   }
-  drawCourse();labels();dirty=false;
+  if(!worker||drawPlan){drawCourse();labels()}
+  dirty=false;
 }
 export function display(state,id,track,seek=false){
   packet=state;selected=id;stamp=performance.now();
   const next=track&&state.players.some(p=>p.id===track)?track:'';
-  if(next!==focus){focus=next;dirty=true;zoom=1}
+  if(next!==focus){focus=next;dirty=true;zoom=focus?1:approach.zoom}
   for(const [key,u] of units)if(!state.players.find(p=>p.id===key&&!p.dnf)||seek){
     remove(u);units.delete(key);
   }
@@ -339,7 +362,9 @@ async function mainThread(config){
   canvas.addEventListener('webglcontextrestored',restored);
   try{
     const {makeScene}=await import('./scene.js');
-    world=await makeScene(canvas,config);
+    // WebKit may report successful drawing yet show only the SVG gates
+    // after resizing a page canvas. Keep its backing store stable as on iOS.
+    world=await makeScene(canvas,{...config,fixedSurface:true});
     ready=true;
   }catch(e){
     console.warn('Using the overhead map',e);
@@ -369,7 +394,10 @@ function offscreen(config){
     worker.onerror=e=>{e.preventDefault();recover(e.message)};
     worker.onmessage=({data:m})=>{
       if(m==='ready'){stage.dataset.renderer='worker';ready=true;dirty=true}
-      else if(m==='frame'){busy=false;present()}
+      else if(m==='frame'){
+        busy=false;present();
+        if(!drawPlan){drawCourse(submittedCamera);labels(submittedCamera,submittedUnits)}
+      }
       else if(m==='lost')lost();
       else if(m==='restored')restored();
       else if(m.failed)recover(m.failed);

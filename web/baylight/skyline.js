@@ -24,21 +24,8 @@ export function district(data){
   city.setSolid(true);city.setStyle('day');city.setPlinth(8);
   landmarks.setNight(false);landmarks.update(17,0);
   daylight(city,landmarks)(false);
-  // At water level the pale sky reflects across all three facades. Use
-  // a blue-green glass tint, a softer warm edge and antialiased floor bands.
-  const windows=landmarks.group.getObjectByName('Bay architecture • rooms').material;
-  const finish=windows.onBeforeCompile;
-  windows.onBeforeCompile=function(s,renderer){
-    finish.call(this,s,renderer);
-    s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
-      float lift=smoothstep(28.,211.,world.y);
-      float acrossTower=dot(world.xz,vec2(.389,-.921));
-      float stripe=cos(1.67*world.y)*(1.-smoothstep(.8,3.,fwidth(world.y)));
-      vec3 glassColor=mix(vec3(.12,.27,.39),vec3(.38,.59,.72),lift);
-      glassColor+=.07*smoothstep(.54,.98,sin(acrossTower*.047+world.y*.005));
-      outgoingLight*=glassColor*(1.+.112*stripe);
-      #include <opaque_fragment>`);
-  };
+  // The shared glass shader already accounts for grazing sky reflections.
+  // A second tint here would make the hotel almost black at water level.
   const scene=new T.Scene();
   const fill=new T.HemisphereLight(0xbfe4ff,0xa6b5c8,1.91);
   const sun=new T.DirectionalLight(0xffedd2,2.43);

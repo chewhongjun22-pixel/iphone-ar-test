@@ -9,6 +9,8 @@ import { museumShelter } from './signature.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
 import { glazingMap, roofHeight, skylinePlan } from './skyline.js';
 import { addQuay, quaySection } from './quay.js';
+import { streetNetwork, publicRealm } from './civic.js';
+import { civicRoofs, suntecLight } from './civic-roofs.js';
 import { plant } from './trees.js';
 import { terrainLight, daylightSurface, pavement, gardens } from './landscape.js';
 import { beds } from './parterre.js';
@@ -163,6 +165,7 @@ const buildingGeometry = (buildings, pickColor, field) => {
       minW=Math.min(minW,localZ); maxW=Math.max(maxW,localZ);
       edge.set([localX,localZ,0,0],v*4);
       obstruction(field,p.x,-p.y,-.85,-.527,skyline,v*2);
+      if(b.frontage)frontage.set(b.frontage,v*4);
       seed[v] = facadeSeed(b.p,b.n);
       v++;
     }
@@ -536,7 +539,7 @@ function makeSurfaceMap(data) {
 const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
 
 export const buildCity = (data) => {
-  data={...data,buildings:skylinePlan(data.buildings)};
+  data={...data,buildings:skylinePlan(data.buildings),roads:streetNetwork(data)};
   // Each world owns its sun atlas, including when C3 and flight run in split view.
   const sunHeight={value:null};
   const lighting={...HOLO,uSunHeight:sunHeight};
@@ -570,7 +573,7 @@ export const buildCity = (data) => {
   const gardenDusk = { value: 0 };
   let grove;
   const addGrove = plan => grove ??= beds(plan, group, {...HOLO, ...terrain.uniforms, uDusk:gardenDusk});
-  const groundUniforms = {...terrain.uniforms, uSunHeight:sunHeight, uDay: {value: 0}};
+  const groundUniforms = {...terrain.uniforms, uRealm:{value:publicRealm(data.roads)}, uSunHeight:sunHeight, uDay: {value: 0}};
   const holo = {
     walls: envelope.walls.dark,
     roofs: envelope.roofs.dark,
@@ -633,7 +636,9 @@ export const buildCity = (data) => {
     // are retained in the flight field, including the elevated SkyPark.
     if (b===pavilion || /^(Marina Bay Sands Tower [123]|SkyPark)$/.test(b.n)) continue;
     // Preserve every layer in the height field below.
-    if (isGroveLayer(b) || isExpoStep(b) || museumShelter(b,data.landmarks?.artScience)) continue;
+    // The fountain's surveyed ring has an open centre, not a solid disc.
+    if (b.h===6&&b.m===5.5&&b.p[0]===-60.3&&b.p[1]===1207.7)continue;
+    if (suntecLight(b) || isGroveLayer(b) || isExpoStep(b) || museumShelter(b,data.landmarks?.artScience)) continue;
     // The two conservatories and both Esplanade halls have complete shells
     // in the landmark batch. Extra transparent hemispheres bled through.
     if (!SPECIAL.test(b.n || '')) regular.push(b);
@@ -655,6 +660,7 @@ export const buildCity = (data) => {
     const h = /^(Flower Dome|Cloud Forest)$/.test(b.n) ? Math.max(b.h, 40) : b.h;
     field.addPolygon(b.p, h, b.m || 0, b.site ? b : null);
   }
+  const setCivic=civicRoofs(group,regular,field);
   const setQuay=addQuay(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
   const bGeo = buildingGeometry(regular, pickColor, field);
   const buildings = new THREE.Mesh(bGeo, [mats.walls, mats.roofs]);
@@ -712,6 +718,7 @@ export const buildCity = (data) => {
   const setPlinth = (h) => {
     slab.scale.y = h / slabH;
     slab.position.y = -h / 2;
+    holo.ground.uniforms.uOffset.value.copy(slab.position);
   };
   const setStyle = (next) => {
     style = next;
@@ -732,6 +739,7 @@ export const buildCity = (data) => {
     buildings.renderOrder = h ? -1 : 0;
     beacons.visible = h;
     setDistrict(h);
+    setCivic?.(h);
     setQuay?.(h);
     setPromenade?.(h);
     setCanopy(h);
@@ -772,6 +780,7 @@ export const buildCity = (data) => {
 
   setStyle('day');
   return {
+    fog:{uFogColor:HOLO.uFogColor,uFogNear:HOLO.uFogNear,uFogFar:HOLO.uFogFar},
     group, field, mats, wash, sunHeight, setStyle, setSolid, setPlinth, update, installReflections, setEconomy, addGrove,
     layers: { roads, buildings, water, sea, parks },
     bounds: { x0: bx0, x1: bx1, z0: -by1, z1: -by0, cx, cz: -cy, width, depth },

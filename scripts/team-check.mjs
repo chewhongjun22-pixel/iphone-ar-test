@@ -42,8 +42,15 @@ try{
   const link=await desk.locator('#inviteCard .launch').getAttribute('href');
   assert.equal(link,origin+'/ar/?mission=race&room='+code);
   await desk.locator('#link[data-link=live]').waitFor();
-  await desk.locator('#quickQR canvas').waitFor();
+  assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'false');
+  assert.ok(await desk.locator('#panelBody').isHidden());
+  assert.ok(await desk.locator('footer').isHidden());
+  assert.ok(await desk.evaluate(()=>document.getElementById('stage').getBoundingClientRect().height===innerHeight));
   await shot(desk,'c3-room');
+  await desk.locator('#collapse').click();
+  await desk.locator('#quickQR canvas').waitFor();
+  await shot(desk,'c3-invite');
+  await desk.locator('#collapse').click();
   await desk.locator('#share').click();
   await desk.locator('#qr canvas').waitFor();
   await desk.locator('#close').click();
@@ -127,7 +134,15 @@ try{
   await writeFile(out+'/moving.json',JSON.stringify(frame));
   await Promise.all(pilots.map(async p=>{
     assert.equal(await p.locator('#peers .peer').count(),4);
+    const hud=await p.locator('#hud.racing #banner').evaluate(el=>({
+      colour:getComputedStyle(el).backgroundColor,events:getComputedStyle(el).pointerEvents,
+      interactive:getComputedStyle(el.querySelector('#switchMode')).pointerEvents
+    }));
+    assert.deepEqual(hud,{colour:'rgba(0, 0, 0, 0)',events:'none',interactive:'auto'});
   }));
+  assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'false');
+  await shot(desk,'c3-clear');
+  await desk.locator('#collapse').click();
   await desk.locator('#roster button').first().click();
   await desk.locator('#follow').click();
   await shot(pilots[0],'pilot-race');await shot(last,'webkit-race');

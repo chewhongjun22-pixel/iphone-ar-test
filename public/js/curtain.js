@@ -190,6 +190,50 @@ export const curtain = /* glsl */ `
       piers=max(edge*.97,paneStrip(along*.25,.065,px.x*.25)*top);
       cap=max(lineAA(abs(y-228.),2.65,dy),lineAA(abs(y-252.),1.1,dy));
       dark=max(.63*lineAA(abs(y-234.),1.34,dy),.62*lineAA(abs(y-248.),.87,dy));
+    }else if(type==23){ // Rounded balcony stack of The Stamford
+      jamb=.174;slab=.317;metal=vec3(.84,.818,.744);
+      piers=.92*paneStrip(along*.5,.096,px.x*.5);
+      dark=.57*paneStrip(grid.y-.51,.47,px.y);
+      cap=lineAA(ledge,2.33,dy);
+    }else if(type==24){ // Deep horizontal sunshades, Raffles City and the Link
+      float podium=1.-smoothstep(46.,58.,vEdge.w);
+      jamb=.068+.054*podium;slab=.387+.139*podium;
+      metal=vec3(.778,.796,.799)+vec3(.12,.141,.156)*podium;
+      piers=max(edge,lineAA(edgeDist,1.22,dx));
+      cap=lineAA(ledge,1.56,dy);
+      dark=.36*paneStrip(grid.y-.31,.18,px.y);
+    }else if(type==25){ // Staggered fingers of Suntec City
+      jamb=.047;slab=.163;metal=vec3(.375,.408,.436);
+      piers=max(edge,.53*paneStrip(along/6.,.093,px.x/6.));
+      cap=lineAA(ledge,1.66,dy);
+      dark=.68*paneStrip((y-3.)/30.,.062,dy/30.);
+    }else if(type==26){ // Millenia and Centennial, silver piers in blue glass
+      jamb=.043;slab=.123;metal=vec3(.388,.411,.439);
+      piers=max(lineAA(edgeDist,1.36,dx)*smoothstep(9.,21.,w),
+                .8*paneStrip(along*.25,.084,px.x*.25));
+      dark=.45*paneStrip(y/45.,.067,dy/45.);
+      cap=lineAA(ledge,2.2,dy);
+    }else if(type==27){ // Setback hotel wings with recessed terraces
+      jamb=.085;slab=.294;metal=vec3(.538,.581,.638);
+      piers=max(.86*edge,.89*paneStrip(along*.5,.126,px.x*.5));
+      dark=.3*lineAA(ledge,1.85,dy);
+      cap=lineAA(ledge,.78,dy);
+    }else if(type==28){ // Sea-green glazing and fine stepped fins, South Beach
+      jamb=.056;slab=.078;metal=vec3(.361,.526,.565);
+      piers=max(.68*edge,.81*paneStrip((x+floor(y*.041)*.32)/3.44,.114,dx/3.44));
+      screen=.58*lineAA(ledge,6.6,dy);
+    }else if(type==29){ // Plaster piers and recessed windows of the civic buildings
+      jamb=.465;slab=.456;metal=vec3(.846,.787,.69);
+      cap=lineAA(ledge,1.83,dy);
+      piers=max(.94*edge,.84*paneStrip(along*.25,.146,px.x*.25));
+    }else if(type==30){ // The Ritz-Carlton has pale, nearly solid end walls
+      jamb=.265;slab=.39;metal=vec3(.753,.69,.554);
+      float endWall=1.-smoothstep(22.,43.,w);
+      float returnWindows=paneStrip((x-w*.5)/7.1,.23,dx/7.1)*
+                          paneStrip(grid.y-.53,.42,px.y)*smoothstep(12.,18.,w);
+      piers=max(lineAA(edgeDist,2.5,dx),endWall*(1.-.88*returnWindows));
+      cap=lineAA(ledge,6.72,dy);
+      dark=.36*lineAA(y,37.,dy);
     }else{
       piers=.72*edge;slab=.16;
     }
@@ -247,6 +291,15 @@ export const curtain = /* glsl */ `
       reflected+=interior*.051*occupancy*coating;
       trim=metal*(.43+.22*high+.57*sun+.22*rim)*(.76+.34*lease.a+.18*unit.g);
       reflected*=1.-.5*shade;
+      if(type>=23) {
+        trim*=mix(.84,.928,level);
+        trim+=vec3(.029,.031,.034)*smoothstep(.1,.51,metal.g);
+        if(type==24&&vEdge.w<47.){
+          trim*=1.17;
+          reflected+=vec3(.061,.091,.106);
+        }
+        reflected*=type==28?vec3(.59,.845,.87):vec3(.54,.63,.68);
+      }
       reflected*=mix(vec3(1.),vec3(.52,.67,.8),occlusion(vPos+n*.91)*.62);
     #else
       float bright=pow(clamp(dot(r,normalize(vec3(-1.,.071,-.62))),0.,1.),7.);

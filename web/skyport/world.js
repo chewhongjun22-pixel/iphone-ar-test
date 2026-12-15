@@ -99,7 +99,7 @@ function frameMonitor(enabled,budget,renderer) {
   return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
 }
 
-export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false,mapData}={}) {
+export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false,mapData,fixedSurface=false}={}) {
   const data=mapData??await (await fetch('./data/marina.json')).json();
   const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
@@ -118,7 +118,8 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   rim.position.set(900,460,250);
   scene.add(sun,ambient,rim);
   const sky=createSky();scene.add(sky);
-  const straits=createStraits(city.bounds,sky.material.uniforms.night);scene.add(straits);
+  const straits=createStraits(city.bounds,sky.material.uniforms.night,city.fog,city.group.getObjectByName('Bay canopy'));
+  scene.add(straits);
   let onTable=false;
   function setTable(active) {
     onTable=active;
@@ -128,6 +129,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     scene.fog.near=active?14000:670;
     scene.fog.far=active?20000:3750;
     city.setSolid(!active);
+    city.setPlinth(active?18:.42);
     const frame=city.group.getObjectByName('frame');
     if(frame)frame.visible=active;
     // Looking at a whole district from kilometres out, a one metre near
@@ -185,7 +187,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');
   let profile,budget,monitor,mirror=null,film=null;
   let width,height,ratio,last=0,waterTime=0,renderHeight,effectiveRatio;
-  const stableSurface=handheld&&tabletop;
+  const stableSurface=fixedSurface||(handheld&&tabletop);
   // Safari can stop presenting a live WebGL canvas after a backing store
   // resize, even with a healthy context. Allocate once. At reduced quality
   // render into the lower left of that same buffer and fit just that region
@@ -199,14 +201,14 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     if(width===undefined){
       // A bounded square leaves room for either orientation. Only the
       // active rectangle is shaded. Keep the low-memory preset bounded too.
-      const cap=profile.name==='high'?1920:profile.limited?1024:1280;
+      const cap=profile.name==='high'?1920:profile.limited?1024:handheld?1280:1728;
       const side=Math.min(cap,Math.ceil(Math.max(w,h)*nextRatio));
       renderer.setDrawingBufferSize(side,side,1);
       canvas.style.transformOrigin='bottom left';
     }
-    // The Ultra film pass samples the whole surface. With a CSS-sized
+    // The film pass samples the whole surface. With a CSS-sized
     // canvas the camera aspect, not the buffer shape, sets the projection.
-    const full=profile.name==='high';
+    const full=profile.name==='high'||budget.mirror;
     const rw=full?canvas.width:Math.min(canvas.width,Math.max(1,Math.round(w*nextRatio)));
     renderHeight=full?canvas.height:Math.min(canvas.height,Math.max(1,Math.round(h*nextRatio)));
     renderer.setViewport(0,0,rw,renderHeight);

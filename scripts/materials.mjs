@@ -84,7 +84,7 @@ function water(u, v) {
              + Math.cos(y * 43 + x * 13) * .34;
   const glimmer = Math.pow(clamp(chop * .62 + .47), 9);
   const lit = clamp(.42 + swell * .23 + chop * .28);
-  const body = mix([29, 79, 100], [74, 135, 148], lit);
+  const body = mix([60, 97, 99], [148, 171, 154], lit);
   return mix(body, [184, 231, 231], glimmer * .34);
 }
 

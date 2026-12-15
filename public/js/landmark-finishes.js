@@ -105,6 +105,13 @@ export function glaze(material, dusk, hotel=false) {
       vec3 tint=mix(diffuseColor.rgb,vec3(.041,.101,.14),occupied);
       tint=mix(tint,.42*tint+.58*vec3(.037,.072,.115),uBayDusk);
       vec3 daylight=tint*(.29+.49*suiteTex.g)*(1.-.37*uBayDusk)+bayReflection*(.77+.33*suiteTex.g);
+      // The broad faces of the hotel have cool, low-transmission glass.
+      // Keep glancing reflections of the sky and the silver vaults, while
+      // avoiding the white wall of sky that hid the three separate blades.
+      float grazing=clamp(.79*bayEdge+.46*vaulted+.29*pow(baySun,12.),0.,1.);
+      vec3 coating=mix(vec3(.118,.193,.243),vec3(.54,.68,.77),grazing);
+      float strength=(.73+.27*farRoom)*(1.-uBayDusk);
+      daylight*=mix(vec3(1.),coating,strength);
       float lampField=mix(suiteTex.r,.38,farRoom);
       vec3 glow=mix(diffuseColor.rgb,vec3(.94,.55,.29),.37)*(.065+1.08*lampField);
       vec3 room=glow+bayReflection*.38;

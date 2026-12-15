@@ -15,6 +15,10 @@ const {buildCity,HeightField,wallBases}=await import('../public/js/city.js');
 const {buildLandmarks}=await import('../public/js/landmarks.js');
 const {daylight,bakeSun}=await import('../public/js/sunlight.js');
 const {crownAtlas}=await import('../public/js/canopy.js');
+const {streetNetwork,onPadang}=await import('../public/js/civic.js');
+const {drives,walks,trees}=await import('../public/js/civic-plan.js');
+const {dry,northSkyline,cruisePier,vergeTrees}=await import('../public/js/approaches.js');
+const {Vector3}=await import('three');
 hooks.deregister();
 const data=JSON.parse(readFileSync(asset('data/marina.json'),'utf8'));
 const oldDocument=globalThis.document;
@@ -111,6 +115,7 @@ test('foliage uses one instanced draw, dry locations and a repeatable cutout tex
   assert.ok(stand.count>2000&&stand.count<24000,'crown count '+stand.count);
   for(let i=0;i<stand.count;i++){
     const x=stand.getX(i),z=stand.getZ(i);
+    assert.equal(onPadang(x,z),false,'tree on the cricket field');
     assert.equal(city.field.at(x,z),0,'tree on a building');
     assert.ok(!underwater(x,z),'tree in the water');
     assert.ok(stand.getW(i)>2&&stand.getY(i)<10);
@@ -247,4 +252,77 @@ test('street layout retains arc lengths and a single fleet follows the ribbons',
   }
   city.update(0,510);
   assert.deepEqual(fleet.instanceMatrix.array,initial);
+});
+
+test('Civic District survey adds small streets and paths without changing the race map',()=>{
+  const original=JSON.stringify(data.roads);
+  const roads=streetNetwork(data);
+  assert.ok(drives.length>350&&walks.length>400&&trees.length>300);
+  assert.equal(roads.length,drives.length+data.roads.length);
+  assert.deepEqual(roads.slice(drives.length),data.roads);
+  assert.equal(JSON.stringify(data.roads),original);
+  for(const [i,{w,p}] of roads.slice(0,drives.length).entries()){
+    assert.ok(w>=5&&w<=8&&p.length>=4&&p.length%2===0);
+    assert.ok(p.every((n,k)=>n===(k%2?-1:1)*drives[i][k+1]));
+    for(let j=2;j<p.length;j+=2)assert.ok(p[j]!==p[j-2]||p[j+1]!==p[j-1]);
+  }
+  assert.equal(streetNetwork({...data,meta:{}}),data.roads);
+  assert.ok(onPadang(-722,-726)&&onPadang(-761,-672)&&!onPadang(-868,-733));
+  assert.equal(city.field.at(-722,-726),0);
+});
+
+test('the shoreline continues outside the flight grid without closing the reservoir or river',()=>{
+  // The banks should meet both sides of the playable tile at the same cut.
+  for(const [x,z,land] of [[-1650,-350,true],[0,1450,true],[0,2140,false],
+      [-730,1490,false],[-1050,1590,true],[1590,137,true],[1590,314,false],
+      [630,-1391,false],[405,-1391,true],[826,-1391,true],[0,3200,false]]){
+    assert.equal(dry(x,z),land,'east '+x+', south '+z);
+  }
+  const far=northSkyline({value:0},city.fog);
+  assert.ok(far.geometry.index.count/3<27000);
+  assert.ok(far.geometry.attributes.position.array.every(Number.isFinite));
+  assert.equal(far.material.uniforms.uFogNear,city.fog.uFogNear);
+  assert.ok(!far.parent,'background cannot affect drone collisions or the AR tabletop');
+  const pier=cruisePier({value:0});
+  const trees=vergeTrees(get('Bay canopy'));
+  assert.ok(pier.geometry.index.count/3<1700,'cruise pier scene budget');
+  assert.ok(pier.geometry.attributes.position.array.every(Number.isFinite));
+  assert.equal(trees.material,get('Bay canopy').material);
+  const stand=trees.geometry.attributes.stand;
+  assert.ok(stand.count>500&&stand.count<4400);
+  for(let i=0;i<stand.count;i++){
+    const x=stand.getX(i),z=stand.getZ(i);
+    assert.ok(Math.abs(x)>1558||Math.abs(z)>1382);
+    assert.ok(dry(x,z),'outer tree in the water');
+  }
+  trees.geometry.dispose();
+  pier.geometry.dispose();pier.material.dispose();
+  far.geometry.dispose();far.material.dispose();
+});
+
+test('clock, spire, courts, fan and tower crowns form one finite civic mesh with flight clearance',()=>{
+  const mesh=get('Civic District · roofs and bridges');
+  assert.ok(mesh.isMesh&&!Array.isArray(mesh.material));
+  const {attributes:{position,color,normal},index}=mesh.geometry;
+  assert.ok(index.count/3<24000,'civic triangle budget '+index.count/3);
+  for(const a of [position,color,normal]){
+    assert.equal(a.count,position.count);
+    assert.ok(a.array.every(Number.isFinite));
+  }
+  mesh.geometry.computeBoundingBox();
+  const {min,max}=mesh.geometry.boundingBox;
+  assert.ok(min.x>=-1560&&max.x<=1562&&min.z>=-1384&&max.z<=1384,'civic mesh leaves the map');
+  assert.ok(min.y>-3&&max.y<=226,'civic roof height');
+  const a=new Vector3(),b=new Vector3(),c=new Vector3();
+  for(let j=0;j<index.count;j+=3){
+    a.fromBufferAttribute(position,index.getX(j));
+    b.fromBufferAttribute(position,index.getX(j+1));
+    c.fromBufferAttribute(position,index.getX(j+2));
+    assert.ok(Math.max(a.distanceTo(b),b.distanceTo(c),a.distanceTo(c))<315,'oversize civic face at '+a.toArray());
+    assert.ok(b.sub(a).cross(c.sub(a)).lengthSq()>1e-12,'zero area face at '+a.toArray());
+  }
+  for(const [x,z,top] of [[-901,-466,54],[-822,-894,63.1],[-533,-984,67],[-903,-630,52],
+      [-678,-1029,226],[89,-954,223],[-77,-466,4.87],[-410,-895,47.4]]){
+    assert.ok(Math.abs(city.field.at(x,z)-top)<.1,[x,z,top,city.field.at(x,z)].join(', '));
+  }
 });

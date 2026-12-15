@@ -30,6 +30,14 @@ const profiles={
   arcade:[20,0x393541,1.69,4.72],
   tung:[21,0x233e54,1.6,4.02],
   capital:[22,0x355775,1.53,4.51],
+  stamford:[23,0x1b303f,3.23,3.04],
+  ribbon:[24,0x243847,1.58,3.6],
+  suntec:[25,0x364f63,1.65,4.02],
+  millenia:[26,0x3a6279,1.75,4.54],
+  seafront:[27,0x325265,1.63,3.34],
+  beach:[28,0x286675,1.68,4.04],
+  civicStone:[29,0x273642,3.37,5.12],
+  ritz:[30,0x425368,2.4,3.37],
 };
 const sites = new Map([
   ['Marina Bay Tower','sail'],['Central Park Tower','sail'],
@@ -50,6 +58,34 @@ const corners = [
   [-1048.6,-23.3,280,'spring'], [-811.5,434.2,227,'homes'],
   [-549.9,496.6,245,'homes'], [-1007.2,218.2,180,'quay']
 ];
+// The eastern bank faces the date palms and terraces of Raffles City.
+// Parts without names retain distinctive surveyed corners or fall inside
+// one complex. Keep these separate from the west-bank crown generator.
+const civicNames = new Map([
+  ['Swissôtel The Stamford','stamford'],['Raffles City Shopping Centre','ribbon'],
+  ['Fairmont Singapore','ribbon'],['Raffles City Tower','ribbon'],
+  ['One Raffles Link','ribbon'],['Suntec City','ribbon'],
+  ['Millenia Tower','millenia'],['Centennial Tower','millenia'],
+  ['Singapore Cricket Club','civicStone'],['Singapore Recreation Club','civicStone'],
+  ['The Arts House','civicStone'],['Old Civil District Court','civicStone'],
+  ['Marina Barrage Pump House','ribbon'],['Raffles Arcade','civicStone'],['NS Square','ribbon'],
+  ['Victoria Theatre and Concert Hall','civicStone']
+]);
+function eastBank({p:[x,y],h,n,m}) {
+  if(n)return civicNames.get(n);
+  if(h===33&&m===28)return;
+  if(y<350||y>1350||x>145||x< -1100)return;
+  if(x===-129.8&&y===1174.9&&h===72)return 'ribbon';
+  if(x===-536.5&&y===1179.6)return 'civicStone';
+  if(x===114.8&&y===703.5&&h===140)return 'ritz';
+  if(x>=-150&&x<70&&y>1132&&h>=90)return 'suntec';
+  if(x>=-420&&x< -319&&y>1100&&h>108)return 'beach';
+  if(x>=-320&&x< -37&&y>680&&y<1080&&h>24)return 'seafront';
+  if(x<=-775&&x>=-1040&&y>=350&&y<=970&&h<40) {
+    if(x===-1018&&y===701.4)return 'ribbon';
+    if(y<704||x>=-856&&y>860||x===-928.5)return 'civicStone';
+  }
+}
 function site(b) {
   if(b.n?.startsWith('Capital Tower (') || (b.h===254&&b.m===229&&b.p[0]<-1294&&b.p[0]>-1350))return 'capital';
   if(b.n)return b.h>=45 && sites.get(b.n);
@@ -103,6 +139,16 @@ export function skylinePlan(buildings) {
     // Republic Plaza and the terrace at 9 Battery Road.
     if(b.h===280 && (b.p[0]===-968.1||b.p[0]===-970.7))continue;
     if(b.h===92 && b.m===86 && b.p[0]===-823.8)continue;
+    const style=eastBank(b);
+    if(style) {
+      // Stop the curtain wall at the base of the faceted crown. The upper
+      // profile and its clearance are added together in civic-roofs.js.
+      const h=b.n==='Millenia Tower'?191:b.n==='Swissôtel The Stamford'?206:
+        b.n==='NS Square'?4.2:b.n==='Marina Barrage Pump House'?16.9:
+        b.p[0]===-928.5&&b.h===16.4?23:b.h;
+      parts.push({...b,h,site:style,civic:true});
+      continue;
+    }
     const key=site(b);
     if(!key){parts.push(b);continue;}
     // The compact map uses the tallest roof on the block for all of MBFC.
@@ -126,26 +172,50 @@ export function skylinePlan(buildings) {
 // store the height and range of two silhouettes along a bearing. A close
 // low roof reveals the farther skyline above it. This gives parallax as the
 // viewer climbs, without a cube camera, a network texture or per-frame work.
+// Several OSM building parts are successive setbacks or separate lift
+// cores of the same tower. Sample one horizon from the shared axis per
+// physical tower. Roof and balcony segments retain their own window grid.
+const axes={
+  capital:[[-1324,-707]],republic:[[-955,-111]],uob:[[-1034,164]],
+  suntec:[[-117,1263],[-57,1285],[11,1243],[30,1175]],
+  beach:[[-347,1277],[-387,1146]],
+  seafront:[[-73,1041],[-91,933],[-136,735],[-282,824],[-141,999]],
+  civicStone:[[-644,892],[-822,551],[-936,516],[-960,450],[-900,393],
+              [-868,733],[-912,636],[-806,921],[-599,1244]]
+};
 const bearings=512;
 export function glazingMap(buildings) {
-  const towers=buildings.filter(b=>b.site);
-  const rows=Math.max(1,towers.length), width=bearings+2;
+  const probes=new Map(),own=new Map(),width=bearings+2;
+  for(const b of buildings){
+    if(!b.site)continue;
+    const plan=b.p;
+    let east=0,north=0;
+    for(let i=0;i<plan.length;i+=2){east+=plan[i];north+=plan[i+1];}
+    east*=2/plan.length;north*=2/plan.length;
+    let axis=[east,north],best=Infinity;
+    for(const point of axes[b.site]||[]){
+      const d=(point[0]-east)**2+(point[1]-north)**2;
+      if(d<best){best=d;axis=point;}
+    }
+    if(!probes.has(axis))probes.set(axis,{row:probes.size,axis,site:b.site});
+    own.set(b,axis);
+    const [style,,pitch,step]=profiles[b.site];
+    b.frontage=[style,Math.round(pitch*20),Math.round(step*20),probes.get(axis).row];
+  }
+  if(probes.size>256)throw new Error('More glass probes than fit in the frontage attribute');
+  const rows=Math.max(1,probes.size);
   const pixels=new Uint8Array(width*rows*4);
   const nearby=buildings.filter(b=>b.h>=22);
   const near=new Float32Array(bearings),far=new Float32Array(bearings);
   const scale=bearings/(2*Math.PI);
-  for(const [row,building] of towers.entries()) {
+  for(const {row,axis,site} of probes.values()){
     const base=row*width*4;
-    const [style,rgb,pitch,step]=profiles[building.site];
-    building.frontage=[style,Math.round(pitch*20),Math.round(step*20),row];
+    const rgb=profiles[site][1];
     pixels.set([rgb>>16,(rgb>>8)&255,rgb&255,255],base);
-    const plan=building.p;
-    let x=0,z=0;
-    for(let i=0;i<plan.length;i+=2){x+=plan[i];z-=plan[i+1];}
-    x*=2/plan.length;z*=2/plan.length;
+    const x=axis[0],z=-axis[1];
     near.fill(1600);far.fill(0);
     for(const other of nearby) {
-      if(other===building || other.site===building.site&&['republic','uob','capital'].includes(building.site))continue;
+      if(own.get(other)===axis)continue;
       const p=other.p;
       for(let i=0,j=p.length-2;i<p.length;j=i,i+=2){
         const ax=p[j]-x,az=-p[j+1]-z,bx=p[i]-x,bz=-p[i+1]-z;
@@ -176,7 +246,7 @@ export function glazingMap(buildings) {
     pixels.copyWithin(base+4*(bearings+1),base+4,base+8);
   }
   const map=new T.DataTexture(pixels,width,rows);
-  map.name='Raffles Place · reflected elevations';
+  map.name='Marina Bay · reflected elevations';
   map.magFilter=map.minFilter=T.LinearFilter;
   map.needsUpdate=true;
   return map;

@@ -1,6 +1,7 @@
 // Static ground light field. The same texels shade sidewalks, tarmac and grass.
 // World X runs to the east, Z to the south. No shadow pass is needed on mobile.
 import * as T from 'three';
+import {streetFinish} from './civic.js';
 
 function image(bytes,w,h,repeat=false) {
   const map=new T.DataTexture(bytes,w,h);
@@ -171,11 +172,13 @@ export const detail=/*glsl*/`
     colour=mix(colour,stone*grain,lane);
     colour=mix(colour,stone*1.41,trim);
     colour+=vec3(.88,.406,.097)*glow*(1.-uDay);
-    return colour;
+    // Surveyed pedestrian links replace synthetic trails on the north shore.
+    float mapped=(1.-smoothstep(-456.,-338.,p.y))*(1.-smoothstep(686.,764.,p.x))*smoothstep(-1540.,-1480.,p.x);
+    return mix(colour,base,mapped);
   }
 `;
 
-export const pavement=detail+/*glsl*/`
+export const pavement=detail+streetFinish+/*glsl*/`
   // An oval arrival drive on the clear apron beside the first hotel tower.
   // The central reflecting basin sits between two pairs of royal palms.
   vec3 hotelCourt(vec2 p,vec3 ground,float grain,vec4 lighting){
@@ -256,6 +259,7 @@ export const pavement=detail+/*glsl*/`
     grass=trails(grass*(mottling+cut),p,mottling,0.);
     colour=mix(colour,grass,meadow);
     colour=mix(colour,mix(vec3(.008,.045,.032),vec3(.075,.153,.067),uDay),bed);
+    colour=streets(colour,p,mottling);
     vec3 shade=mix(vec3(.50,.62,.79),vec3(.32,.47,.63),uDay);
     float eclipse=mix(local.r,max(local.r*.46,occlusion(vPos)),uDay);
     colour*=mix(vec3(1.),shade,eclipse)*(1.-.52*city.g)*(1.-.73*local.b);
@@ -270,7 +274,7 @@ export const pavement=detail+/*glsl*/`
     #include <colorspace_fragment>
   }`;
 
-export const gardens=detail+/*glsl*/`
+export const gardens=detail+streetFinish+/*glsl*/`
   uniform sampler2D uGrove;
   void main() {
     vec2 p=vPos.xz,uv=(p-uBounds.xy)/(uBounds.zw-uBounds.xy);
@@ -319,6 +323,7 @@ export const gardens=detail+/*glsl*/`
     under=mix(under,petals*(.15+uDay*.47)*grain,bloom);
     colour=mix(colour,under,1.-smoothstep(-.29,.1,dist));
     colour=mix(colour,marble,band(dist,.235,aa));
+    colour=streets(colour,p,grain);
     float eclipse=mix(local.r,max(local.r*.49,occlusion(vPos)),uDay);
     colour*=mix(vec3(1.),vec3(.39,.53,.65),eclipse)*(1.-.68*local.b)*(1.-.44*light.g);
     colour+=vec3(.21,.103,.035)*garden.a*(1.-uDay);

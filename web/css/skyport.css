@@ -554,6 +554,31 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 }
 #hud #compass { left: calc(var(--left) + 62px); transform: none; }
 @media (max-width: 1000px) { #hud #compass { display: none; } }
+/* Flight telemetry floats over the world. Keep the centre of the
+   banner open to map gestures, with contrast on the glyphs only. */
+#hud.racing #banner {
+  border: 0; border-radius: 0; padding: 7px 8px;
+  background: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  pointer-events: none;
+  --outline: 0 1px 2px #06152a, 0 0 4px #06152a, 0 0 10px #06152acc;
+}
+.daylight #hud.racing #banner {
+  --outline: 0 0 2px white, 0 0 4px white, 0 0 9px white;
+}
+#hud.racing #banner :is(#round,#objective,#action,#toast,#guide,#detail) {
+  text-shadow: var(--outline);
+}
+#hud.racing #banner #guide svg { filter: drop-shadow(0 0 2px #081323); }
+.daylight #hud.racing #banner :is(#round,#guide,#action) { color: #102c43; font-weight: 700; }
+.daylight #hud.racing #banner #guide svg { filter: drop-shadow(0 0 2px white); }
+#hud.racing #banner button { pointer-events: auto; }
+#hud.racing #switchMode { color: white; }
+#hud.racing #switchMode::before { z-index: -1; opacity: 1; background: #0c263cb8; }
+.daylight #hud.racing #switchMode { color: #103142; }
+.daylight #hud.racing #switchMode::before { background: #f1fbffc2; }
+#hud.racing #switchMode:active::before { background: #fc9054; }
+#hud.racing #raceTrack div { background: #142f494d; box-shadow: 0 0 0 1px #fff4; }
 #hud.racing :is(#modeStage,#progress) { display: none; }
 #hud.racing #round { margin-left: 0; color: var(--aqua); letter-spacing: 0; white-space: nowrap; }
 #hud.racing #objective { font-size: clamp(15px,4vw,18px); margin-bottom: 0; }

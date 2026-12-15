@@ -113,7 +113,9 @@ function verifyModel(name) {
     delete strides[id];
     assert(pos+4*(count*stride+indices)<=data.length, 'Truncated buffer in batch '+id);
     for(let j=0;j<count;j++){
-      const x=real();real();const z=real();
+      const x=real(),y=real(),z=real();
+      if(city && (Math.abs(x)>1800 || Math.abs(z)>1660 || y< -64 || y>355))
+        throw Error('Vertex outside the tabletop in batch '+id+' at '+[x,y,z].join(', '));
       minX=Math.min(x,minX);maxX=Math.max(x,maxX);minZ=Math.min(z,minZ);maxZ=Math.max(z,maxZ);
       for(let k=3;k<stride;k++)real();
     }

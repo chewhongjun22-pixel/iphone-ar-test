@@ -6,6 +6,7 @@ import { strict as assert } from 'node:assert';
 import {raceGates,raceStart,raceColors,raceLanes} from '../public/js/race.js';
 import {chapters} from '../public/js/cinema.js';
 import {encodeField} from '../cloud/terrain.mjs';
+import {fields,lawns,walks} from '../public/js/civic-plan.js';
 import { makeTextures } from './materials.mjs';
 
 const asset = path => new URL('../public/' + path, import.meta.url);
@@ -95,7 +96,7 @@ function cityVertex(out, mesh, mat, index, attrs) {
       const pane=grain.fromBufferAttribute(attrs.color,index);
       const glow=pane.r>pane.b ? .09 : Math.min(.3,pane.b*.48);
       const tint=.6+.2*direct+.24*Math.min(1,y/195)+glow;
-      v.push(x,y,z,.84*tint,tint,1.06*tint,1,attrs.uv.getX(index)/12,attrs.uv.getY(index)/10);
+      v.push(x,y,z,.53*tint,.78*tint,.86*tint,1,attrs.uv.getX(index)/12,attrs.uv.getY(index)/10);
       return;
     }
     // 3.25 m bays with 3.6 m floors. Change the reflective tint from tower to
@@ -104,6 +105,21 @@ function cityVertex(out, mesh, mat, index, attrs) {
     const height = Math.min(1, y / 210);
     const coeff = .57 + .29 * direct + .22 * height;
     col.setRGB(.81 + .39 * seed, .98 + .12 * seed, 1.22 - .29 * seed).multiplyScalar(coeff);
+    // SceneKit uses a single 48 x 40 atlas. Preserve the civic buildings'
+    // pier spacing and the contrast between masonry and dark glass.
+    const face=attrs.frontage.getX(index);
+    if(face>=23){
+      if(face===29||face===30||face===24||face===23){
+        col.setRGB(2.16,1.88,1.48).multiplyScalar(.8+.28*direct);
+      }else if(face===28){
+        col.setRGB(.54,1.23,1.05).multiplyScalar(coeff);
+      }else{
+        col.setRGB(.89,1.1,1.17).multiplyScalar(coeff);
+      }
+      const pitch=attrs.frontage.getY(index)*.05, floor=attrs.frontage.getZ(index)*.05;
+      v.push(x,y,z,col.r,col.g,col.b,1,attrs.edge.getX(index)/(48*pitch),-y/(40*floor));
+      return;
+    }
     const u = attrs.uv.getX(index) * (52 / 156);
     v.push(x, y, z, col.r, col.g, col.b, 1, u + seed * 5, -y / 144 + Math.floor(seed * 40) / 40);
     return;
@@ -165,6 +181,37 @@ for (const group of [city.group, landmarks.group]) {
   group.updateMatrixWorld(true);
   group.traverseVisible(bakeCityObject);
 }
+
+// The native renderer has no canvas street mask. Bake the civic lawns,
+// walks and cricket squares into the existing solid-colour draw instead.
+function bakeCivicGround(out) {
+  function patch(flat, h, rgb) {
+    const ring=[],offset=out.values.length/out.stride;
+    col.setHex(rgb);
+    for(let i=0;i<flat.length;i+=2){
+      ring.push(new T.Vector2(flat[i],flat[i+1]));
+      out.values.push(flat[i],h,flat[i+1],col.r,col.g,col.b,1);
+    }
+    for(const face of T.ShapeUtils.triangulateShape(ring,[])){
+      out.indices.push(...face.map(i=>offset+i));
+    }
+  }
+  for(const p of lawns)patch(p,.41,0x568351);
+  for(const p of walks)for(let i=2;i<p.length;i+=2){
+    const a=p[i-2],b=p[i-1],x=p[i],z=p[i+1];
+    const d=Math.hypot(x-a,z-b),dx=1.12*(z-b)/d,dz=1.12*(a-x)/d;
+    patch([a-dx,b-dz,a+dx,b+dz,x+dx,z+dz,x-dx,z-dz],.59,0xbdb9a8);
+  }
+  patch(fields[0],.79,0x83a34c);
+  for(const s of [-71,71]){
+    const p=[];
+    for(const [u,v] of [[-7,-7],[-7,7],[17,7],[17,-7]]){
+      p.push(-722+.879*u-.477*(v+s),-726+.477*u+.879*(v+s));
+    }
+    patch(p,.94,0x418467);
+  }
+}
+bakeCivicGround(batch(cityBatches,1));
 
 const drone = makeDroneMesh();
 const {frame, rotors} = drone.userData;

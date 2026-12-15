@@ -8,7 +8,11 @@ Skyport includes a Marina Bay tour, drone racing and Baylight tower defence. All
 | --- | --- | --- |
 | **Standalone AR web app** | Open [Skyport](https://chewhongjun.com/ar/) in Safari or run `npm run web` and visit [localhost:8123](http://localhost:8123/). Select **Start AR** for a camera tabletop or **Fly in 3D** for a camera-free flight. **Classic AR** opens the original scenarios. | [Skyport](web/index.html) · [Classic AR](web/classic.html) |
 | **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Map tour and solo Race run offline. Use **Race friends** to enter a live room code. **Baylight** opens the hosted board in WebKit. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
-| **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room or select **Baylight** for team play. Share the QR or code, or choose **Watch another room** for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
+| **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room or select **Baylight** for team play. Select **Room QR** or **Invite pilots** to share the room. Select **Watch another room** in the invitation for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
+
+The race course fills the display. Tap the heat name to show or hide the invitation and standings. The panel opens when the first pilot joins and folds away when the race starts. Drag anywhere on the uncovered map to orbit, then select **Fit the course** to return to the bay.
+
+See the [Civic District rendering notes](docs/civic-district.md) for the street data, photograph references, comparison procedure and rendering checks.
 
 ## Baylight tower defence
 

@@ -1,6 +1,7 @@
 // Fine foliage between the modelled trees. A shared cutout atlas keeps a
 // bay-wide layer of interlocking crowns to one draw, two triangles per tree.
 import * as T from 'three';
+import {civicGroves,onPadang} from './civic.js';
 
 function stream(seed) {
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -65,7 +66,7 @@ export function crownAtlas() {
   return tex;
 }
 
-export function canopy(group,data,field,terrain,globals,clearance,pathClear,parks,inside){
+export function canopy(group,data,field,terrain,globals,clearance,pathClear,parks,inside,underwater){
   const random=stream(71925);
   const [west,south,east,north]=data.meta.bounds;
   const shore=globals.uShore.value.image;
@@ -75,6 +76,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
   const grid=new Uint8Array(512*512);
   function plant(x,z,kind) {
     if(x<west+10||x>east-10||z<10-north||z>-south-10)return;
+    if(onPadang(x,z))return;
     const cell=Math.floor(512*(x-west)/(east-west))+512*Math.floor(512*(z+north)/(north-south));
     if(grid[cell])return;
     const texel=4*(Math.floor(shore.width*(x-west)/(east-west))+
@@ -93,23 +95,42 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     if(x>-80&&x<-44&&Math.abs(z+136)<6)return;
     if(kind==='garden'&&!pathClear(x,z,false))return;
     const cbd=x<-425 && x>-1180 && z>-468 && z<680;
+    const district=z< -390&&x<745;
     const mature=cbd&&kind==='quay'&&z>-130&&z<88;
-    const radius=Math.min(2.65+random()*3.56+(mature?3.45:cbd?1.82:0),curb+(mature?2.6:cbd?1.72:.6));
+    const spreading=district&&(kind==='grove'||kind==='survey'||kind==='garden');
+    if((district&&curb<2.35)||underwater(x,z))return;
+    // Split the avenues into clumps with gaps for paving and views of the
+    // Esplanade foyer. The survey points retain priority over infill.
+    const arts=district&&x>-537&&x<-228&&z>-817&&z<-568;
+    if(arts&&kind!=='survey'&&Math.sin(x*.078+z*.047)+Math.sin(z*.27-x*.038)<-.38)return;
+    const radius=Math.min(2.65+random()*3.56+(arts?2.63:spreading?5.85:district?3.49:mature?3.45:cbd?1.82:0),
+      curb+(spreading?4.7:district?3.9:mature?2.6:cbd?1.72:.6));
     if(radius<2.25||field.maxAround(x,z,4)>0)return;
     const height=Math.min(9.72,3.66+.76*radius+random()*1.85);
-    const colour=(cbd?rainTrees:shades)[Math.floor(random()*shades.length)];
+    const colour=(cbd||district&&random()<.81?rainTrees:shades)[Math.floor(random()*shades.length)];
     paint.set(colour);
+    if(district) {
+      // Rain trees have deep undersides and yellow-green sunlit tips.
+      // Vary the whole crown at the scale of a stand, not per fragment.
+      const sunlit=.5+.5*Math.sin(.034*x-.032*z+Math.cos(z*.123));
+      // Limit the brightest lime crowns in sunlight and let the darker
+      // masses carry warmer olive and slightly bluer reflected shade.
+      paint.r=paint.r*(1.46+.58*sunlit)+.039;
+      paint.g=Math.min(.228,paint.g*(1.34+.48*sunlit)+.028);
+      paint.b=paint.b*(.87+.31*sunlit)+.0082;
+    }
     centres.push(x,height,z,radius);
     tones.push(paint.r,paint.g,paint.b,Math.floor(random()*4));
     terrain.tree(x,z,radius*.97,height+Math.max(0,radius-5)*1.47);
     grid[cell]=1;
   }
+  civicGroves(plant,random);
   // Plant both sides of the boulevards first, then the larger park stands.
   for(const {p,w,b} of data.roads) {
     if(b||w<6)continue;
     for(let i=2;i<p.length;i+=2){
       const x=p[i-2],z=-p[i-1],dx=p[i]-x,dz=-p[i+1]-z,len=Math.hypot(dx,dz);
-      for(let s=4;s<len;s+=11+random()*4)for(const side of [-1,1]){
+      for(let s=4;s<len;s+=(z< -390&&x<745?6.4:11)+random()*4)for(const side of [-1,1]){
         const d=side*(w*.5+4+random()*2);
         plant(x+(s*dx-d*dz)/len,z+(s*dz+d*dx)/len,'road');
       }
@@ -119,7 +140,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     for(let z=park.minZ;z<park.maxZ;z+=9)for(let x=park.minX;x<park.maxX;x+=9){
       const u=x+random()*9,v=z+random()*9;
       const opening=Math.sin(u*.039+Math.cos(v*.065))+Math.cos(v*.043);
-      if(opening>-.44 && inside(u,v,park))plant(u,v,'garden');
+      if((opening>-.44||v< -390&&u<740) && inside(u,v,park))plant(u,v,'garden');
     }
   }
   for(let z=-north;z<-south;z+=11)for(let x=west;x<east;x+=11){

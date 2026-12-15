@@ -1,6 +1,8 @@
 // One static mesh for the visible street canopy and the gardens. This layer
 // uses the same polygon data in the WebGL scene and the SceneKit bake.
 import * as T from 'three';
+import { onPadang } from './civic.js';
+import { trees as surveyed } from './civic-plan.js';
 import { canopy } from './canopy.js';
 const range=flat=>{
  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -66,8 +68,8 @@ function chooseSites(data,field,rand) {
   const underwater=(x,z)=>water.some(w=>inside(x,z,w));
   function offer(x,z,kind) {
     if(x<x0+12 || x>x1-12 || z<12-y1 || z>-y0-12)return;
-    if(!pathClear(x,z,kind==='outer')||underwater(x,z))return;
-    if(Math.hypot(x-490,z-215)<52 || Math.hypot(x+29,z+233)<72 ||
+    if(onPadang(x,z)||!pathClear(x,z,kind==='outer')||underwater(x,z))return;
+    if(Math.hypot((x-502)*1.17,z-215)<169 || Math.hypot(x+29,z+233)<72 ||
        Math.hypot(x-403,z+598)<41 || Math.hypot(x+562,z+316)<22)return;
     const along=-.4472*(x-135)+.8944*(z-146);
     const across=.8944*(x-135)+.4472*(z-146);
@@ -132,6 +134,9 @@ function chooseSites(data,field,rand) {
       }
     }
   }
+  // Reserve part of the true 3D tree budget for the mapped positions.
+  // These solid crowns also survive the native export without WebGL.
+  plantList(surveyed.map(p=>p.slice()),'street',672);
   plantList(street,'street',1190);
   const groves=[];
   for(const polygon of data.parks.map(range)) {
@@ -160,7 +165,7 @@ function chooseSites(data,field,rand) {
     for(const p of groups[index])offer(...p,'outer');
     groups[index]=groups[i];
   }
-  return {sites,clearance};
+  return {sites,clearance,underwater};
 }
 
 // Native exports use the baked crown colours. In WebGL, small-scale leaf
@@ -238,7 +243,7 @@ export function plant(group,data,field,terrain,globals) {
   let seed=420;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const position=[],colours=[],indices=[],foliage=[],silhouette=[];
-  const {sites:candidates,clearance}=chooseSites(data,field,rand),sites=[];
+  const {sites:candidates,clearance,underwater}=chooseSites(data,field,rand),sites=[];
   const shade=new T.Color();
   const evergreen=[0x326842,0x648753,0x41774a,0x507545,0x2a6748,0x758e48,0x417442,0x275b3d];
   const fan=[0x438958,0x508c49,0x79a243,0x2a734e];
@@ -361,6 +366,6 @@ export function plant(group,data,field,terrain,globals) {
     simple.value=+on;
     geo.setIndex(on?reduced:all);
   }
-  const shadeCrowns=canopy(group,data,field,terrain,globals,clearance,pathClear,data.parks.map(range),inside);
+  const shadeCrowns=canopy(group,data,field,terrain,globals,clearance,pathClear,data.parks.map(range),inside,underwater);
   return {setNight(night){setNight(night);shadeCrowns(night)},setEconomy};
 }

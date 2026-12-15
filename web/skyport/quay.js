@@ -809,7 +809,7 @@ function solarCrown(s,b) {
 function towerDetails({solid:s,windows:g,lamps:l,sign},buildings,field) {
   const shared=new Set();
   for(const b of buildings) {
-    if(!b.site)continue;
+    if(!b.site||b.civic)continue;
     const {site,p,h,n}=b;
     // The overlapping tiers already have a joint and a recessed lantern
     // in the curtain wall. Skip the inner copings on their shared roof.

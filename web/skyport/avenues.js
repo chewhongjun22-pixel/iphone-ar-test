@@ -58,7 +58,11 @@ export const avenue = {
       float tyre=abs(repeatDistance(side-.5*lane,lane));
       float aggregate=.67+.34*mineral+dot(roughnessMap,vec3(.18,.14,.20));
       float worn=band(tyre-.8,.28,aaY);
-      vec3 colour=mix(vec3(.027,.036,.054),vec3(.089,.103,.117),uDay);
+      // A pale concrete deck on Esplanade Drive, with a continuous
+      // divider down its two carriageways. Other crossings use asphalt.
+      float esplanade=bridge*step(abs(p.x+600.5+.192*(p.y+438.)),21.)*step(abs(p.y+438.),148.);
+      vec3 deck=mix(vec3(.177,.184,.191),vec3(.447,.421,.382),esplanade);
+      vec3 colour=mix(vec3(.027,.036,.054),mix(vec3(.102,.118,.132),deck,bridge),uDay);
       colour*=aggregate*(1.-.185*worn);
       float trim=1.-smoothstep(.20,.45,edge);
       colour=mix(colour,mix(vec3(.058,.069,.074),vec3(.41,.38,.35),uDay)*aggregate,trim);
@@ -86,7 +90,7 @@ export const avenue = {
       float tip=band(advance+1.19,.82,aaX)*band(abs(arrowLane)-.54*(advance+2.),.149,aaY+.54*aaX);
       float facing=step(.5,mix(vLayout.z,vLayout.w,step(0.,across)));
       white+=facing*step(47.,len)*max(shaft,tip);
-      float paint=clamp(aggregate-.10,.5,1.);
+      float paint=clamp(aggregate-.10,.5,1.)*smoothstep(2.8,4.,radius);
       float amber=band(edge-.57,.089,aaY)*approach;
       colour=mix(colour,mix(vec3(.22,.104,.021),vec3(.95,.6,.136),uDay),amber*paint);
       colour=mix(colour,mix(vec3(.165,.176,.19),vec3(.87,.86,.74),uDay),min(1.,white)*paint);
@@ -107,7 +111,7 @@ export const avenue = {
       float speed=(8.6+phase*4.6+dir*.7)*(1.+bridge*.2);
       float s=repeatDistance(along-start*spacing-dir*uTime*speed,spacing)*dir;
       float lanePos=side-.5*lane;
-      float enabled=step(74.,len)*smoothstep(2.,9.,min(along,len-along));
+      float enabled=step(4.,radius)*step(74.,len)*smoothstep(2.,9.,min(along,len-along));
       float ao=band(s,2.62,aaX+.36)*band(lanePos,1.03,aaY+.32);
       colour*=1.-.73*ao*enabled;
       float beam=smoothstep(.4,2.3,s)*(1.-smoothstep(2.4,15.,s));
@@ -262,7 +266,7 @@ export function traffic(group,geo,terrain,field,uniforms) {
   }
   for(const run of runs) {
     const {length,width,phase,bridge,base}=run;
-    if(length<26)continue;
+    if(length<26||width<8)continue;
     if(length>=74) {
       const count=Math.max(1,Math.round(length/112));
       const spacing=length/count;

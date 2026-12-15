@@ -41,7 +41,9 @@ test('the west bank is identified by survey features without changing source dat
   assert.deepEqual(data,JSON.parse(raw));
   assert.deepEqual(new Set(sections),new Set(['monti','hotel','pier','post','tower','customs','mall']));
   assert.equal(sections.length,19);
-  assert.equal(new Set(towers.map(b=>b.site)).size,22);
+  assert.equal(new Set(towers.filter(b=>!b.civic).map(b=>b.site)).size,22);
+  assert.deepEqual(new Set(towers.filter(b=>b.civic).map(b=>b.site)),
+    new Set(['stamford','ribbon','suntec','millenia','seafront','beach','civicStone','ritz']));
   assert.equal(towers.find(b=>b.n==='Capital Tower (1st)').site,'capital');
   assert.ok(towers.length>55 && towers.length<=256);
   assert.equal(towers.filter(b=>b.site==='republic'&&b.h===280).length,1);
@@ -113,9 +115,15 @@ test('each tower has an independent, wrapped pair of reflected horizons',()=>{
   const texture=glazingMap(plan);
   const {data:texels,width,height}=texture.image;
   assert.ok(texels.byteLength<192*1024);
-  assert.equal(width,514);assert.equal(height,towers.length);
-  for(const [row,b] of towers.entries()){
-    assert.equal(b.frontage[3],row);
+  assert.equal(width,514);
+  const rows=parts=>new Set(parts.map(b=>b.frontage[3]));
+  assert.equal(height,rows(towers).size);
+  assert.equal(rows(towers.filter(b=>b.site==='suntec')).size,4);
+  assert.equal(rows(towers.filter(b=>b.site==='uob')).size,1);
+  assert.equal(rows(towers.filter(b=>b.site==='millenia')).size,2);
+  for(const b of towers){
+    const row=b.frontage[3];
+    assert.ok(row>=0&&row<height);
     assert.ok(b.frontage.every(Number.isInteger));
     const line=texels.subarray(row*width*4,(row+1)*width*4);
     assert.deepEqual(line.slice(4,8),line.slice(-4),'the angular seam repeats');

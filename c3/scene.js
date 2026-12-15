@@ -5,7 +5,8 @@ import {Drone,droneView} from '/ar/skyport/drone.js';
 import {raceColors} from '/ar/skyport/race.js';
 
 export async function makeScene(canvas,config){
-  const world=await createWorld(canvas,{mapData:config.data,night:config.night,mobile:config.mobile,prewarm:true});
+  const world=await createWorld(canvas,{mapData:config.data,night:config.night,mobile:config.mobile,prewarm:true,
+    fixedSurface:config.fixedSurface});
   const {camera,scene}=world;
   const models=new Map();
   let night=config.night,epoch=0,last=0;
@@ -38,8 +39,8 @@ export async function makeScene(canvas,config){
         d.orient(dt,t);d.trail.push(d.pos,dt);
       }
       // Chase-view fog otherwise obscures the city at map scale.
-      scene.fog.near=Math.max(670,range-360);
-      scene.fog.far=Math.max(3200,range+1450);
+      scene.fog.near=Math.max(670,range-190);
+      scene.fog.far=Math.max(3750,range+2490);
       world.render(t);
     }
   };

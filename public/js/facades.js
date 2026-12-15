@@ -355,6 +355,7 @@ const wall = /* glsl */ `
   }`;
 
 const roof = /* glsl */ `
+  varying vec4 vFrontage;
   void main() {
     // Lay pavers and service strips along the longest footprint edge.
     vec2 uv=vEdge.xy;
@@ -380,6 +381,9 @@ const roof = /* glsl */ `
     // does not have enough clear span for a panel bank or an atrium.
     float broad=smoothstep(54.,84.,max(vEdge.w,vEdge.z))*smoothstep(21.,38.,min(vEdge.w,vEdge.z))
       *(1.-smoothstep(32.,61.,vPos.y));
+    // Terraces, pools and civic cupolas already occupy these roofs.
+    float civic=step(22.5,vFrontage.x);
+    broad*=1.-civic;
     // Rows of solar collector glass and light wells on wide podiums.
     float bank=stripe((uv.y+1.7)/17.,.57,px.y/17.)*stripe(uv.x/31.,.83,px.x/31.);
     bank*=smoothstep(3.,6.,rim)*broad*step(.69,vBuilding.x);
@@ -389,6 +393,7 @@ const roof = /* glsl */ `
                      stripe(uv.y/19.,.5,px.y/19.)*broad*smoothstep(2.,5.,rim);
     #ifdef SUNLIT
       vec3 col=mix(vec3(.19,.236,.27),vec3(.50,.485,.44),vBuilding.x);
+      col=mix(col,vec3(.57,.575,.543),.69*civic);
       col*=.47+.69*exposure+.10*light;
       vec3 glass=vec3(.054,.137,.219);
       vec3 atrium=vec3(.16,.29,.41);

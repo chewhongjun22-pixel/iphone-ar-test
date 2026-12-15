@@ -875,11 +875,13 @@ function esplanade({solid,glass,warm},building) {
   const frame=pts.map(([u,v])=>[(u-x)*cos(yaw)+(v-z)*sin(yaw),-(u-x)*sin(yaw)+(v-z)*cos(yaw)]);
   const bounds=i=>{
     const ns=frame.map(p=>p[i]);
-    return [(Math.max(...ns)+Math.min(...ns))/2,(Math.max(...ns)-Math.min(...ns))*.96];
+    // These are radii. Using the full span makes the two halls overlap,
+    // extending the concert hall onto Esplanade Drive.
+    return [(Math.max(...ns)+Math.min(...ns))/2,(Math.max(...ns)-Math.min(...ns))*.492];
   };
   const [du,ra]=bounds(0),[dv,rb]=bounds(1);
   const local=(u,v,y)=>V(x+(u+du)*cos(yaw)-(v+dv)*sin(yaw),y,z+(u+du)*sin(yaw)+(v+dv)*cos(yaw));
-  const round=t=>Math.sign(t)*Math.pow(Math.abs(t),.79);
+  const round=t=>Math.sign(t)*Math.pow(Math.abs(t),.915);
   const podium=(a,h,r=0)=>local((ra+r)*round(cos(a)),(rb+r)*round(sin(a)),h);
   const band=(out,c,y1,y2,r1,r2)=>out.strip(c,48,(u,k)=>podium(u*TAU,k?y2:y1,k?r2:r1));
   band(solid,0xbbab93,.6,2.2,.52,.54);
@@ -901,7 +903,7 @@ function esplanade({solid,glass,warm},building) {
     const unitU=round(cos(a))*cos(arc),unitV=round(sin(a))*cos(arc);
     return local((ra+lift)*unitU,(rb+lift)*unitV,12.5+(top+lift)*sin(arc));
   };
-  const steps=42, rows=10;
+  const steps=57, rows=12;
   for(let i=0;i<steps;i++) {
     for(let j=0;j<rows;j++) {
       const a=(i+(j%2)*.5)*TAU/steps,da=TAU/steps;
@@ -911,16 +913,16 @@ function esplanade({solid,glass,warm},building) {
       // A continuous inner dome sits behind a perforated shingle layer.
       const start=i*da;
       const pane=warmAt(i,j)?warm:glass;
-      pane.quad(pane===warm?0xffc078:color>.4?0x284360:0x4d7483,
-        shell(start,t),shell(start+da,t),shell(start+da,t+.1),shell(start,t+.1));
+      pane.quad(pane===warm?0xd4bc90:color>.4?0x515a5c:0x686d69,
+        shell(start,t),shell(start+da,t),shell(start+da,t+1/rows),shell(start,t+1/rows));
       if(j===rows-1)continue;
-      const crown=p(.46,.36,1.27+1.28*sin(t*PI));
-      const left=p(.023,.23,.42),right=p(.977,.23,.42);
-      const bottom=p(.5,-.17,.38),tip=p(.5,1.18,.45);
-      solid.tri(color>.4?0xf4eedb:0xdad4c6,left,crown,tip);
-      solid.tri(color>.4?0xc7ae91:0xb39979,crown,right,tip);
-      solid.tri(0x7d7469,bottom,crown,left);
-      solid.tri(0x4a5566,bottom,right,crown);
+      const crown=p(.48,.43,.55+.83*sin(t*PI));
+      const left=p(-.03,.34,.25),right=p(1.03,.34,.25);
+      const bottom=p(.5,-.61,.21),tip=p(.5,1.4,.3);
+      solid.tri(color>.4?0xe8e5d5:0xd2d2c5,left,crown,tip);
+      solid.tri(color>.4?0xc7c7b9:0xb0b0a4,crown,right,tip);
+      solid.tri(0xb2b0a4,bottom,crown,left);
+      solid.tri(0x858681,bottom,right,crown);
     }
   }
   // An elliptical smoke vent and stepped rim cap the highest part of each roof.

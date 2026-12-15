@@ -86,11 +86,13 @@ function tab(events){
 }
 $('events').onclick=()=>tab(true);
 $('pilots').onclick=()=>tab(false);
-$('collapse').onclick=()=>{
-  const hidden=$('panelBody').hidden;
-  $('panelBody').hidden=!hidden;
-  $('collapse').setAttribute('aria-expanded',hidden);
-};
+function expandRace(open){
+  $('panelBody').hidden=!open;
+  $('collapse').setAttribute('aria-expanded',String(open));
+  $('collapse').title=open?'Hide race panel':
+    document.body.classList.contains('empty')?'Show room invitation':'Show standings';
+}
+$('collapse').onclick=()=>expandRace($('panelBody').hidden);
 function select(id,follow){
   selected=id;track=!!follow;
   if(current)paint(current);
@@ -254,6 +256,15 @@ function onState(s){
      s.phase==='results'&&frames.length&&frames.at(-1).phase!=='results'){
     frames.push(s);
   }
+  // Leave the course clear while waiting. Reveal the host controls on a
+  // transition, never on each position update after someone folds the list.
+  const occupied=!!s.players.length;
+  document.body.classList.toggle('empty',!occupied);
+  const results=s.phase==='results'&&live?.phase!=='results';
+  const lobby=s.phase==='lobby'&&(changed||!live?.players.length||live.phase!=='lobby');
+  if(occupied&&(lobby||results))expandRace(true);
+  else if(s.phase==='racing'&&live?.phase!=='racing')expandRace(false);
+  else if(!occupied&&live?.players.length)expandRace(false);
   live=s;
   if(replay<0)paint(s,changed);
 }
