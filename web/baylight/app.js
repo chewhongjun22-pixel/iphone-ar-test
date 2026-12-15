@@ -4,7 +4,8 @@ import {deployment} from './deploy.js';
 import {PROTOCOL,STEP,LAST,names,sides,hands,state,denied,dispatch,step,cpu,replay} from './game.js';
 import {arena} from './arena.js';
 import {maps,isMap,defaultMap} from './maps.js';
-import {initUI,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
+import {initialMap} from './boot.js';
+import {initUI,roundTools,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
 import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,stamp} from './display.js';
 
 const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px)');
@@ -12,8 +13,7 @@ const watch=location.pathname.startsWith('/c3/');
 const params=new URLSearchParams(location.search);
 const native=params.get('app')==='ios';
 const initialCode=(params.get('room')||'').toUpperCase();
-const preference=params.get('map')||(!initialCode&&stored.get('baylight.map'));
-let map=isMap(preference)?preference:defaultMap;
+let map=initialMap;
 function mapLink(path,code){
   const url=new URL(path,document.baseURI);
   if(code)url.searchParams.set('room',code);
@@ -28,9 +28,10 @@ const lesson=[
 ];
 const sections=['intro','waiting','controls','watching','result','playback','participants','checks','feed','stopDemo','recover'];
 let game=state(),phase='setup',snapshot,session,me,solo=false,team=0,focus=1,seq=0,pending=false;
-let code=validCode(initialCode)?initialCode:'',simTimer,requested,alarm,focusTimer;
+let code=validCode(initialCode)?initialCode:'',simTimer,practiceVisibility,requested,alarm,focusTimer;
 let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
 initUI();
+const fitControls=roundTools();
 document.body.classList.toggle('watch',watch);
 if(watch)document.title='Baylight · Skyport C3';
 show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch);show('title',!watch);
@@ -120,7 +121,7 @@ function urlRoom(value){
 }
 function clearSession(leave=true){
   clearTimeout(focusTimer);clearInterval(simTimer);clearTimeout(requested);clearTimeout(alarm);
-  stopReview();
+  stopReview();practiceVisibility=null;
   session?.stop(leave);session=null;
   snapshot=me=undefined;panelPhase='';observed=lastCount=lastStart=seq=0;
   pending=solo=false;show('room',false);show('connection',false);
@@ -195,9 +196,9 @@ function localMatch(t){
   const s={game,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
   function run(){
     const now=performance.now();
-    if(now>=start){
+    if(now>=s.startAt){
       s.phase='playing';
-      const target=Math.floor((now-start)/STEP);
+      const target=Math.floor((now-s.startAt)/STEP);
       while(game.winner===null&&game.tick<target){
         step(game);cpu(game,s.orders,1-team,seed);
       }
@@ -207,7 +208,20 @@ function localMatch(t){
     }
     receive(s,'me');
   }
-  simTimer=setInterval(run,STEP);run();
+  // A call or a trip to the app switcher must not cost a practice round.
+  // Multiplayer always stays on the room clock.
+  let hiddenAt;
+  practiceVisibility=hidden=>{
+    if(s.phase==='results')return;
+    if(hidden&&hiddenAt===undefined){
+      hiddenAt=performance.now();clearInterval(simTimer);
+    }else if(!hidden&&hiddenAt!==undefined){
+      s.startAt+=performance.now()-hiddenAt;
+      lastStart=s.startAt;hiddenAt=undefined;
+      simTimer=setInterval(run,STEP);run();
+    }
+  };
+  simTimer=setInterval(run,STEP);run();practiceVisibility(document.hidden);
 }
 function host(){
   return solo||session?.host||!!me&&snapshot?.captain===me.id;
@@ -356,6 +370,7 @@ function render(){
       txt(el('recover').querySelector('h2'),'Room unavailable');show('retry',true);
     }
     document.body.dataset.phase=view;
+    fitControls(visible.controls);
     if(lastView!==view)el('panel').scrollTop=0;
     lastView=view;
   }
@@ -525,7 +540,8 @@ document.addEventListener('keydown',e=>{
   if(slot!==-1)play(slot);
 });
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden&&me?.ready&&!solo&&session?.connected&&(phase==='lobby'||phase==='countdown'))
+  if(solo)return practiceVisibility?.(document.hidden);
+  if(document.hidden&&me?.ready&&session?.connected&&(phase==='lobby'||phase==='countdown'))
     send('ready',{ready:false});
 });
 addEventListener('pagehide',()=>session?.stop(false));
@@ -537,5 +553,11 @@ else if(code&&stored.get('baylight.pilot.'+code))join(code);
 else setup(code);
 document.body.dataset.ready='true';
 if(!watch&&!native&&'serviceWorker' in navigator&&isSecureContext){
-  addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{}));
+  // Installing the complete offline pack in parallel with the first map
+  // can starve it on a mobile connection. Still install if a room is slow.
+  addEventListener('load',()=>{
+    const fallback=new Promise(resolve=>setTimeout(resolve,9000));
+    Promise.race([draw.firstMap,fallback])
+      .then(()=>navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})).catch(()=>{});
+  });
 }

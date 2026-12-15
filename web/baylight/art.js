@@ -2,14 +2,21 @@
 // See scripts/baylight-pieces.mjs. Keep the UI usable during image decode.
 import {cards} from './game.js';
 export const warm='#ff986d',cool='#67ebfa',bonus='#ffd46e';
-const sheet=new Image(),tile=112,turns=12;
-sheet.src=new URL('./pieces.webp',import.meta.url);
-let loaded=false;
-export const artReady=sheet.decode().then(()=>loaded=true,()=>false);
+const sheet=new Image(),icons=new Image(),tile=112,turns=12;
+let loaded=false,moving=false,atlas;
+export function loadPieces(){
+  if(atlas)return atlas;
+  sheet.src=new URL('./pieces.webp',import.meta.url);
+  return atlas=sheet.decode().then(()=>moving=loaded=true,()=>false);
+}
+// Only the ten card faces are needed in the lobby. Keep them on the
+// pieces until the full turntable is decoded, even on a slow connection.
+icons.src=new URL('./hand.webp',import.meta.url);
+export const artReady=icons.decode().then(()=>loaded=true,loadPieces);
 const motion={0:1,1:3,2:5,6:7,8:9};
 export function piece(c,id,x,y,size,angle=null,field=false,stride=0){
   let col=id,row=0;
-  if(angle!==null){
+  if(moving&&angle!==null){
     if(motion[id]){
       const offset=id===2?11:15;
       row=(stride&&(id===2||id===8)?offset+(stride>0?0:2):motion[id])+Number(field);
@@ -18,7 +25,7 @@ export function piece(c,id,x,y,size,angle=null,field=false,stride=0){
   }
   const half=size*.5;
   if(loaded){
-    c.drawImage(sheet,tile*col,tile*row,tile,tile,x-half,y-half,size,size);
+    c.drawImage(moving?sheet:icons,tile*col,tile*row,tile,tile,x-half,y-half,size,size);
     return;
   }
   const card=cards[id];

@@ -26,7 +26,7 @@ export function cameraRig(land){
   const walk={x:0,z:0,heading:0,pitch:0};
   let ground=false,blend=0,from=0,start=-1,site=-1,w=1,h=1;
   let mount;
-  let moving=false,eyeHeight=0,focused,playing=false,manualZoom=false;
+  let moving=false,eyeHeight=0,focused,playing=false,manualZoom=false,revision=0;
   function frameGame(on){
     if(playing&&!on&&!manualZoom)orbit.x=orbit.z=0;
     playing=on;
@@ -187,7 +187,7 @@ export function cameraRig(land){
     camera.aspect=aspect;
     camera.near=lerp(.0003,.05,drop);
     camera.updateProjectionMatrix();
-    camera.updateMatrixWorld(true);
+    camera.updateMatrixWorld(true);revision++;
     focused={x:wx,z:wz,heading:subject.heading,pitch:subject.pitch,ride:mount?.id,turn:mount?.turn,lift:mount?.lift};
   }
   function project(x,z,up=0){
@@ -215,7 +215,7 @@ export function cameraRig(land){
     }
   }
   return {camera,resize,frameGame,toggle,reset,look,zoom,move,visit,place,follow,update,project,hit,
-    get ground(){return ground},get transition(){return start>=0},
+    get revision(){return revision},get ground(){return ground},get transition(){return start>=0},
     get blend(){return blend},get walk(){return focused},get moving(){return moving},
     get heading(){return ground?(mount||walk).heading:orbit.heading},grab,ride,
     get mount(){return mount},get close(){return !ground&&tableZoom()>1.15}};

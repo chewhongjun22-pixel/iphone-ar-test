@@ -22,6 +22,8 @@ See the [Civic District rendering notes](docs/civic-district.md) for the street 
 4. Drag a card onto the path to Pearl, Bloom or Crown. You can also tap a beacon and then a card. Attack wins by turning two beacons amber. Defence wins by keeping at least two blue through the last arrival. [The game guide](SKYPORT.md#baylight) explains charge, towers, reconnecting and replay.
 5. On C3, check the team roster, watch the match log or expand the map for a projector. After the round, choose a highlight to replay the decisive play. The host can swap sides for a rematch.
 
+On phones the score floats over the game. Tap **…** for sound, help and the room invitation. Drag a card onto a path to preview your play. Drag it back to the hand and release to cancel. In landscape the hand moves to the side. Leaving the app pauses private practice. Shared rounds keep running on the room clock.
+
 ### Choose a Baylight map
 
 Open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [Marina Bay on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Tap the map name at the upper left of the table to choose a setting.
@@ -37,7 +39,9 @@ The room's map takes precedence over an invite's map hint. Only the C3 host or, 
 
 The [Marina scene](web/baylight/skyline.js) uses Skyport's existing landmark models and local map data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Its chart lets people play while the detailed scene compiles. To regenerate the chart, two-layer height image and map picker previews, run `npm run build:web`, `node scripts/baylight-marina.mjs` and `npm run build:cloud` with Chrome and `playwright-core` installed. The baker reads the bundled city and island assets.
 
-[Original piece models](web/baylight/pieces.js) animate in 3D during a ride. The hand, overhead table and lightweight renderer use a shared [sprite sheet](web/baylight/pieces.webp) generated from those models. With Chrome and `playwright-core` available, run `node scripts/baylight-pieces.mjs` after changing them, then `npm run build:cloud`.
+[Original piece models](web/baylight/pieces.js) animate in 3D during a ride. The hand, overhead table and lightweight renderer use a shared [sprite sheet](web/baylight/pieces.webp) generated from those models. With Chrome and `playwright-core` available, run `node scripts/baylight-pieces.mjs` after changing them.
+
+Both maps use their full height data from the first playable frame. The table accepts moves while the detailed scene loads and stays playable if WebGL becomes unavailable. After rebuilding the pieces or Kestrel terrain, run `node scripts/baylight-startup.mjs` with FFmpeg on PATH (or set `FFMPEG` to its executable), then `npm run build:cloud`. This refreshes the small card and map images used at startup.
 
 Baylight joins now send WebSocket version 2. Race keeps version 1. Reload an older Baylight tab before joining a new room.
 
@@ -137,7 +141,12 @@ node scripts/baylight-check.mjs http://127.0.0.1:8796 marina
 node scripts/baylight-mobile-check.mjs http://127.0.0.1:8796 smoke-out/marina marina
 node scripts/baylight-input-check.mjs http://127.0.0.1:8796 smoke-out/input
 node scripts/baylight-ride-check.mjs http://127.0.0.1:8796 smoke-out/ride
+node scripts/baylight-layout-check.mjs http://127.0.0.1:8796 smoke-out/layout webkit
+node scripts/baylight-ready-check.mjs http://127.0.0.1:8796 smoke-out/ready webkit
+node scripts/baylight-phone-check.mjs http://127.0.0.1:8796 smoke-out/phone 3
 ```
+
+Run the layout and ready checks with `chrome` as well as `webkit`. The phone check measures time to the first playable board and detailed 3D separately, with a fresh Chrome context on a simulated 8 Mbit/s connection and 45 ms of latency. Its pixel counts describe rendering work. Measure frame rate and battery use on hardware.
 
 After validation, deploy from the same checkout with `npx wrangler@4 deploy` under the account that owns the zone. Check [the release and room capacity](https://chewhongjun.com/c3/status) and run the same two tests against `https://chewhongjun.com`. The server advances simulated flight with a fixed step, validates gate crossings and owns the results. The static Python server is useful for solo play and has no live rooms. C3 draws the live course over the bundled OpenStreetMap geometry first, then switches to the 3D city. It uses a rendering worker on supported browsers and a page renderer on other WebGL 2 browsers. The overhead course remains available when 3D is unavailable.
 

@@ -1,4 +1,4 @@
-import {at as point,clamp,readImage} from './reach.js';
+import {at as point,clamp,readImage,loadTexture} from './reach.js';
 
 // Three light gardens anchored in the water. These are stage coordinates
 // on a unit disk, shared by the table, the navigator and the live game.
@@ -16,11 +16,7 @@ export const at=(i,f)=>point(i,f,ribbons);
 export const festival={vista:['Singapore Flyer','Marina Bay Sands','Downtown skyline'],sites:gardens,at,viewpoints,eye:.0085,headingOffset:1.91,
   pitches:[.107,.146,.151],orbit:{heading:.154,pitch:-.79,zoom:1.035},marina:true};
 export async function loadMarina(){
-  const [map,relief]=await Promise.all(['marina-map.webp','marina-relief.png'].map(src=>{
-    const img=new Image();
-    img.src=new URL(src,import.meta.url);
-    return img.decode().then(()=>img);
-  }));
+  const [map,relief]=await Promise.all(['marina-map.webp','marina-relief.png'].map(loadTexture));
   const pixels=readImage(relief),n=relief.width;
   const index=v=>clamp(Math.floor((1+v)*n*.5),0,n-1);
   const level=(x,z)=>pixels[4*(index(x)+index(z)*n)];

@@ -27,10 +27,14 @@ export function overlay(canvas,land,flags,pad){
     const a=tau*j/60,r=land.marina?.049+.005*cos(6*a):.075+.007*cos(3*a+i)+.012*sin(a*4+i);
     return [x+cos(a)*r,z+sin(a)*r*.84];
   }));
-  let w=1,h=1,compact=false,centers=[],dial={},project;
+  let w=1,h=1,compact=false,centers=[],dial={},project,phone=false;
   const c=canvas.getContext('2d');
+  // One projection per camera pose. The moving pieces, targets and drag
+  // hit-testing must all use the paths that were actually painted.
+  let revision=-1,routes=[],gardens=[],outline,labelKey='';
   function resize(width,height){
     w=width;h=height;compact=w<570||h<380;
+    revision=-1;labelKey='';
     const dpr=min(devicePixelRatio,2,Math.sqrt(2800000/(w*h)));
     canvas.width=round(w*dpr);canvas.height=round(h*dpr);
     c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
@@ -68,7 +72,7 @@ export function overlay(canvas,land,flags,pad){
   const curve=(points,up=0)=>points.map(([x,z])=>project(x,z,up));
   function bearing(rig){
     const heading=wrap(rig.walk.heading+(land.headingOffset||0))/toRad;
-    const center=w*.5,span=min(w*.43,344),y=compact?23:32;
+    const center=w*.5,span=min(w*.43,344),y=phone?72:compact?23:32;
     const step=span/43;
     c.save();
     const haze=c.createLinearGradient(0,0,0,compact?62:96);
@@ -119,11 +123,11 @@ export function overlay(canvas,land,flags,pad){
     if(stick.active)circle(stick.x*r*.64,-stick.y*r*.64,14,'#ffffff68','white',1.2);
     c.restore();
   }
-  function labels(rig,{g,focus,phase}){
+  function placeLabels(rig,focus,phase){
     const ground=rig.blend>.69;
     const size=flags[0].offsetWidth||74,boxHeight=flags[0].offsetHeight||44;
     const lower=max(boxHeight/2+3,h-(ground?76:63)-boxHeight/2);
-    const upper=min(lower,boxHeight/2+(ground?45:6));
+    const upper=min(lower,boxHeight/2+(phone?(ground?90:land.marina?76:55):ground?45:6));
     // On a short phone the active garden fits between the two bottom
     // controls. Reserve a clear strip for the camera pad and Table button.
     const lowLabel=(x,edge)=>ground&&land.marina&&!edge&&w<=650&&h<380&&
@@ -176,18 +180,27 @@ export function overlay(canvas,land,flags,pad){
           if(d<best){best=d;bx=u;by=v}
         }
       }
-      const {i,ax,ay}=a,flag=flags[i],color=g.lanes[i].hp?cool:warm;
+      const {i,ax,ay}=a,flag=flags[i];
       const key=round(bx)+','+round(by);
       if(flag.dataset.point!==key){
         flag.style.left=round(bx)+'px';flag.style.top=round(by)+'px';flag.dataset.point=key;
       }
       const dir=a.edge&&ground?(bx<w/2?'left':'right'):'';
       if(flag.dataset.edge!==dir)flag.dataset.edge=dir;
-      if(!a.edge){
-        path([[ax,ay],[bx,by]],i===focus?'#ffffffca':'#ffffff91',.9);
-        circle(ax,ay,i===focus?3:2.3,color,'#132025aa',1.2);
-      }
       centers[i]={x:bx,y:by,ax,ay,width:size,height:boxHeight,visible:!a.edge};
+    }
+  }
+  function labels(rig,{g,focus,phase}){
+    const key=[revision,focus,phase,phone].join('/');
+    if(labelKey!==key){
+      placeLabels(rig,focus,phase);
+      labelKey=key;
+    }
+    for(let i=0;i<centers.length;i++){
+      const {x,y,ax,ay,visible}=centers[i];
+      if(!visible)continue;
+      path([[ax,ay],[x,y]],i===focus?'#ffffffca':'#ffffff91',.9);
+      circle(ax,ay,i===focus?3:2.3,g.lanes[i].hp?cool:warm,'#132025aa',1.2);
     }
   }
   const mobileSize=()=>clamp(Math.min(w,h*1.45)/430,.86,1.45);
@@ -269,10 +282,10 @@ export function overlay(canvas,land,flags,pad){
   }
   function table(rig,{g,focus,phase},t,aim){
     const play=phase==='playing';
-    if(!land.marina)path(curve(coast),warm+'c9',1,'#ed54282c',[6,4]);
-    for(const [i,points] of flight.entries()){
+    if(!land.marina)path(outline,warm+'c9',1,'#ed54282c',[6,4]);
+    for(let i=0;i<flight.length;i++){
       const selected=aim?aim.lane===i:focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
-      const base=curve(points,.003),zone=curve(zones[i],.001);
+      const base=routes[i],zone=gardens[i];
       path(zone,rgb+(selected?'f4':'be'),selected?1.6:1,rgb+(selected?'4b':'2a'));
       const active=!!b.hp&&(!!aim||play);
       const paceNow=pace(b,t),frozen=paceNow===0,rush=paceNow===2;
@@ -437,13 +450,13 @@ export function overlay(canvas,land,flags,pad){
     }
   }
   function callout(rig,g,focus,t){
-    if(h<285||w<300)return;
+    if(h<285||w<300||phone&&h<415)return;
     const event=g.events.find(e=>e.lane===focus&&e.t>t-29);
     if(!event)return;
     const {x,z,heading}=rig.walk,[a,b]=sites[focus];
     const angle=wrap(atan2(a-x,z-b)-heading),inset=compact?12:28;
     const width=compact?141:183,height=compact?44:52;
-    const y=land.marina?clamp(h*.14,compact?80:52,h-110):clamp(h*.61,h*.54,h-110);
+    const y=land.marina?clamp(h*.14,phone?94:compact?80:52,h-110):clamp(h*.61,h*.54,h-110);
     const u=angle<-.33?inset:w-width-inset;
     const tone=event.team?cool:warm;
     const life=clamp(1-(t-event.t)/29,0,1);
@@ -568,8 +581,17 @@ export function overlay(canvas,land,flags,pad){
     }
   }
   function render(rig,state,t,{marks,players,stick,spot,camera},aim){
+    phone=!!pad&&document.body.classList.contains('compactPlay');
     project=rig.project;c.clearRect(0,0,w,h);
     const ground=rig.blend>.69;
+    if(revision!==rig.revision){
+      revision=rig.revision;
+      if(!ground){
+        routes=flight.map(points=>curve(points,.003));
+        gardens=zones.map(points=>curve(points,.001));
+        if(!land.marina)outline=curve(coast);
+      }
+    }
     if(!ground)table(rig,state,t,aim);else field(rig,state,t);
     towers(rig,state.g,t,ground);
     annotations(rig,marks,players,spot,camera);
@@ -583,7 +605,7 @@ export function overlay(canvas,land,flags,pad){
     labels(rig,state);
     if(ground){
       if(state.phase==='playing'&&!aim&&!rig.walk.ride)callout(rig,state.g,state.focus,t);
-      if(!rig.walk.ride)bearing(rig);
+      if(!rig.walk.ride&&(!phone||h>385))bearing(rig);
       mini(rig,state.g,t,stick,marks,players);
     }
   }
@@ -596,8 +618,7 @@ export function overlay(canvas,land,flags,pad){
     return unit;
   },target(x,y,id,ground,previous){
     if(!project||x<0||y<0||x>w||y>h)return;
-    const routes=ground?[]:flight.map(points=>curve(points,.003));
-    return dropTarget(x,y,centers,routes,compact?42:55,previous,!!cards[id].period);
+    return dropTarget(x,y,centers,ground?[]:routes,compact?42:55,previous,!!cards[id].period);
   },near(x,y){
     const i=centers.findIndex(p=>Math.hypot(p.ax-x,p.ay-y)<23||Math.hypot(p.x-x,p.y-y)<32);
     return i<0?null:i;

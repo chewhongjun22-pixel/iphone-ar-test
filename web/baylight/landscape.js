@@ -4,6 +4,21 @@ import {sites,random,tau,clamp} from './reach.js';
 import {riders} from './pieces.js';
 import {stations} from './beacons.js';
 
+// Three's compileAsync polls material properties even after a map has
+// been disposed. Poll the live GL programs instead so a map change or a
+// phone dropping its context can cancel the wait without a dangling timer.
+export async function preparePrograms(renderer,scene,camera,signal){
+  const gl=renderer.getContext();
+  if(signal.aborted||gl.isContextLost())return;
+  renderer.compile(scene,camera);
+  const ext=gl.getExtension('KHR_parallel_shader_compile');
+  if(!ext)return;
+  const pending=p=>p.program&&!gl.getProgramParameter(p.program,ext.COMPLETION_STATUS_KHR);
+  while(!signal.aborted&&!gl.isContextLost()&&renderer.info.programs.some(pending)){
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+}
+
 function mesh(parent,geometry,material){
   const o=new T.Mesh(geometry,material);
   parent.add(o);return o;
@@ -52,6 +67,7 @@ function surface(parent,{map,height,floor},renderer,low){
     `);
   };
   mesh(parent,shape,material);
+  return [color,detail];
 }
 
 function plinth(parent,{height}){
@@ -227,14 +243,27 @@ function island(renderer,land,low){
   const scene=new T.Scene(),stand=new T.Group();
   scene.add(stand,new T.HemisphereLight(0xfffdf5,0x97abb8,1.8));
   const sun=new T.DirectionalLight(0xffefd2,2.08);sun.position.set(-.74,.66,-.26);scene.add(sun);
-  surface(scene,land,renderer,low);
+  const textures=surface(scene,land,renderer,low);
   plinth(stand,land);
   villages(scene,land);
   const forest=woods(scene,land,low),grass=meadow(scene,land,low),sky=skyDome(scene);
-  const lamps=stations(scene,land);
+  let lamps;
   const haze=new T.FogExp2(0xadbfc9,0);
   scene.fog=haze;
-  return {scene,camera(rig,game){
+  return {scene,async prepare(signal,camera,pause){
+    // Stage the largest texture uploads while the terrain controls are
+    // active. Upload each texture once, outside the first visible draw.
+    await pause(signal);
+    lamps=stations(scene,land);
+    await pause(signal);
+    for(const texture of textures){
+      renderer.initTexture(texture);
+      await pause(signal);
+    }
+    await preparePrograms(renderer,scene,camera,signal);
+  },camera(rig,game){
+    // Asset generation also supports a single synchronous render.
+    lamps??=stations(scene,land);
     const {camera,blend}=rig;
     stand.visible=blend<.75;
     haze.density=1.89*clamp((blend-.78)/.22,0,1)**3;
@@ -255,8 +284,9 @@ export function landscape(renderer,land,display){
   const view=land.createScene?land.createScene(renderer,land,low,plinth):island(renderer,land,low);
   const {scene}=view;
   const animate=riders(view.board||scene,land);
+  let motionScale=1;
   return {
-    prepare:view.prepare,
+    prepare:view.prepare,warmWater:view.warmWater,
     dispose(){
       view.dispose?.();
       const materials=new Set(),textures=view.textures||new Set(),geometry=new Set();
@@ -275,29 +305,41 @@ export function landscape(renderer,land,display){
       renderer.renderLists.dispose();
     },
     resize(w,h){
-      renderer.setPixelRatio(Math.min(devicePixelRatio,low?1.75:1.6,Math.sqrt(2160000/(w*h))));
-      renderer.setSize(w,h,false);
-      display.width=canvas.width;display.height=canvas.height;
+      const dpr=Math.min(devicePixelRatio,low?1.75:1.6,Math.sqrt(2160000/(w*h)));
+      if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr)||renderer.getPixelRatio()!==dpr){
+        renderer.setDrawingBufferSize(w,h,dpr);
+      }
+      if(display.width!==canvas.width)display.width=canvas.width;
+      if(display.height!==canvas.height)display.height=canvas.height;
+      // Full-density text and units live on the separate HUD. During camera
+      // motion shade a smaller tile, then restore the still image in place.
+      motionScale=low?Math.min(1,1.15/dpr):1;
     },
-    render(rig,game,inset=null){
+    render(rig,game,inset=null,moving=false){
       // Render the C3 window into the corner of the same drawing buffer.
       // The full-size presentation is already copied. A second GL context,
       // terrain, texture set and scene graph are never needed.
       const ratio=renderer.getPixelRatio();
-      const tile=inset||canvas;
-      renderer.setViewport(0,0,tile.width/ratio,tile.height/ratio);
-      renderer.setScissorTest(!!inset);
-      if(inset)renderer.setScissor(0,0,tile.width/ratio,tile.height/ratio);
+      const scale=moving&&!inset?motionScale:1;
+      const width=inset?.width??Math.round(canvas.width*scale);
+      const height=inset?.height??Math.round(canvas.height*scale);
+      renderer.setViewport(0,0,width/ratio,height/ratio);
+      const cropped=!!inset||scale<1;
+      renderer.setScissorTest(cropped);
+      if(cropped)renderer.setScissor(0,0,width/ratio,height/ratio);
       animate(rig,game);
-      const camera=view.camera(rig,game,tile.height,!!inset);
+      const camera=view.camera(rig,game,height,!!inset);
       renderer.render(scene,camera);
       if(inset){
         const window2d=inset.getContext('2d');
         window2d.globalCompositeOperation='copy';
         window2d.drawImage(canvas,0,canvas.height-inset.height,inset.width,inset.height,0,0,inset.width,inset.height);
       }else{
-        front.globalCompositeOperation='copy';front.drawImage(canvas,0,0);
+        front.globalCompositeOperation='copy';
+        if(cropped)front.drawImage(canvas,0,canvas.height-height,width,height,0,0,display.width,display.height);
+        else front.drawImage(canvas,0,0);
       }
+      return scale<1;
     }
   };
 }

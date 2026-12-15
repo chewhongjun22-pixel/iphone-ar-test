@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../web/vendor/three.module.js';
+import {diskGeometry,tableMeshes} from '../web/baylight/disk.js';
+import {cameraRig} from '../web/baylight/camera.js';
+import {festival} from '../web/baylight/marina.js';
+import {sites,at} from '../web/baylight/reach.js';
+
+function geometry(){
+  const g=new T.BufferGeometry();
+  // Entirely inside, beyond the edge, a bridge spanning the full disk,
+  // and the corner of a box which misses the disk on a diagonal.
+  g.setAttribute('position',new T.Float32BufferAttribute([
+    2,0,0, 3,1,1, 4,0,0,    46,1,0, 54,1,0, 52,2,23,
+    -52,0,0, 55,1,3, 54,1,-6,   38,0,35, 45,1,42, 50,2,45
+  ],3));
+  g.setIndex([0,1,2,3,4,5,6,7,8,9,10,11]);
+  return g;
+}
+
+test('the phone table keeps spans crossing the rim and preserves material groups and index order',()=>{
+  const g=geometry(),center={x:3,z:0};
+  g.addGroup(0,6,3);g.addGroup(6,6,1);
+  const cut=diskGeometry(g,center,40);
+  assert.deepEqual([...cut.index.array],[0,1,2,6,7,8]);
+  assert.deepEqual(cut.groups,[{start:0,count:3,materialIndex:3},{start:3,count:3,materialIndex:1}]);
+  assert.equal(cut.attributes.position,g.attributes.position);
+  assert.equal(g.index.count,12);
+  g.setDrawRange(3,6);
+  assert.deepEqual([...diskGeometry(g,center,40).index.array],[6,7,8]);
+  assert.equal(diskGeometry(g,center,200),undefined);
+});
+
+test('visiting the water and disposing a table restore its full geometry and leave transformed meshes alone',()=>{
+  const g=geometry();
+  g.setIndex(Array.from({length:6000},(_,i)=>i%12));
+  const scene=new T.Group(),a=new T.Mesh(g),b=new T.Mesh(g);
+  b.position.x=1;scene.add(a,b);
+  const table=tableMeshes(scene,{x:3,z:0},16);
+  table.select(true);const cut=a.geometry;
+  assert.equal(cut.index.count,3000);assert.equal(b.geometry,g);
+  table.select(false);assert.equal(a.geometry,g);
+  table.select(true);assert.equal(a.geometry,cut);
+  let disposed=0;
+  cut.addEventListener('dispose',()=>disposed++);table.dispose();
+  assert.equal(disposed,1);assert.equal(a.geometry,g);assert.equal(b.geometry,g);
+});
+
+test('all three opening routes fit between the floating score and the camera controls after phone rotation',()=>{
+  for(const map of [festival,{sites,at,frame:1.13}]){
+    const rig=cameraRig({...map,height:()=>.00038});
+    rig.frameGame(true);
+    for(const [width,height] of [[320,395],[390,589],[376,320],[601,375],[534,372],[393,607],[768,867]]){
+      const old=rig.revision;
+      rig.resize(width,height);rig.update(1,.016);
+      assert.ok(rig.revision>old);
+      for(let lane=0;lane<3;lane++)for(let j=0;j<=40;j++){
+        const [x,y,front]=rig.project(...map.at(lane,j/40),.003);
+        assert.ok(front&&x>=12&&x<=width-12&&y>54&&y<height-52,
+          JSON.stringify({map:map.marina?'marina':'reach',lane,width,height,x,y}));
+      }
+    }
+  }
+});

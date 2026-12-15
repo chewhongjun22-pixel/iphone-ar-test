@@ -17,6 +17,7 @@ export function tag(name,text,cls){
   return e;
 }
 const paths={
+  more:'M5 12h.2m6.7 0h.2m6.7 0h.2M5 11a1 1 0 1 0 0 2 1 1 0 1 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 1 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
   back:'M20 12H4m7 7-7-7 7-7',
   arrow:'M6 18 18 6M7 6h11v11',
   people:'M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M9 10a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7M16 4a3 3 0 0 1 0 6m2 4q4 1 4 6',
@@ -94,6 +95,44 @@ function unlock(){
 function updateSound(){
   pressed('sound',enabled);icon(el('sound'),enabled?'sound':'mute');
   el('sound').title=enabled?'Mute sound':'Enable sound';
+}
+// Active phone rounds use a single row over the map. Reuse the actual
+// room, sound and help controls so keyboard and touch stay in sync.
+export function roundTools(){
+  const small=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px) and (orientation:landscape)');
+  const button=el('more'),tools=el('roundTools');
+  let playing=false;
+  function expand(open){
+    button.setAttribute('aria-expanded',String(open));
+    tools.hidden=!button.hidden&&!open;
+  }
+  function layout(){
+    const compact=playing&&small.matches;
+    document.body.classList.toggle('compactPlay',compact);
+    button.hidden=!compact;
+    expand(false);
+  }
+  button.onclick=()=>expand(tools.hidden);
+  const outside=e=>{
+    if(!button.hidden&&!tools.hidden&&!button.contains(e.target)&&!tools.contains(e.target))expand(false);
+  };
+  document.addEventListener('pointerdown',outside,true);
+  document.addEventListener('focusin',outside);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!button.hidden&&!tools.hidden){
+      expand(false);button.focus({preventScroll:true});
+    }
+  });
+  tools.addEventListener('click',e=>{
+    if(!button.hidden&&e.target.closest('#room,#help')){
+      expand(false);button.focus({preventScroll:true});
+    }
+  },true);
+  small.addEventListener('change',layout);
+  return active=>{
+    if(playing===active)return;
+    playing=active;layout();
+  };
 }
 export function initUI(){
   for(const node of document.querySelectorAll('[data-icon]'))icon(node,node.dataset.icon);

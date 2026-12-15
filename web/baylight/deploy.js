@@ -46,11 +46,11 @@ export function deployment(draw,play){
     if(valid&&(lane!==prev?.lane||target.pad!==prev?.pad||press.why))chime('lock');
     press.target=target;press.why=why;
     const label=target?names[lane]+(c.period?' · '+padNames[towerPad(game.lanes[lane],c,target.pad)]:''):'';
-    const key=[label,why].join('/');
+    const key=[label,why,press.cancelZone].join('/');
     if(press.key!==key){
       press.key=key;
       ghost.dataset.state=valid?'ready':target?'blocked':'free';
-      txt(ghost.lastElementChild,why||label||'Drop on a path');
+      txt(ghost.lastElementChild,why||label||(press.cancelZone?'Release to cancel':'Drop on a path'));
       draw.preview({card,team,lane,pad:target?.pad,valid});
     }
   }
@@ -59,19 +59,22 @@ export function deployment(draw,play){
     const {clientX:x,clientY:y}=e;
     if(!press.drag){
       if(Math.hypot(x-press.x,y-press.y)<(press.finger?10:5))return;
-      press.drag=true;
+      press.drag=true;press.tray=hand.getBoundingClientRect();
       const {button,card,team}=press;
       button.classList.add('lifted');
       ghost.className=team?'def':'atk';
+      ghost.classList.toggle('finger',press.finger);
       document.body.classList.add('deploying');
       drawCard(ghost.firstElementChild,card);
       notice('');show('dragPiece',true);
     }
     press.x=x;press.y=y;
+    const tray=press.tray;
+    press.cancelZone=x>=tray.left&&x<=tray.right&&y>=tray.top&&y<=tray.bottom;
     // Keep the piece above the fingertip. Hit-testing is under the finger.
     const left=clamp(x,48,innerWidth-48);
     ghost.style.setProperty('--label-shift',Math.round(clamp(left,78,innerWidth-78)-left)+'px');
-    const top=Math.max(40,y-(press.finger?32:14));
+    const top=Math.max(press.finger?84:40,y-(press.finger?32:14));
     ghost.style.transform='translate3d('+Math.round(left)+'px,'+Math.round(top)+'px,0) translate(-50%,-100%)';
     aim();
   }

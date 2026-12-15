@@ -239,7 +239,7 @@ function canopyMaterial(terrain,globals) {
   return {mat,simple,setNight:night=>{dusk.value=+night;mat.color.set(night?0x87a8bd:0xffffff)}};
 }
 
-export function plant(group,data,field,terrain,globals) {
+export function* plantLayers(group,data,field,terrain,globals) {
   let seed=420;
   const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const position=[],colours=[],indices=[],foliage=[],silhouette=[];
@@ -324,6 +324,7 @@ export function plant(group,data,field,terrain,globals) {
     }
   }
 
+  yield;
   for(const site of candidates){
     const {x,z,radius,h,palm}=site;
     // The planted islands inside the trellis walk have their own lower
@@ -342,6 +343,7 @@ export function plant(group,data,field,terrain,globals) {
     terrain.tree(x,z,radius,h);
   }
 
+  yield;
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(position,3));
   geo.setAttribute('color',new T.Float32BufferAttribute(colours,3));
@@ -366,6 +368,7 @@ export function plant(group,data,field,terrain,globals) {
     simple.value=+on;
     geo.setIndex(on?reduced:all);
   }
+  yield;
   const shadeCrowns=canopy(group,data,field,terrain,globals,clearance,pathClear,data.parks.map(range),inside,underwater);
   return {setNight(night){setNight(night);shadeCrowns(night)},setEconomy};
 }

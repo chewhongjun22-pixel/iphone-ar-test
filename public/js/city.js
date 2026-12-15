@@ -11,7 +11,7 @@ import { glazingMap, roofHeight, skylinePlan } from './skyline.js';
 import { addQuay, quaySection } from './quay.js';
 import { streetNetwork, publicRealm } from './civic.js';
 import { civicRoofs, suntecLight } from './civic-roofs.js';
-import { plant } from './trees.js';
+import { plantLayers } from './trees.js';
 import { terrainLight, daylightSurface, pavement, gardens } from './landscape.js';
 import { beds } from './parterre.js';
 import { avenue, junctions, traffic } from './avenues.js';
@@ -538,7 +538,16 @@ function makeSurfaceMap(data) {
 // ---------- main builder ----------
 const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
 
-export const buildCity = (data) => {
+// The native bake and flight renderer still build synchronously. An already
+// playable table can yield between the same layers without changing their
+// order, height samples, materials or seeded random sequences.
+export function buildCity(data) {
+  const layers=cityLayers(data);
+  let result=layers.next();
+  while(!result.done)result=layers.next();
+  return result.value;
+}
+export function* cityLayers(data) {
   data={...data,buildings:skylinePlan(data.buildings),roads:streetNetwork(data)};
   // Each world owns its sun atlas, including when C3 and flight run in split view.
   const sunHeight={value:null};
@@ -562,11 +571,13 @@ export const buildCity = (data) => {
   };
 
   // ----- hologram materials
+  yield;
   const strip = reflectionStrip(data);
   const wash=new THREE.Vector4(0,0,0,0);
   const mirror = {...strip.uniforms, uSweep:{value:new THREE.Vector2()}, uSunHeight:sunHeight, uWash:{value:wash}, uMirror:{value:null}, uReflect:{value:new THREE.Matrix4()}, uGlass:{value:0},
     uTime:HOLO.uTime, uWaterTime:{value:0}, uRipples:{value:makeWindField()}};
   HOLO.uLightMap.value = makeSurfaceMap(data);
+  yield;
   HOLO.uShore.value = makeHarbourMap(data);
   HOLO.uBounds.value.set(bx0, -by1, bx1, -by0);
   const terrain = terrainLight(data.meta.bounds);
@@ -608,6 +619,7 @@ export const buildCity = (data) => {
     program.vertexShader = holo.water.vertexShader;
     program.fragmentShader = holo.water.fragmentShader;
   };
+  yield;
   const sea = new THREE.Mesh(flatPolys(data.sea, 0.25), mats.water);
   const water = new THREE.Mesh(flatPolys(data.water, 0.35), mats.water);
   sea.onBeforeRender = water.onBeforeRender = (renderer,scene,camera) => {
@@ -643,6 +655,7 @@ export const buildCity = (data) => {
     // in the landmark batch. Extra transparent hemispheres bled through.
     if (!SPECIAL.test(b.n || '')) regular.push(b);
   }
+  yield;
   const setDistrict = addDistrict(group, data, regular, HOLO.uPx);
 
   const pickColor = (b, out) => {
@@ -660,8 +673,11 @@ export const buildCity = (data) => {
     const h = /^(Flower Dome|Cloud Forest)$/.test(b.n) ? Math.max(b.h, 40) : b.h;
     field.addPolygon(b.p, h, b.m || 0, b.site ? b : null);
   }
+  yield;
   const setCivic=civicRoofs(group,regular,field);
+  yield;
   const setQuay=addQuay(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
+  yield;
   const bGeo = buildingGeometry(regular, pickColor, field);
   const buildings = new THREE.Mesh(bGeo, [mats.walls, mats.roofs]);
   buildings.castShadow = true;
@@ -669,12 +685,15 @@ export const buildCity = (data) => {
   buildings.name = 'buildings';
   group.add(buildings);
 
-  const {setNight: setCanopy, setEconomy: simplifyTrees} = plant(group, data, field, terrain, HOLO);
+  yield;
+  const {setNight: setCanopy, setEconomy: simplifyTrees} = yield* plantLayers(group, data, field, terrain, HOLO);
   function setEconomy(on) {
     simplifyTrees(on);
     if (grove) grove.geometry.setDrawRange(0, on ? grove.userData.baseIndices : Infinity);
   }
+  yield;
   const vehicles = traffic(group, roads.geometry, terrain, field, HOLO);
+  yield;
   terrain.finish(group, field);
 
   // ----- hologram dressing: a map frame around the plinth and warning lights on the towers

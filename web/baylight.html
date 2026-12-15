@@ -9,7 +9,9 @@
   <link rel="icon" href="icons/icon.svg">
   <link rel="preload" as="font" type="font/woff2" href="baylight/fonts/Geist-SemiBold.woff2" crossorigin>
   <link rel="stylesheet" href="baylight/style.css">
-  <link rel="preload" as="image" href="baylight/pieces.webp">
+  <link rel="preload" as="image" href="baylight/hand.webp">
+  <link rel="modulepreload" href="baylight/reach.js">
+  <link rel="modulepreload" href="js/session.js">
   <link rel="modulepreload" href="baylight/game.js">
   <link rel="modulepreload" href="baylight/arena.js">
   <script type="importmap">
@@ -17,6 +19,7 @@
   </script>
   <link rel="modulepreload" href="vendor/three.module.js">
   <link rel="modulepreload" href="baylight/maps.js">
+  <script type="module" src="baylight/boot.js"></script>
   <script type="module" src="baylight/app.js"></script>
 </head>
 <body>
@@ -26,7 +29,8 @@
     <nav id="modes" aria-label="Game" hidden><a id="raceTab" href="/c3/">Race</a><a id="bayTab" href="/c3/baylight" aria-current="page">Baylight</a></nav>
     <h1 id="title">Baylight</h1>
     <span id="connection" hidden role="status"></span>
-    <div class="tools">
+    <button id="more" class="icon" data-icon="more" aria-label="Round options" aria-expanded="false" aria-controls="roundTools" hidden></button>
+    <div class="tools" id="roundTools">
       <button id="room" title="Room options" aria-label="Room options" data-icon="people" hidden><b id="code"></b></button>
       <button id="screen" aria-label="Projector view" title="Projector view" aria-pressed="false" class="icon" data-icon="expand" hidden></button>
       <button id="sound" aria-label="Sound" title="Sound" aria-pressed="false" class="icon" data-icon="mute"></button>
@@ -92,7 +96,7 @@
         </div>
         <p id="mission">Send a squad to turn two beacons amber.</p>
         <div class="row">
-          <button class="primary" id="practice">Play vs CPU</button>
+          <button class="primary" id="practice" disabled>Play vs CPU</button>
           <button id="friends" data-icon="people">Play together</button>
         </div>
         <a id="watchLink" class="textLink" target="_blank" rel="noopener" href="/c3/baylight">Watch on C3 <i data-icon="arrow"></i></a>
@@ -169,7 +173,7 @@
       <section id="checks" class="stack" hidden>
         <p id="instruction"></p>
         <div class="row">
-          <button id="ready">Ready</button>
+          <button id="ready" disabled>Ready</button>
           <button id="start" class="primary" hidden>Start round</button>
         </div>
       </section>

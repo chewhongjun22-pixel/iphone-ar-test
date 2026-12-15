@@ -1,6 +1,6 @@
-import {loadReach,distance,clamp,toRad} from './reach.js';
+import {loadReach,reachDetail,distance,clamp,toRad} from './reach.js';
 import {STEP,HEALTH,names,cards,fraction} from './game.js';
-import {warm,cool,artReady} from './art.js';
+import {warm,cool,artReady,loadPieces} from './art.js';
 import {cameraRig,nextRide} from './camera.js';
 import {landscape,device} from './landscape.js';
 import {maps} from './maps.js';
@@ -32,14 +32,19 @@ export function arena(container,pick,share){
   let detail,lensHUD,lastLens='',lensActor,pinned='',choices='';
   const flags=[...container.querySelectorAll('.beacon')];
   let state,land,rig,hud,scene,input,width,height,aim,changed=true;
-  let renderer,mapId='',aborted;
+  let renderer,mapId='',aborted,settle,movingUntil=0,finishFirstMap;
+  draw.firstMap=new Promise(resolve=>{finishFirstMap=resolve});
   const buffer=document.createElement('canvas');
   let coached=false,spot,stroke=[],drawing=false,personal=[],following='',lastView='',sentAt=-Infinity;
   let rider=0,featured=0,lastShot=0;
   let frame=0,last=-Infinity,arrived=0,lastLamp='',prompt,dirty=true;
   const request=()=>{if(!frame&&!document.hidden)frame=requestAnimationFrame(tick)};
   function refresh(){dirty=changed=true;request()}
-  artReady.then(refresh);
+  function moveCamera(){
+    movingUntil=performance.now()+95;
+    refresh();
+  }
+  artReady.then(()=>{dirty=true;request()});
   function hint(message,timeout=4200){
     clearTimeout(prompt);txt('tip',message);show('tip',!!message);
     if(message&&timeout)prompt=setTimeout(()=>show('tip',false),timeout);
@@ -90,8 +95,7 @@ export function arena(container,pick,share){
   function choose(i){
     if(rider)view(false);
     touch();pick(i);
-    if(rig?.ground)rig.visit(i);
-    if(rig)refresh();
+    if(rig?.ground){rig.visit(i);refresh()}
   }
   function rideUnit(unit){
     pick(unit.lane);view(true);hint('');rider=unit.id;
@@ -248,7 +252,10 @@ export function arena(container,pick,share){
           container.style.setProperty('--markers',strength.toFixed(2));
         }else if(container.style.getPropertyValue('--markers'))container.style.removeProperty('--markers');
       }
-      scene.render(rig,g);
+      const animate=!!(rig.transition||moving||tracking||unit||now<movingUntil);
+      const scaled=scene.render(rig,g,null,animate);
+      clearTimeout(settle);
+      if(scaled)settle=setTimeout(refresh,140);
       changed=false;
     }
     if(rig.ground&&room?.publish&&!rig.transition){
@@ -269,6 +276,7 @@ export function arena(container,pick,share){
     show('clearMark',mine&&!rig.ground);
     if(!el('loading').hidden){
       show('loading',false);show('navView',true);container.classList.add('presented');
+      el('practice').disabled=el('ready').disabled=false;
     }
     const annotations={marks:lines,players:players.filter(p=>p.online&&p.id!==room.id&&p.id!==following),
       stick:input.stick,spot};
@@ -294,6 +302,18 @@ export function arena(container,pick,share){
   // Let the browser paint the playable navigator before asking the GPU to
   // build the city. Keep handling room updates throughout shader compilation.
   const afterPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  // Make room for touch, the room clock and paints while geometry is built.
+  // During a gesture let the existing map respond before starting a new layer.
+  async function pauseBuild(signal){
+    do{
+      if(globalThis.scheduler?.yield)await scheduler.yield();
+      else await new Promise(resolve=>setTimeout(resolve,0));
+      if(signal.aborted||!renderer)throw Error('Map changed');
+      if(!document.hidden&&!input?.busy&&!rig?.transition&&!aim)return;
+      await afterPaint();
+    }while(!signal.aborted);
+    throw Error('Map changed');
+  }
   buffer.addEventListener('webglcontextlost',()=>{
     renderer=null;fallback();
   },{once:true});
@@ -301,6 +321,7 @@ export function arena(container,pick,share){
   async function load(id){
     aborted?.abort();aborted=new AbortController();
     const {signal}=aborted;
+    clearTimeout(settle);movingUntil=0;
     mapId=id;rider=featured=0;container.classList.remove('riding');
     personal=[];lastView='';sentAt=-Infinity;pinned='';lastLens='';choices='';
     lensActor=detail=lensHUD=null;
@@ -314,27 +335,31 @@ export function arena(container,pick,share){
     show('draw',true);show('mapCredit',id==='marina');
     container.dataset.map=id;container.dataset.render='loading';
     const loading=el('loading');
+    // Never spend the countdown on a blank field, even after a map change.
+    el('practice').disabled=el('ready').disabled=true;
     show('retryMap',false);show('loading',true);
     txt(loading.querySelector('b'),maps[id].name);
     txt(loading.querySelector('span'),id==='marina'?'Preparing the skyline…':'Preparing terrain…');
     try{
       const marina=id==='marina';
-      const next=marina?await import('./marina.js').then(m=>m.loadMarina()):await loadReach();
+      const next=marina?await import('./marina.js').then(m=>m.loadMarina()):await loadReach(true);
       if(signal.aborted)return;
       land=next;
       rig=cameraRig(land);
       hud=overlay(canvas,land,flags,pad);
       input=gestures(canvas,pad,rig,{
-        tap,choose,unitAt:hud.unitAt,changed:refresh,drawing:()=>drawing,touch,submit:mark,
+        tap,choose,unitAt:hud.unitAt,changed:moveCamera,drawing:()=>drawing,touch,submit:mark,
         preview:line=>{stroke=line;dirty=true;request()}
       });
-      if(marina||!getDevice())fallback();
+      fallback();
       if(state?.phase==='setup'||state?.phase==='lobby')hint(maps[id].action,4800);
       let model;
       try{
+        await afterPaint();
+        if(signal.aborted)return;
+        if(!getDevice())return;
+        let surface;
         if(marina){
-          await afterPaint();
-          if(signal.aborted||!getDevice())return;
           const [module,data]=await Promise.all([
             import('./skyline.js'),
             fetch(new URL('../data/marina.json',import.meta.url),{signal}).then(r=>{
@@ -342,18 +367,37 @@ export function arena(container,pick,share){
             })
           ]);
           if(signal.aborted||!renderer)return;
-          next.createScene=module.skyline;next.data=data;
+          const district=await module.prepareDistrict(data,()=>pauseBuild(signal));
+          await pauseBuild(signal);
+          surface={...next,createScene:module.skyline,district,data};
+        }else{
+          const detail=await reachDetail();
+          if(signal.aborted||!renderer)return;
+          await pauseBuild(signal);
+          surface={...next,...detail};
         }
         if(!renderer)return;
-        model=landscape(renderer,next,front);
+        model=landscape(renderer,surface,front);
         if(model.prepare){
-          await model.prepare(signal);
+          await model.prepare(signal,rig.camera,pauseBuild);
           if(signal.aborted||!renderer){model.dispose();return}
         }
+        // C3 draws water in the inset on its first frame. A phone table
+        // can be shown while the second camera's programs link offscreen.
+        await pauseBuild(signal);
+        const needsWater=model.warmWater&&(watching||large.matches||rig.ground);
+        if(needsWater){
+          await model.warmWater(signal);
+          await pauseBuild(signal);
+        }
         scene=model;lastLens='';container.dataset.render='gl';measure();
+        if(model.warmWater&&!needsWater){
+          await afterPaint();
+          if(!signal.aborted&&scene===model&&renderer)await model.warmWater(signal);
+        }
       }catch(error){
         if(model&&scene!==model)model.dispose();
-        if(signal.aborted)return;
+        if(signal.aborted||!renderer)return;
         console.warn('Using the lighter renderer',error);
         if(!scene||scene===model)fallback();
       }
@@ -362,6 +406,8 @@ export function arena(container,pick,share){
       console.warn('Terrain could not load',error);
       txt(loading.querySelector('span'),'Map unavailable. Check your connection.');
       show('retryMap',true);
+    }finally{
+      if(!signal.aborted)finishFirstMap();
     }
   }
   function controls(){
@@ -403,7 +449,10 @@ export function arena(container,pick,share){
       personal=[];stopFollowing();lastView='';pinned='';featured=0;
       if(rig)tool(false);
     }
-    if(phase!==state?.phase)changed=true;
+    if(phase!==state?.phase){
+      changed=true;
+      if(phase==='playing'||phase==='countdown')loadPieces().then(()=>{dirty=true;request()});
+    }
     if(phase!==state?.phase&&phase==='countdown')hint('');
     if(rig?.ground&&focus!==state?.focus&&!following){rig.visit(focus);changed=true}
     if(room?.publish&&lastView&&!room.players.find(p=>p.id===room.id)?.view&&performance.now()-sentAt>900)lastView='';
@@ -431,6 +480,7 @@ export function arena(container,pick,share){
     if(!hud||!rig||draw.busy())return;
     const hit=document.elementFromPoint(x,y);
     if(!hit||!container.contains(hit)||hit.closest('#navView,#walkPad,#mapCredit,#spot,#unfollow'))return;
+    if(document.body.classList.contains('compactPlay')&&y<container.getBoundingClientRect().top+52)return;
     if(rider)return {lane:state.focus};
     // While the view is travelling, only a labelled beacon is unambiguous.
     if(rig.transition){

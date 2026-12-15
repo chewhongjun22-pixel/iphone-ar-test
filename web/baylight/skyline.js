@@ -1,7 +1,7 @@
 // Reuse Skyport's Marina Bay buildings, roof models and waterfront. Keep
 // their native units so the glass, sunshine and water shaders still agree.
 import * as T from '../vendor/three.module.js';
-import {buildCity} from '../skyport/city.js';
+import {cityLayers} from '../skyport/city.js';
 import {buildLandmarks} from '../skyport/landmarks.js';
 import {daylight} from '../skyport/sunlight.js';
 import {createSky} from '../skyport/atmosphere.js';
@@ -9,6 +9,8 @@ import {createWaterfront} from '../skyport/waterfront.js';
 import {mergeGeometries} from '../vendor/BufferGeometryUtils.js';
 import {tau} from './reach.js';
 import {radius} from './marina.js';
+import {tableMeshes} from './disk.js';
+import {preparePrograms} from './landscape.js';
 
 // The circular crop is centred on the festival, with the Sands across the
 // water. The game and its network protocol use only unit disk coordinates.
@@ -17,12 +19,33 @@ export const orientation=1.91;
 export const center=new T.Vector3(-343,0,-114);
 export const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-orientation);
 
+// The offline asset generator drains the same steps synchronously.
 export function district(data){
-  const city=buildCity(data);
+  const layers=buildDistrict(data);
+  let result=layers.next();
+  while(!result.done)result=layers.next();
+  return result.value;
+}
+export async function prepareDistrict(data,pause){
+  const layers=buildDistrict(data);
+  let start=performance.now();
+  for(let next=layers.next();;next=layers.next()){
+    if(next.done)return next.value;
+    if(performance.now()-start>=10){
+      await pause();
+      start=performance.now();
+    }
+  }
+}
+function* buildDistrict(data){
+  const city=yield* cityLayers(data);
+  yield;
   const landmarks=buildLandmarks(data,city.field);
+  yield;
   city.addGrove(landmarks.group.userData.grovePlan);
   city.setSolid(true);city.setStyle('day');city.setPlinth(8);
   landmarks.setNight(false);landmarks.update(17,0);
+  yield;
   daylight(city,landmarks)(false);
   // The shared glass shader already accounts for grazing sky reflections.
   // A second tint here would make the hotel almost black at water level.
@@ -128,10 +151,11 @@ function lotus(parent,land){
 }
 
 export function skyline(renderer,land,low,plinth){
-  const {scene,city}=district(land.data);
+  const {scene,city}=land.district||district(land.data);
   const harbour=createWaterfront(scene,city,land.data);
   harbour.setNight(false);harbour.update(14,true);city.setEconomy(low);
   const textures=new Set(),crop=circularTable(scene,textures);
+  const trimmed=low?tableMeshes(city.group,center,radius):null;
   const board=new T.Group(),stand=new T.Group(),sky=createSky();
   board.position.copy(center);board.scale.setScalar(radius);board.quaternion.copy(turn);
   scene.add(board,sky);board.add(stand);
@@ -150,20 +174,20 @@ export function skyline(renderer,land,low,plinth){
   // must never replace the cached sky and shoreline seen in the preview.
   const releaseMirror=city.installReflections(renderer,scene,eye);
   let stamp=0;
-  return {scene,board,textures,dispose:releaseMirror,async prepare(signal){
-    // Link the colour and reflection passes while the navigator is playable.
-    // compileAsync reads the active target synchronously before polling.
-    await renderer.compileAsync(scene,orbit);
-    if(signal.aborted)return;
+  return {scene,board,textures,dispose(){
+    trimmed?.dispose();releaseMirror();
+  },prepare(signal){
+    return preparePrograms(renderer,scene,orbit,signal);
+  },warmWater(signal){
+    // Water-level reflections do not gate a playable overhead table.
+    // Compile against the mirror target, then restore it before polling.
     const previous=renderer.getRenderTarget(),target=new T.WebGLRenderTarget(1,1);
-    let pending;
     try{
       renderer.setRenderTarget(target);
-      pending=renderer.compileAsync(scene,eye);
+      return preparePrograms(renderer,scene,eye,signal);
     }finally{
       renderer.setRenderTarget(previous);target.dispose();
     }
-    await pending;
   },camera(rig,game,px){
     const {blend}=rig,table=blend<.74;
     const lens=rig.camera,camera=table?orbit:eye;
@@ -177,6 +201,7 @@ export function skyline(renderer,land,low,plinth){
     // from the primary view to the live inset.
     const ease=(a,b)=>T.MathUtils.smoothstep(blend,a,b);
     const expand=ease(.46,.74),mist=ease(.4,.62),landed=ease(.8,.99);
+    trimmed?.select(table&&expand===0);
     crop(lens,table,expand);
     sky.position.copy(camera.position);
     stand.visible=blend<.5;sky.visible=blend>.38;dome.skyFade.value=ease(.38,.68);

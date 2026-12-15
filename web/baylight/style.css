@@ -598,3 +598,105 @@ body.projector:not(.watch).inside main{padding-top:var(--st);padding-bottom:var(
   body.watch #room{font-size:12px}
   .watch #modes a{padding:0 6px}
 }
+
+/* Phone rounds. Keep the board under the score and let touches pass
+   between the floating controls. The host and lobby keep their room bar. */
+body.compactPlay{
+  --rail:0px;
+  --hud:#0c1923df;
+  padding:var(--st) var(--sr) var(--sb) var(--sl);
+  grid-template-rows:minmax(0,1fr)
+}
+.compactPlay header{
+  position:absolute;top:calc(var(--st) + 6px);left:calc(var(--sl) + 6px);right:calc(var(--sr) + var(--rail) + 6px);
+  padding:0;justify-content:space-between;pointer-events:none
+}
+.compactPlay header button,.compactPlay #roundTools{pointer-events:auto}
+.compactPlay :is(#back,#more,#roundTools,#score){
+  background:var(--hud);border:1px solid #d1f5ff35;box-shadow:0 2px 7px #08131830;border-radius:13px}
+.compactPlay #more[aria-expanded=true]{border-color:var(--blue);color:var(--blue)}
+.compactPlay #title,.compactPlay #connection:not(.retry){display:none}
+.compactPlay #connection.retry{position:absolute;display:flex;top:50px;right:0;
+  background:#351e18f5;padding:6px 8px;border-radius:8px}
+.compactPlay #roundTools{position:absolute;right:0;top:49px;padding:4px;background:#0e1d25fa;gap:4px}
+.compactPlay #roundTools #room{padding:0 10px}
+.compactPlay #stage{position:relative}
+.compactPlay #score{
+  position:absolute;z-index:3;left:50%;top:6px;transform:translateX(-50%);width:min(350px,100% - 112px);
+  height:44px;min-height:0;gap:3px;padding:0 5px;pointer-events:none;overflow:hidden
+}
+.compactPlay #round{min-width:64px;gap:0;flex-direction:column}
+.compactPlay #clock,.compactPlay .points b{font-size:19px;line-height:1.05}
+.compactPlay #wave{display:block;font:500 10px/1.28 var(--mono);letter-spacing:-.04em;color:#c9d8da}
+.compactPlay #round[data-count]::after{font-size:21px}
+.compactPlay .points{gap:4px;font-size:13px}
+.compactPlay .points i{display:flex;padding:0;background:transparent}
+.compactPlay .points svg{display:block;width:17px;height:17px}
+.compactPlay .points small{display:none}
+.compactPlay #elapsed{height:2px}
+.compactPlay #field.ground{margin:0;border-radius:0}
+.compactPlay #field:not(.ground) #mapCredit{inset:54px 6px auto auto;font-size:10px}
+.compactPlay #field.riding #unfollow{top:53px;left:6px}
+.compactPlay #field #announce:not(.count){top:76px;padding:5px 9px;gap:4px}
+.compactPlay #field #tip{top:auto;bottom:79px}
+/* The actual snapping pad already contains a full-colour unit. */
+body:not(.inside) #dragPiece.finger[data-state=ready] canvas{visibility:hidden}
+#dragPiece.finger[data-state=ready] span::before{content:'✓ ';font-weight:700}
+.compactPlay.deploying #field #navView{visibility:hidden}
+.compactPlay #field #navView{
+  padding:0;gap:5px;border:0;background:none;box-shadow:none;
+  margin:0;pointer-events:none;bottom:8px
+}
+.compactPlay #field #navView button{
+  border-radius:12px;background:var(--hud);color:var(--ink);border:1px solid #d1f5ff2e;
+  box-shadow:0 2px 5px #0002;pointer-events:auto
+}
+.compactPlay #navView #views{margin:0;padding:0;border:none}
+.compactPlay #field #navView #views button{padding:0 11px;gap:6px;font-size:13px}
+.compactPlay #navView #views svg{display:block}
+.compactPlay #field:not(.ground) #table{display:none}
+.compactPlay #field #navView #draw[aria-pressed=true]{background:var(--blue);color:#10222a}
+.compactPlay #field.ground #navView{left:auto;right:8px;transform:none}
+.compactPlay #field.ground[data-map=marina] #navView{bottom:25px}
+.compactPlay #field.ground #fieldView{display:none}
+body.compactPlay.deploying #field #navView button{pointer-events:none}
+.compactPlay #panel{
+  min-width:0;max-height:100%;margin:0;border:none;border-radius:0;
+  background:linear-gradient(#192329,#0e171c);padding:7px 9px 6px
+}
+.compactPlay #controls{gap:5px;padding:0;border:none}
+.compactPlay #controls .heading{min-width:0;gap:7px}
+.compactPlay #controls h2{font-size:17px}
+.compactPlay #mySide{font-size:12px;line-height:1.2;padding:3px 6px}
+.compactPlay #controls .energy{width:42%;gap:5px}
+.compactPlay #controls .energy b{min-width:23px}
+.compactPlay #hand{gap:5px}
+.compactPlay .card{gap:1px;padding:0 0 6px;font-size:13px;align-content:end}
+.compactPlay .card canvas{margin:5px 0 0;max-width:67px;max-height:clamp(38px,7dvh,54px);object-fit:contain}
+.compactPlay #coach{font-size:12px;line-height:16px;min-height:16px;text-align:center;letter-spacing:-.005em}
+@media(orientation:portrait){
+  .compactPlay #panel{border-top:1px solid #ffffff24}
+  .compactPlay #hand{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .compactPlay .card{min-height:80px}
+}
+@media(orientation:landscape){
+  body.compactPlay{--rail:clamp(192px,26vw,240px)}
+  .compactPlay main{grid-template-columns:minmax(0,1fr) var(--rail);grid-template-rows:minmax(0,1fr)}
+  .compactPlay #panel{padding:7px 8px;border-left:1px solid #ffffff1c}
+  .compactPlay #controls{gap:clamp(5px,2dvh,12px)}
+  .compactPlay #controls .energy{width:auto;flex:1;min-width:38px}
+  .compactPlay #controls .heading{gap:5px}
+  .compactPlay #controls h2{font-size:16px}
+  .compactPlay #mySide{font-size:11px;padding-inline:4px}
+  .compactPlay #hand{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+  .compactPlay .card{grid-column:span 2;min-height:clamp(72px,25dvh,105px)}
+  .compactPlay .card:nth-child(n+4){grid-column:span 3}
+  .compactPlay .card canvas{max-height:clamp(31px,13dvh,60px);margin-top:7px}
+  .compactPlay #coach{min-height:32px;text-wrap:balance;white-space:normal;overflow:visible}
+}
+@media(orientation:portrait) and (max-width:374px),(orientation:landscape) and (max-width:690px){
+  .compactPlay .points span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .compactPlay .points{gap:6px}
+  .compactPlay .points b{font-size:21px}
+  .compactPlay .points svg{width:18px;height:18px}
+}

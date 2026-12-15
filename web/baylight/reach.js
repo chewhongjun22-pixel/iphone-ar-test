@@ -30,14 +30,35 @@ export function readImage(img,w=img.width){
   ctx.drawImage(img,0,0,w,w);
   return ctx.getImageData(0,0,w,w).data;
 }
-export async function loadReach(){
-  const [map,relief,floor,canopy,tufts]=await Promise.all([
-    'reach.webp','relief.png','floor.webp','canopy.webp','tufts.webp'
-  ].map(src=>{
-    const img=new Image();
-    img.src=new URL(src,import.meta.url);
-    return img.decode().then(()=>img);
-  }));
+const firstImages=new Map();
+function image(src,priority='auto'){
+  const img=new Image();
+  img.decoding='async';img.fetchPriority=priority;
+  img.src=new URL(src,import.meta.url);
+  return img;
+}
+export function primeTerrain(id){
+  for(const src of id==='marina'?['marina-map.webp','marina-relief.png']:['reach-nav.webp','relief.png']){
+    firstImages.set(src,image(src,'low'));
+  }
+}
+export async function loadTexture(src){
+  const img=firstImages.get(src)||image(src);
+  firstImages.delete(src);
+  await img.decode();
+  return img;
+}
+export async function reachDetail(){
+  const [map,floor,canopy,tufts]=await Promise.all(['reach.webp','floor.webp','canopy.webp','tufts.webp'].map(loadTexture));
+  return {map,floor,canopy,tufts};
+}
+// The playable navigator and detailed model use the same full height field.
+// A missing cosmetic layer must never prevent an opening move.
+export async function loadReach(navigatorOnly=false){
+  const [textures,relief]=await Promise.all([
+    navigatorOnly?loadTexture('reach-nav.webp').catch(()=>loadTexture('reach.webp')).then(map=>({map})):reachDetail(),
+    loadTexture('relief.png')
+  ]);
   const bytes=readImage(relief),n=relief.width;
   const h=new Float32Array(n*n),forest=new Uint8Array(n*n);
   for(let j=0;j<n*n;j++){
@@ -51,7 +72,7 @@ export async function loadReach(){
     const i=Math.floor(u),k=Math.floor(v),j=i+n*k;
     return lerp(lerp(h[j],h[j+1],u-i),lerp(h[j+n],h[j+n+1],u-i),v-k);
   }
-  return {map,height,cover,floor,canopy,tufts,sites,at,frame:1.13};
+  return {...textures,height,cover,sites,at,frame:1.13};
 }
 
 // Pick a low overlook with an unobstructed view of a beacon. Terrain is
