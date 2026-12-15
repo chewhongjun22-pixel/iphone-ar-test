@@ -9,6 +9,8 @@ The phone game and C3 use the same scene. The iOS Baylight screen loads the host
 3. The table draws the city, ground, dial, contact shadow and three lights in five calls. The close view adds details to the existing mesh. Water level adds the horizon, sky and a reflection of the major structures. The reflection reuses the city buffers and the projection of the last capture between updates. A lens or viewpoint cut refreshes it immediately.
 4. During movement, render the terrain into a smaller viewport. Keep the paths and touch controls sharp and restore full detail when motion stops. The camera can update independently of the shared game clock. Steering uses elapsed input time in steps of up to 50 ms, with 200 ms of catch-up at most.
 
+If a phone refuses a multisampled WebGL buffer, try a single-sample buffer before settling on the software view. Each map waits only for the shaders it started. When a player switches maps during compilation, the old scene can finish linking in the background before releasing its programs. Polling ends after 1.6 seconds even when the graphics driver never signals completion. The next draw can then finish linking synchronously.
+
 ## Rebuilding the model
 
 Use Chrome and a locally resolvable installation of `playwright-core`. The baker reads from the bundled Skyport scene and survey. No remote imagery or map service is needed. Preserve the original [OpenStreetMap attribution](https://www.openstreetmap.org/copyright).

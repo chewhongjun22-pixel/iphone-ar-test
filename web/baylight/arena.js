@@ -312,7 +312,10 @@ export function arena(container,pick,share){
   function getDevice(){
     if(renderer!==undefined)return renderer;
     try{
-      const ctx=buffer.getContext('webgl2',{alpha:true,antialias:true});
+      // A phone may reject a multisampled buffer under memory pressure.
+      // Try the same 3D view without MSAA before keeping the relief map.
+      const ctx=buffer.getContext('webgl2',{alpha:true,antialias:true})||
+        buffer.getContext('webgl2',{alpha:true,antialias:false});
       renderer=ctx?device(buffer,ctx):null;
     }catch{renderer=null}
     return renderer;

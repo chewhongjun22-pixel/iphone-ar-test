@@ -4,18 +4,26 @@ import {sites,random,tau,clamp} from './reach.js';
 import {riders} from './pieces.js';
 import {stations} from './beacons.js';
 
-// Three's compileAsync polls material properties even after a map has
-// been disposed. Poll the live GL programs instead so a map change or a
-// phone dropping its context can cancel the wait without a dangling timer.
+// Keep a compiling scene alive until its link requests have settled.
+// Changing maps abandons the old view immediately, but deleting
+// its pending programs too early causes driver errors on the next map.
 export async function preparePrograms(renderer,scene,camera,signal){
   const gl=renderer.getContext();
   if(signal.aborted||gl.isContextLost())return;
+  const previous=new Set(renderer.info.programs);
   renderer.compile(scene,camera);
   const ext=gl.getExtension('KHR_parallel_shader_compile');
   if(!ext)return;
-  const pending=p=>p.program&&!gl.getProgramParameter(p.program,ext.COMPLETION_STATUS_KHR);
-  while(!signal.aborted&&!gl.isContextLost()&&renderer.info.programs.some(pending)){
-    await new Promise(resolve=>setTimeout(resolve,10));
+  const deadline=performance.now()+1600;
+  const batch=renderer.info.programs.filter(p=>!previous.has(p));
+  if(!batch.length)return;
+  gl.flush();
+  // The completion flag is only a hint. Even if it never arrives, a draw
+  // can finish linking normally. A newer map must not extend this wait.
+  while(batch.length&&!gl.isContextLost()&&performance.now()<deadline){
+    const {program}=batch[batch.length-1];
+    if(!program||gl.getProgramParameter(program,ext.COMPLETION_STATUS_KHR))batch.pop();
+    else await new Promise(resolve=>setTimeout(resolve,10));
   }
 }
 

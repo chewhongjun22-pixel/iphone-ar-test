@@ -26,17 +26,20 @@ async function exercise(map){
   const time=async()=>{const [m,s]=(await read('clock')).split(':').map(Number);return m*60+s};
   const background=hide=>p.evaluate(value=>window.setHidden(value),hide);
   const shot=name=>p.screenshot({path:out+'/'+map+'-'+name+'.png',scale:'css'});
-  await p.addInitScript(()=>{
+  await p.addInitScript(denyMSAA=>{
     let hidden=false;
     Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});
     window.setHidden=value=>{hidden=value;document.dispatchEvent(new Event('visibilitychange'))};
     const ctx=HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext=function(type,...args){
+      if(denyMSAA&&type==='webgl2'&&args[0]?.antialias){
+        window.msaaRejected=true;return null;
+      }
       const c=ctx.call(this,type,...args);
       if(type==='webgl2'&&c)window.gpu=c;
       return c;
     };
-  });
+  },map==='marina');
   try{
     await p.goto(origin+'/ar/baylight.html?map='+map+'&app=ios&sound=0',{waitUntil:'domcontentloaded'});
     await p.waitForSelector('body[data-ready=true]');
@@ -68,6 +71,8 @@ async function exercise(map){
     assert.equal(await read('played'),'Sent Dart · Pearl');
     await shot('detail');
     if(map==='marina'){
+      assert.ok(await p.evaluate(()=>window.msaaRejected&&!gpu.getContextAttributes().antialias),
+        'a phone without multisampling still gets the 3D city');
       assert.equal(requests.filter(s=>s.endsWith('/marina-table.bin')).length,1);
       assert.ok(!requests.some(s=>s.endsWith('/data/marina.json')),'no full rebuild after a slow download');
     }

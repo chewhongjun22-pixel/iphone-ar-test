@@ -1,10 +1,53 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
 import * as T from '../web/vendor/three.module.js';
 import {diskGeometry,tableMeshes} from '../web/baylight/disk.js';
 import {cameraRig} from '../web/baylight/camera.js';
 import {festival} from '../web/baylight/marina.js';
 import {sites,at} from '../web/baylight/reach.js';
+
+const hooks=registerHooks({resolve(id,context,next){
+  if(id==='three')return {shortCircuit:true,url:new URL('../web/vendor/three.module.js',import.meta.url).href};
+  return next(id,context);
+}});
+const {preparePrograms}=await import('../web/baylight/landscape.js');
+hooks.deregister();
+
+function rendererFor(ready){
+  const programs=[];
+  const gl={isContextLost:()=>false,flush(){},getExtension:()=>({COMPLETION_STATUS_KHR:37297}),
+    getProgramParameter:ready};
+  return {getContext:()=>gl,info:{programs},compile(program){programs.push({program})}};
+}
+
+test('switching maps lets the old shaders finish without blocking the new map',async()=>{
+  const first=new AbortController(),next=new AbortController();
+  const polls=[];
+  let finished=false;
+  const renderer=rendererFor(name=>{
+    polls.push(name);
+    assert.ok(polls.length<=3,'polled another map or a completed program');
+    return name==='marina'||finished;
+  });
+  const loading=preparePrograms(renderer,'reach',null,first.signal);
+  first.abort();
+  await preparePrograms(renderer,'marina',null,next.signal);
+  assert.deepEqual(polls,['reach','marina']);
+  finished=true;
+  await loading;
+  assert.deepEqual(polls,['reach','marina','reach']);
+  await preparePrograms(renderer,'cancelled',null,first.signal);
+  assert.equal(renderer.info.programs.length,2);
+});
+
+test('a missing GPU completion signal cannot keep a player on the relief map forever',async t=>{
+  let now=0,polls=0;
+  t.mock.method(performance,'now',()=>now);
+  const renderer=rendererFor(()=>{now+=1000;assert.ok(++polls<=2,'unbounded wait');return false});
+  await preparePrograms(renderer,'marina',null,new AbortController().signal);
+  assert.ok(polls>0&&polls<=2);
+});
 
 function geometry(){
   const g=new T.BufferGeometry();
