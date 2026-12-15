@@ -61,7 +61,7 @@ export const avenue = {
       // A pale concrete deck on Esplanade Drive, with a continuous
       // divider down its two carriageways. Other crossings use asphalt.
       float esplanade=bridge*step(abs(p.x+600.5+.192*(p.y+438.)),21.)*step(abs(p.y+438.),148.);
-      vec3 deck=mix(vec3(.177,.184,.191),vec3(.447,.421,.382),esplanade);
+      vec3 deck=mix(vec3(.177,.184,.191),vec3(.523,.485,.408),esplanade);
       vec3 colour=mix(vec3(.027,.036,.054),mix(vec3(.102,.118,.132),deck,bridge),uDay);
       colour*=aggregate*(1.-.185*worn);
       float trim=1.-smoothstep(.20,.45,edge);
@@ -247,7 +247,8 @@ function place(pose,run,s,across,dir,size,positions,road) {
   const dx=positions.getX(i+2)*f+positions.getX(i+3)*g-x;
   const dz=positions.getZ(i+2)*f+positions.getZ(i+3)*g-z;
   const a=dir*size/(Math.hypot(dx,dz)||1);
-  pose.matrix.set(dx*a,0,-dz*a,x+dx*t, 0,size,0,positions.getY(i)+.04, dz*a,0,dx*a,z+dz*t, 0,0,0,1);
+  const y=positions.getY(i),dy=positions.getY(i+2)-y;
+  pose.matrix.set(dx*a,0,-dz*a,x+dx*t, dy*a,size,0,y+dy*t+.04, dz*a,0,dx*a,z+dz*t, 0,0,0,1);
 }
 
 export function traffic(group,geo,terrain,field,uniforms) {
@@ -258,8 +259,11 @@ export function traffic(group,geo,terrain,field,uniforms) {
   const bounds=uniforms.uBounds.value;
   function allowed(matrix,bridge) {
     const x=matrix.elements[12],z=matrix.elements[14];
-    if(field.at(x,z)>0)return false;
-    if(bridge)return true;
+    const top=field.at(x,z);
+    // A vehicle may sit on its own graded deck. Taller obstacles still
+    // suppress traffic, as on the approaches and at buildings.
+    if(bridge)return top<=matrix.elements[13]+2.5;
+    if(top>0)return false;
     const u=Math.floor(width*(x-bounds.x)/(bounds.z-bounds.x));
     const v=Math.floor(height*(z-bounds.y)/(bounds.w-bounds.y));
     return data[(u+v*width)*4+3]<144;

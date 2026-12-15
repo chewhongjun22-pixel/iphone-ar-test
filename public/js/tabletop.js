@@ -1,4 +1,5 @@
 import { Euler, Quaternion, Vector3, MathUtils } from '../vendor/three.module.js';
+import { orbitYaw,orbitRise } from './orbit.js';
 
 const {clamp}=MathUtils;
 const fieldOfView=aspect=>aspect<1?58:44;
@@ -32,17 +33,22 @@ export class Tabletop {
     canvas.onpointermove=e=>{
       const old=points.get(e.pointerId);
       if(!old || !this.active)return;
+      let dx=e.clientX-old[0],dy=e.clientY-old[1];
       if(tap){
-        if(Math.hypot(e.clientX-tap[0],e.clientY-tap[1])<(e.pointerType==='mouse'?3:10))return;
+        // Consume the tap allowance once instead of applying it as a
+        // sudden first jump when a slow drag clears the threshold.
+        const d=Math.hypot(dx,dy),threshold=e.pointerType==='mouse'?4:9;
+        if(d<=threshold)return;
+        dx*=1-threshold/d;dy*=1-threshold/d;
         tap=null;
       }
-      const dx=e.clientX-old[0],dy=e.clientY-old[1];
       if(points.size===1) {
         this.onManipulate?.();
-        if(this.ride)this.ride.drag(dx,dy);
+        const w=canvas.clientWidth||this.panel?.width||390,h=canvas.clientHeight||this.panel?.height||744;
+        if(this.ride)this.ride.drag(dx,dy,h);
         else{
-          this.azimuth-=dx*.006;
-          this.elevation=clamp(this.elevation+dy*.005,.31,1.39);
+          this.azimuth+=orbitYaw(dx,w);
+          this.elevation=clamp(this.elevation+orbitRise(dy,h),.31,1.39);
         }
       } else {
         const [x,y]=[...points.values()].find(p=>p!==old);
@@ -131,34 +137,30 @@ export class Tabletop {
     camera.fov=fieldOfView(aspect);
     const slope=slopeFor(aspect);
     const compact=aspect<1;
-    // Fit all four corners of the bay, even in a narrow portrait pane.
-    let range=0;
-    for(const sx of [-1,1])for(const sz of [-1,1]){
-      const x=sx*(bounds.width*.5+36),z=sz*(bounds.depth*.5+36);
-      const along=x*sin+z*cos;
-      const dx=Math.abs(x*cos-z*sin);
-      const dy=Math.abs(along*Math.sin(b));
-      const horizontal=panel?panel.width/height:aspect*.90;
-      const vertical=panel?panel.height/height:.78;
-      range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*horizontal),(dy+(panel?102:0))/(slope*vertical)));
-    }
-    let shiftX=0,shiftY=0;
+    let range=0,shiftY=0;
     if(panel&&!this.follow&&!this.site){
-      // The nearer edge of an oblique model appears wider. Centre its
-      // projected footprint in the opening, allowing for the base as well.
-      const focal=height*.5/slope;
-      for(let pass=0;pass<3;pass++){
-        let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
-        for(let i=0;i<8;i++){
-          const x=(i&1?1:-1)*bounds.width*.5,z=(i&2?1:-1)*bounds.depth*.5,y=i&4?0:-115;
-          const along=x*sin+z*cos;
-          const k=focal/(range-along*Math.cos(b)-y*Math.sin(b));
-          const u=k*(x*cos-z*sin),v=k*(along*Math.sin(b)-y*Math.cos(b));
-          left=Math.min(left,u);right=Math.max(right,u);top=Math.min(top,v);bottom=Math.max(bottom,v);
-        }
-        shiftX=(left+right)*.5;
-        shiftY=(top+bottom)*.5;
-        if(pass<2)range*=.22+.78*Math.max((right-left)/panel.width,(bottom-top)/panel.height);
+      // Frame the disk swept out by the corners. Fitting a new rectangle
+      // at every heading made a pure turn dolly in, slide and pull back.
+      const r=.5*Math.hypot(bounds.width,bounds.depth)+18;
+      const focal=height*.5/slope,depth=r*Math.cos(b),rise=r*Math.sin(b);
+      // Reserve the full lower margin above the controls, including the
+      // base and shadow. At steep angles the top can hide the lower edge.
+      const base=117,lower=rise+base*Math.cos(b),near=depth-base*Math.sin(b);
+      const farHeight=focal*rise/panel.height,nearHeight=focal*lower/panel.height;
+      // Solve for the distance where the projected near and far heights
+      // sum to the available panel height, once for each visible edge.
+      const half=(farHeight+nearHeight+near-depth)/2;
+      const fitBase=half+Math.sqrt(half*half+depth*(near+nearHeight)-near*farHeight);
+      range=Math.max(Math.hypot(2*focal*r/panel.width,depth),fitBase,
+        farHeight+Math.hypot(farHeight,depth));
+      shiftY=focal*.5*(Math.max(rise/(range-depth),lower/(range-near))-rise/(range+depth));
+    }else if(!this.site&&!this.follow){
+      for(const sx of [-1,1])for(const sz of [-1,1]){
+        const x=sx*(bounds.width*.5+36),z=sz*(bounds.depth*.5+36);
+        const along=x*sin+z*cos;
+        const dx=Math.abs(x*cos-z*sin);
+        const dy=Math.abs(along*Math.sin(b));
+        range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*aspect*.90),dy/(slope*.78)));
       }
     }
     if(this.site){
@@ -190,7 +192,7 @@ export class Tabletop {
     this.motion.setFromEuler(this.orbit.set(pitch,yaw,roll,'YXZ'));
     camera.quaternion.multiply(this.motion);
     const bias=this.site?0:1-clamp((this.zoom-1)/1.35,0,1);
-    const ox=panel&&!this.follow?(width*.5-panel.x+shiftX)*bias:0;
+    const ox=panel&&!this.follow?(width*.5-panel.x)*bias:0;
     const oy=panel&&!this.follow?(height*.5-panel.y+shiftY)*bias:compact?-.035*height:0;
     camera.setViewOffset(width,height,ox,oy,width,height);
     camera.updateMatrixWorld();

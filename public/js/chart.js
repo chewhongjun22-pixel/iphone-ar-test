@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {createWorld} from './world.js';
+import {orbitYaw,orbitRise} from './orbit.js';
 import {Drone,droneView} from './drone.js';
 import {sites} from '../shared/round.js';
 import {Director,smoothShot} from './director.js';
@@ -175,7 +176,10 @@ export async function chart(canvas,pins,actions){
      follow=null;focus=-1;const r=distance/canvas.clientHeight*.78;
      goal.x=clamp(goal.x-r*(Math.cos(theta)*dx+Math.sin(theta)*dy),-1480,1480);
      goal.z=clamp(goal.z+r*(Math.sin(theta)*dx-Math.cos(theta)*dy),-1290,1290);
-   }else{theta-=dx*.005;phi=clamp(phi-dy*.005,.065,1.48)}
+   }else{
+     theta+=orbitYaw(dx,canvas.clientWidth);
+     phi=clamp(phi-orbitRise(dy,canvas.clientHeight),.065,1.48);
+   }
  };
  canvas.oncontextmenu=e=>e.preventDefault();
  const ray=new T.Raycaster(),plane=new T.Plane(new V(0,1,0),0);

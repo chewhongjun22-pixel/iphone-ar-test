@@ -1,17 +1,45 @@
-import {at as point,clamp,readImage,loadTexture} from './reach.js';
+import {at as point,clamp,distance,lerp,readImage,loadTexture} from './reach.js';
+import {marinaHeading} from '../skyport/orbit.js';
 
 // One floating stage and one continuous festival run. Coordinates are
 // fractions of the game board, shared by the table, dial and ride camera.
 export const radius=920;
+export const basin=[-343,-114];
 export const heightUnit=1.5/radius;
 export const gardens=[[.048,-.147]];
 export const ribbons=[[[-.325,.183],[-.235,.095],[-.184,-.025],[-.075,-.039],
   [.017,.067],[.13,.119],[.226,.047],[.179,-.076],gardens[0]]];
 export const viewpoints=[[.062,.174]];
-export const at=(i,f)=>point(i,f,ribbons);
 
-export const festival={vista:['Marina Bay Sands'],sites:gardens,at,viewpoints,eye:.0085,headingOffset:1.91,
-  pitches:[.146],orbit:{heading:.154,pitch:-.79,zoom:1.035},marina:true};
+// The game clock advances by distance, but the control points of the
+// curve are unevenly spaced. Invert cumulative length once on load. The
+// table, placement preview, ride and C3 then use the same cheap lookup.
+const samples=512;
+const parameters=ribbons.map((path,lane)=>{
+  const lengths=[0],table=new Float32Array(samples+1);
+  let prev=path[0];
+  for(let i=1;i<=samples;i++){
+    const p=point(lane,i/samples,ribbons);
+    lengths.push(lengths[i-1]+distance(prev,p));
+    prev=p;
+  }
+  for(let i=1,j=1;i<=samples;i++){
+    const s=lengths[samples]*i/samples;
+    while(j<samples&&lengths[j]<s)j++;
+    table[i]=(j-1+(s-lengths[j-1])/(lengths[j]-lengths[j-1]))/samples;
+  }
+  return table;
+});
+export function at(lane,f){
+  const u=clamp(f,0,1)*samples,i=Math.min(samples-1,Math.floor(u)),table=parameters[lane];
+  return point(lane,lerp(table[i],table[i+1],u-i),ribbons);
+}
+
+// The dial is stored rotated and uses clockwise bearings. Open on the
+// same side of the bay as the phone map and native tour.
+export const orientation=1.91;
+export const festival={vista:['Marina Bay Sands'],sites:gardens,at,viewpoints,eye:.0085,headingOffset:orientation,
+  pitches:[.146],orbit:{heading:-marinaHeading-orientation,pitch:-.79,zoom:1.035},marina:true};
 export async function loadMarina(){
   const [map,relief]=await Promise.all(['marina-map.webp','marina-relief.png'].map(loadTexture));
   const pixels=readImage(relief),n=relief.width;
@@ -64,8 +92,8 @@ async function readTable(signal){
   return unpackTable(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 export async function tableData(signal){
-  const [model,ground,{miniature}]=await Promise.all([
-    readTable(signal),loadTexture('marina-ground.webp'),import('./miniature.js')
+  const [model,ground,crowns,{miniature}]=await Promise.all([
+    readTable(signal),loadTexture('marina-ground.webp'),loadTexture('marina-crowns.webp'),import('./miniature.js')
   ]);
-  return {model,ground,createScene:miniature};
+  return {model,ground,crowns,createScene:miniature};
 }

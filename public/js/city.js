@@ -2,7 +2,7 @@
 // World units are metres. Data is [x east, y north]; three.js uses (x, up, -north).
 
 import * as THREE from 'three';
-import { makeHarbourMap, makeWindField, waterFragment, reflectionStrip, installMirror } from './water.js';
+import { makeHarbourMap, makeWindField, waterFragment, reflectionStrip, installMirror, skyOnlyHeight } from './water.js';
 import { addDistrict } from './district.js';
 import { addPromenade } from './promenade.js';
 import { conservatoryRoofs, isGroveLayer } from './gardens.js';
@@ -238,19 +238,47 @@ const clipLine = (pts, x0, y0, x1, y1) => {
   return out.filter((l) => l.length > 1);
 };
 
+// The two closely spaced crossings east of the Helix have different
+// profiles. Keep every mapped bend and add stations along the long spans
+// for the grades. Vehicles and the structural soffit use these same points.
+function crossingProfile(line) {
+  if(line.every(p=>p.x>135&&p.x<173&&p.y>=165&&p.y<=575))return 'bayfront';
+  if(line.every(p=>p.x>190&&p.x<275&&p.y>=120&&p.y<=900))return 'sheares';
+  return null;
+}
+function stations(line){
+  const pts=[line[0]];
+  for(let i=1;i<line.length;i++){
+    const a=line[i-1],b=line[i],steps=Math.ceil(a.distanceTo(b)/28);
+    for(let j=1;j<steps;j++)pts.push(a.clone().lerp(b,j/steps));
+    pts.push(b);
+  }
+  return pts;
+}
+// Approximate elevations above the game waterline, not surveyed clearances.
+function deckHeight(crossing,north,base,deck) {
+  const {smoothstep,lerp}=THREE.MathUtils;
+  if(crossing==='bayfront')return lerp(base,deck,smoothstep(north,189,285)*(1-smoothstep(north,492,574)));
+  const rise=smoothstep(north,125,379),fall=smoothstep(north,397,660);
+  return lerp(base,18.6,rise)-fall*(18.6-deck);
+}
+
 // bounds: roads are cut off at the edge of the map, so none hang out past the ground
 const ribbon = (roads, yBase, yBridge, bounds) => {
   const pos = [], idx = [], decks = [], road = []; // road = (metres along, -1/+1 across, random phase)
   const layout = [], runs = [], radius = junctions(roads);
   let n = 0;
   const [bx0, by0, bx1, by1] = bounds;
-  for (const r of roads) for (const pts of clipLine(ringFromFlat(r.p), bx0 + r.w, by0 + r.w, bx1 - r.w, by1 - r.w)) {
+  for (const r of roads) for (const line of clipLine(ringFromFlat(r.p), bx0 + r.w, by0 + r.w, bx1 - r.w, by1 - r.w)) {
+    const crossing=r.b?crossingProfile(line):null;
+    const pts=crossing?stations(line):line;
     const half = r.w / 2;
-    const y = r.b ? yBridge : yBase + r.w * 0.002;
+    const ground=yBase+r.w*.002;
     const base = pos.length / 3;
     const phase = hash(++n * 12.9898);
     let along = 0;
     for (let i = 0; i < pts.length; i++) {
+      const y=crossing ? deckHeight(crossing,pts[i].y,ground,yBridge) : r.b ? yBridge : ground;
       const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
       let dx = next.x - prev.x, dy = next.y - prev.y;
       const l = Math.hypot(dx, dy) || 1;
@@ -267,7 +295,7 @@ const ribbon = (roads, yBase, yBridge, bounds) => {
     const start = r.b ? 0 : radius(pts[0]), finish = r.b ? 0 : radius(pts[pts.length-1]);
     const end = pos.length / 3;
     for (let i = base; i < end; i++) layout.push(r.w, along, start, finish);
-    runs.push({base, end, length: along, width: r.w, phase, bridge: !!r.b});
+    runs.push({base, end, length: along, width: r.w, phase, bridge: !!r.b, crossing});
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -621,7 +649,7 @@ export function* cityLayers(data) {
   const sea = new THREE.Mesh(flatPolys(data.sea, 0.25), mats.water);
   const water = new THREE.Mesh(flatPolys(data.water, 0.35), mats.water);
   sea.onBeforeRender = water.onBeforeRender = (renderer,scene,camera) => {
-    if(camera.position.y<1050 && !mirror.uGlass.value)strip.draw(renderer,scene,camera);
+    if(camera.position.y<skyOnlyHeight && !mirror.uGlass.value)strip.draw(renderer,scene,camera);
   };
   // Pier glints and boat wakes share the same wave texture and shore mask.
   water.userData.harbour = { uRipples:mirror.uRipples, uShore:HOLO.uShore,
@@ -672,7 +700,7 @@ export function* cityLayers(data) {
     field.addPolygon(b.p, h, b.m || 0, b.site ? b : null);
   }
   yield;
-  const setCivic=civicRoofs(group,regular,field);
+  const setCivic=civicRoofs(group,regular,field,roads.geometry);
   yield;
   const setQuay=addQuay(group,waterfront,regular,field,terrain.uniforms.uAggregate,HOLO.uPx);
   yield;

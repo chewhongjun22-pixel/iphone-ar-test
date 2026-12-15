@@ -199,6 +199,28 @@ private func verifyBayRace() {
     precondition(BayCircuit.grid?.count == 539760)
     precondition(course.gates.count == 7 && course.stops.last?.name == "Fullerton Bay")
     precondition(course.stops.compactMap(\.frame).count == 5)
+    guard let home = course.stops.first else { preconditionFailure("Missing Marina Bay") }
+    precondition(home.name == "Marina Bay" && abs(home.yaw + 2.064) < 0.0001)
+    let radius = hypot(course.field.x0, course.field.y0) + 18
+    for (w, h) in [(Float(320), Float(568)), (390, 744), (844, 390), (1440, 900)] {
+        let drag = BayCamera.turn(dx: w / 8, dy: h / 8, width: w, height: h)
+        precondition(abs(drag.x - 0.365) < 0.0001 && abs(drag.y - 0.20625) < 0.0001)
+        let fov: Float = w < h ? 62 : 74
+        let tangent = tan(fov * .pi / 360)
+        for rise: Float in [0.22, 0.805, 1.5] {
+            let arm = BayCamera.overview(radius: radius, elevation: rise, aspect: w / h, fov: fov)
+            for degree in 0..<360 {
+                let angle = Float(degree) * .pi / 180
+                let depth = arm - radius * sin(angle) * cos(rise)
+                precondition(abs(radius * cos(angle)) < depth * tangent)
+                precondition(abs(radius * sin(angle) * sin(rise)) + 74 < depth * tangent * h / w)
+            }
+        }
+    }
+    let seam = BayCamera.angle(from: 3.12, to: -3.12, weight: 0.5)
+    precondition(abs(seam - .pi) < 0.0001)
+    precondition(BayCamera.nearPlane(altitude: 295) == 1 && BayCamera.nearPlane(altitude: 1300) == 24)
+    print("PASS · shared overview, full orbit, heading seam and depth range")
     guard let fountain = course.stops.first(where: { $0.name == "Merlion Park" })?.frame else {
         preconditionFailure("Missing Merlion camera frame")
     }

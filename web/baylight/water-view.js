@@ -3,14 +3,14 @@
 import * as T from '../vendor/three.module.js';
 import {createSky} from '../skyport/atmosphere.js';
 import {makeWindField} from '../skyport/water.js';
-import {radius,festival} from './marina.js';
+import {radius,festival,basin,orientation} from './marina.js';
 
 function backdrop(scene){
   const sky=createSky(),mat=sky.material;
   sky.scale.setScalar(1/radius);
   sky.rotation.y=festival.headingOffset;
   mat.uniforms.seconds.value=13;
-  mat.uniforms.night.value=.13;
+  mat.uniforms.night.value=.31;
   mat.uniforms.veil={value:1};
   mat.fragmentShader='uniform float veil;\n'+mat.fragmentShader.replaceAll(
     '#include <colorspace_fragment>','#include <colorspace_fragment>\n gl_FragColor*=veil;');
@@ -25,6 +25,7 @@ function backdrop(scene){
 }
 
 function waterMaterial(chart,mirror){
+  const cs=Math.cos(orientation).toFixed(7),sn=Math.sin(orientation).toFixed(7);
   return new T.ShaderMaterial({
     side:T.DoubleSide,transparent:true,depthWrite:false,
     uniforms:{chart:{value:chart},reflection:{value:mirror},ripples:{value:makeWindField()},
@@ -46,9 +47,14 @@ function waterMaterial(chart,mirror){
         float dist=length(p-cameraPosition.xz*${radius.toFixed(1)});
         // The wave field is anchored in metres. Use its mip levels to
         // average out short waves at oblique angles instead of scintillating.
-        vec3 swell=texture2D(ripples,p/128.).rgb-.5;
-        vec3 chop=texture2D(ripples,mat2(.89,.45,-.45,.89)*p/34.).rgb-.5;
-        vec2 slope=swell.rg*.69+chop.rg*.43;
+        // Express the same two prevailing wave directions in city axes
+        // as in flight. Only two frequency bands are needed at game scale.
+        mat2 city=mat2(${cs},${sn},-${sn},${cs});
+        mat2 wind=mat2(.527,.850,-.850,.527),current=mat2(.929,.37,-.37,.929);
+        vec2 world=city*p+vec2(${basin[0]}.0,${basin[1]}.0);
+        vec3 swell=texture2D(ripples,wind*world/153.).rgb-.5;
+        vec3 chop=texture2D(ripples,current*world/42.+.009*swell.rg).rgb-.5;
+        vec2 slope=((swell.rg*vec2(.46,.86))*wind+(chop.rg*vec2(.37,.64))*current)*city;
         float crest=swell.b+.41*chop.b;
         float grazing=1.-clamp(eye.y,0.,1.);
         float rim=pow(grazing,4.);
@@ -61,8 +67,13 @@ function waterMaterial(chart,mirror){
         vec3 sky=mix(vec3(.37,.63,.834),vec3(.84,.905,.94),grazing*grazing);
         vec3 mirror=skyline.rgb+sky*(1.-skyline.a);
         vec3 base=texture2D(chart,vec2(.5)+point.xz*vec2(.5,-.5)).rgb;
-        vec3 body=mix(vec3(.074,.322,.369),sqrt(max(base,vec3(0.))),.55);
-        vec3 colour=mix(body,mirror*vec3(.86,.941,.98),.20+.66*rim);
+        // The baked chart is linear here, the compact shader outputs
+        // display RGB. Carry the flight water's muted green into the ride.
+        vec3 body=mix(vec3(.254,.343,.332),sqrt(max(base,vec3(0.))),.52);
+        vec3 colour=mix(body,mirror*vec3(.84,.87,.787),.18+.51*rim);
+        // Scattered daylight softens deep tower reflections at the horizon.
+        float silt=.055+.255*rim+.16*smoothstep(40.,640.,dist);
+        colour=mix(colour,vec3(.662,.712,.624),silt);
         vec3 normal=normalize(vec3(slope.x*.136,1.,slope.y*.17));
         vec3 halfRay=normalize(eye+normalize(vec3(-.25,.66,1.15)));
         float flash=pow(max(0.,dot(normal,halfRay)),380.);

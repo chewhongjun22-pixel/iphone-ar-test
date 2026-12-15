@@ -118,10 +118,10 @@ export class ExploreRide {
     this.yaw=this.pitch=0;
     this.fov=62;
   }
-  drag(dx,dy){
-    const scale=.0045*this.fov/62;
-    this.yaw+=dx*scale;
-    this.pitch=MathUtils.clamp(this.pitch+dy*scale,-1.13,1.45);
+  drag(dx,dy,height=744){
+    const scale=2*Math.tan(this.fov*Math.PI/360)/height;
+    this.yaw-=dx*scale;
+    this.pitch=MathUtils.clamp(this.pitch-dy*scale,-1.13,1.45);
   }
   zoomBy(factor){
     this.fov=MathUtils.clamp(this.fov/factor,14,85);

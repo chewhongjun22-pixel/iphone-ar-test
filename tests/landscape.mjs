@@ -223,6 +223,31 @@ test('flower beds follow the trellises and leave the west canal open',()=>{
   assert.equal(geometry.drawRange.count,Infinity);
 });
 
+test('Bayfront and Sheares have separate graded decks, supported by the flight field',()=>{
+  const geometry=get('roads').geometry;
+  const {position,road}=geometry.attributes;
+  const peaks={bayfront:0,sheares:0};
+  for(const {base,end,crossing} of geometry.userData.runs){
+    if(!crossing)continue;
+    for(let i=base;i<end;i+=2){
+      const y=position.getY(i);
+      assert.equal(y,position.getY(i+1));
+      peaks[crossing]=Math.max(peaks[crossing],y);
+      if(i===base)continue;
+      const length=road.getX(i)-road.getX(i-2);
+      const previous=position.getY(i-2);
+      assert.ok(length<=28.01&&Math.abs(previous-y)<=.16*length);
+      if(Math.min(previous,y)<2)continue;
+      const mid=axis=>(position[axis](i)+position[axis](i+1)+position[axis](i-2)+position[axis](i-1))/4;
+      assert.ok(city.field.at(mid('getX'),mid('getZ'))>=(previous+y)/2,'deck missing from flight grid at '+i);
+    }
+  }
+  assert.ok(Math.abs(peaks.bayfront-9)<.01&&Math.abs(peaks.sheares-18.6)<.01);
+  for(const [x,z,top] of [[151,-340,9.79],[218,-345,18.65],[-603,-440,10.4]]){
+    assert.ok(Math.abs(city.field.at(x,z)-top)<.1);
+  }
+});
+
 test('street layout retains arc lengths and a single fleet follows the ribbons',()=>{
   const mesh=get('roads'), fleet=get('City traffic'), lights=get('Avenue lights');
   const {position,road,layoutInfo}=mesh.geometry.attributes;

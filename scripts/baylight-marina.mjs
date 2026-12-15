@@ -98,6 +98,7 @@ try{
     console.log(baked.vertices,'vertices,',baked.triangles,'triangles',baked.ranges);
     await store('marina-map.webp',baked.map);
     await store('marina-ground.webp',baked.ground);
+    await store('marina-crowns.webp',baked.crowns);
     await store('marina-table.bin',baked.mesh);
   }
   const covers=await page.evaluate(async tableOnly=>{

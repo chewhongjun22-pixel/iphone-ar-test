@@ -11,6 +11,16 @@ try{
  const profile=phone?{...devices['iPhone 13'],viewport:{width:390,height:744},deviceScaleFactor:2}:
    {viewport:{width:1703,height:1107},deviceScaleFactor:1};
  const p=await browser.newPage({...profile,serviceWorkers:'block',reducedMotion:'reduce'});
+ // Record the ranges actually submitted for 3D drawing. A course can
+ // still be visible while its camera quietly zooms during a pure turn.
+ await p.addInitScript(()=>{
+   const send=Worker.prototype.postMessage;
+   window.orbitRanges=[];
+   Worker.prototype.postMessage=function(view,...rest){
+     if(Number.isFinite(view?.range)&&Array.isArray(view.position))window.orbitRanges.push(view.range);
+     return send.call(this,view,...rest);
+   };
+ });
  p.setDefaultTimeout(48000);
  p.on('pageerror',e=>issues.push(e.message));
  p.on('console',e=>{if(e.type()==='error')issues.push(e.text().slice(0,400))});
@@ -93,9 +103,15 @@ try{
    }
    if(name==='desktop'){
      const before=await path();
+     await p.evaluate(()=>{window.orbitRanges=window.orbitRanges.slice(-1)});
      assert.equal(await p.evaluate(()=>document.elementFromPoint(innerWidth*.55,32)?.id),'bay');
      await p.mouse.move(940,32);await p.mouse.down();await p.mouse.move(790,32,{steps:6});await p.mouse.up();
      await p.waitForFunction(prev=>document.querySelector('#course polyline').getAttribute('points')!==prev,before);
+     if(await p.locator('#stage').getAttribute('data-renderer')==='worker'){
+       const distances=await p.evaluate(()=>window.orbitRanges);
+       assert.ok(distances.length>1);
+       assert.ok(Math.max(...distances)-Math.min(...distances)<.01,'orbit changed race zoom');
+     }
      await click('home');await settle();
      await p.mouse.move(1160,570);await p.mouse.down();await p.mouse.move(1157,491,{steps:10});await p.mouse.up();
      await p.mouse.wheel(0,120);await p.mouse.wheel(0,120);await settle();

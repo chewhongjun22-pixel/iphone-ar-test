@@ -10,7 +10,7 @@ const V=(x,y,z)=>new T.Vector3(x,y,z);
 const stone=0xf4edde, marble=0xe1ded3, trim=0xc8cac5, slate=0x3c5261;
 const tile=0xc75c3b, clay=0x993f2c, copper=0x95baba;
 
-export function civicRoofs(group,buildings,field) {
+export function civicRoofs(group,buildings,field,streets) {
   if(!buildings.some(b=>b.site==='stamford'))return;
   const f=new Faces();
   const frame=(x,z,r=0)=>(u,h,v)=>V(x+u*cos(r)-v*sin(r),h,z+u*sin(r)+v*cos(r));
@@ -220,39 +220,84 @@ export function civicRoofs(group,buildings,field) {
   }
   volume([link(0,0),link(1,0),link(1,1),link(0,1)],47.4);
 
-  // NS Square is an interpretation of the published proposal at the
-  // former Float site. The red and ivory bands read from across the bay.
+  // Interpret the published NS Square proposal at the former Float site.
+  // Face the platform markings towards the seats, with Marina Bay behind.
   if(buildings.some(b=>b.n==='NS Square')){
     const x=-77,z=-466;
     const arc=(a,r,y)=>V(x+r*cos(a),y,z+r*sin(a));
     const fan=(t,r,y)=>arc(-2.83+3.16*t,r,y);
     f.ring(trim,V(x,.19,z),62,4.58,64);
     cap(V(x,4.77,z),62,stone,64);
-    for(const [r,w,c] of [[56,5,0x357853],[48.2,7.4,0xd13332],[43.9,1.25,0xc83233]]){
-      f.strip(c,64,(t,k)=>arc(t*tau,r+w*k,4.84));
+    const scarlet=0xbc3535;
+    for(const [r,w,c] of [[59,2.4,0x917b6d],[53.5,1.5,scarlet],[47,2.4,scarlet],[39,2.7,scarlet]]){
+      f.strip(c,64,(t,k)=>arc(t*tau,r+w*k,4.93));
     }
+    const stage=frame(x,z,Math.PI+.32);
+    const letter=new T.Path();
+    letter.moveTo(-6,-10);
+    letter.bezierCurveTo(-10,-18,-27,-16,-26,-7);
+    letter.bezierCurveTo(-25,1,-5,-2,-5,7);
+    letter.bezierCurveTo(-5,16,-23,19,-27,9);
+    f.strip(scarlet,36,(t,k)=>{
+      const p=letter.getPointAt(t),n=letter.getTangentAt(t),w=k?2.56:-2.56;
+      return stage(p.x-n.y*w,4.93,p.y+n.x*w);
+    });
+    f.strip(scarlet,32,(t,k)=>{
+      const a=.12+t*(tau-.82);
+      return stage(15+(10.2+5.2*k)*cos(a),4.93,(12.4+5.2*k)*sin(a));
+    });
+    f.quad(scarlet,stage(14,4.93,.9),stage(14,4.93,5.7),stage(25.65,4.93,5.7),stage(25.65,4.93,.9));
     field.addDisc(x,-z,62,4.87);
-    const risers=[0xc8403b,0xc84137,0xf0ddd2,0xc84137,0xd76650,0xe35247,0xe1dcd0,
-                   0xd64d43,0xe4715a,0xe99371,0xebd3bd,0xf5eee1,0xc93b30,0xe35848,0xedddd2];
+    // Stepped banks of seats, broken by access aisles and shaded portals.
+    const risers=[0xde5c53,0xd9cec2,0xc6bcb5,0xdfd3cc,0xe16459,0xd0443b,0xb1ada5,
+                  0xd0c8bd,0xdb6259,0xc7c1b9,0xcecbc5,0xdf5e52,0xdddad4,0xc9b9ac,0xe07066];
     const level=i=>4.89+1.26*i, radius=i=>62+3.65*i;
     for(let j=0;j<risers.length;j++){
       const r=radius(j),h=level(j);
       f.strip(risers[j],40,(t,k)=>fan(t,k?radius(j+1):r,h));
-      f.strip(j%4===1?slate:marble,40,(t,k)=>fan(t,radius(j+1),h+1.26*k));
+      f.strip(j%5===1?slate:marble,40,(t,k)=>fan(t,radius(j+1),h+1.26*k));
     }
-    for(let j=0;j<=10;j++){
-      const t=j/10;
-      f.strip(stone,15,(u,k)=>fan(t+k*.009,radius(15*u),level(15*u)+.17));
+    for(let j=0;j<=14;j++){
+      const t=j/14;
+      f.strip(marble,5,(u,k)=>fan(t+(k-.5)*.006,radius(15*u),level(15*u)+.23));
+      if(j>0&&j<14){
+        const l=j%2?6:11,at=(u,y,v)=>fan(t+u*.0035,radius(l)-v,level(l)+y);
+        rect(at,4.8,3.7,-.8,1.9,0x354754,trim);
+      }
     }
+    // Enclose the ends with a dark gallery and slim vertical fins. The
+    // front edge of the gallery reaches the platform before it rises.
     for(const t of [0,1]){
-      f.strip(trim,15,(u,k)=>fan(t,radius(15*u),k?level(15*u):4.12));
+      const sign=t?1:-1;
+      f.strip(0x3b4a54,5,(u,k)=>fan(t,radius(15*u),k?level(15*u)+1:2.6));
+      f.strip(stone,5,(u,k)=>fan(t+k*.006*sign,radius(15*u),level(15*u)+1.1));
+      for(let j=1;j<15;j+=2){
+        const r=radius(j);
+        f.rod(trim,fan(t,r,2.6),fan(t,r,level(j)+1),.39,.32,4);
+      }
     }
     const high=level(15);
-    f.strip(slate,40,(t,k)=>fan(t,radius(15),k?high:4.05));
+    f.strip(slate,40,(t,k)=>fan(t,radius(15),k?high+1.4:4.05));
+    f.strip(marble,40,(t,k)=>fan(t,radius(15)+k*2.3,high+1.4));
+    // Press gallery overlooking the middle of the fan.
+    const gallery=(u,y,v)=>fan(.5+u/370,114.6-v,y);
+    rect(gallery,40,6.8,22,4,0x233849,trim);
+    rect(gallery,43,8.2,26,.74,marble,stone);
+    volume(card(gallery,43,8.2,0),26.74);
     for(let j=0;j<20;j++){
       const a=j/20,b=(j+1)/20;
       for(let l=0;l<15;l+=3)volume([fan(a,radius(l),0),fan(b,radius(l),0),
         fan(b,radius(l+3),0),fan(a,radius(l+3),0)],level(l+3));
+    }
+    // The bay-facing promenade sits below the planting and colonnade.
+    const front=(t,r,y)=>arc(.35+3.08*t,r,y);
+    f.strip(0x44533d,44,(t,k)=>front(t,k?61.3:58.7,5.36));
+    f.strip(0x766254,44,(t,k)=>front(t,61.3,k?5.36:4.77));
+    for(let j=0;j<27;j++){
+      const p=front((j+.5)/27,60,5.43);
+      f.rod(0x625447,p,p.clone().setY(7.62),.25,.19,4);
+      f.rod(j%3?0x506b36:0x748348,p.clone().setY(6.94),p.clone().setY(8.68),1.33,1.91,5);
+      cap(p.clone().setY(8.68),1.91,0x6c8a4f,5);
     }
     // A separate upper concourse steps down to the promenade.
     const deck=[[-181,-606],[-84,-608],[43,-598],[67,-583],[43,-522],[61,-421],[41,-420]];
@@ -262,18 +307,43 @@ export function civicRoofs(group,buildings,field) {
     }
     const edge=deck.map(([a,b])=>V(a,18.2,b));
     for(const face of T.ShapeUtils.triangulateShape(deck.map(([a,b])=>new T.Vector2(a,b)),[])){
-      f.tri(0x91a1ae,...face.map(i=>edge[i]));
+      f.tri(0xaaa49b,...face.map(i=>edge[i]));
     }
     for(let i=0;i<edge.length;i++){
       const a=edge[i],b=edge[(i+1)%edge.length];
-      f.quad(0x445d68,a,b,b.clone().setY(4.05),a.clone().setY(4.05));
+      f.quad(0x445562,a,b,b.clone().setY(2.6),a.clone().setY(2.6));
       f.rod(stone,a,b,.8);
+      if(i<6||i===edge.length-1){
+        const count=Math.floor(a.distanceTo(b)/4.6);
+        for(let j=1;j<count;j++){
+          const p=a.clone().lerp(b,j/count);
+          f.rod(trim,p.clone().setY(3.4),p,.35,.51,4);
+        }
+      }
     }
     volume(edge,18.52);
-    for(const [a,b,r] of [[10,-577,9],[36,-573,6.2],[24,-550,4.6],[-56,-596,4.5]]){
-      cap(V(a,18.35,b),r+1.5,trim);
-      cap(V(a,18.43,b),r,0x46634a);
+    // Photovoltaic canopies above planted terraces. Individual modules
+    // share the same civic batch as the bowl, including in the AR bake.
+    for(const [a,b,angle,w,d] of [[-138,-593,-.03,56,16],[-80,-596,-.03,40,14],
+        [-31,-589,.08,47,17],[19,-582,.08,40,20],[37,-551,.12,18,28]]){
+      const at=frame(a,b,angle);
+      rect(at,w,d,18.19,1.2,0x6d7c53,0x60794c);
+      rect(at,w-1,d-1,19.38,1.65,slate,trim);
+      const cols=Math.round(w/7);
+      for(let j=0;j<cols;j++){
+        const start=-w/2+.94+(w-1.88)*j/cols,stop=start+(w-1.88)/cols-.33;
+        for(const side of [-1,1]){
+          const end=(d/2-.92)*side;
+          f.quad(j%3?0x455d76:0x536e89,at(start,21.57,.21*side),at(stop,21.57,.21*side),
+            at(stop,21.23,end),at(start,21.23,end));
+        }
+      }
+      volume(card(at,w,d,0),21.57);
     }
+    const pool=frame(48,-450,-.17);
+    rect(pool,12.7,47,18.17,1,trim,stone);
+    f.quad(0x3c9daf,...card(pool,10.2,44,19.36));
+    volume(card(pool,12.7,47,0),19.36);
   }
 
   // Millenia's glazed pyramid follows the four surveyed corners. The
@@ -399,6 +469,57 @@ export function civicRoofs(group,buildings,field) {
       f.rod(trim,a,k,.25);
     }
   }
+  // Carry the two road bridges behind the Helix on paired concrete piers.
+  // Use the actual road vertices so split carriageways, ramps and moving
+  // traffic stay together in the phone, race, and miniature models.
+  const positions=streets.attributes.position;
+  const vertex=i=>new T.Vector3().fromBufferAttribute(positions,i);
+  for(const {crossing,base,end,width} of streets.userData.runs){
+    if(!crossing)continue;
+    const express=crossing==='sheares',thickness=express?2.16:1.58;
+    const step=express?53:44;
+    for(let i=base;i+2<end;i+=2){
+      const a=vertex(i),b=vertex(i+1),c=vertex(i+2),d=vertex(i+3);
+      const top=Math.max(a.y,c.y);
+      if(top<1.1)continue;
+      const at=(u,v,h=0)=>{
+        const p=a.clone().lerp(b,u).lerp(c.clone().lerp(d,u),v);
+        p.y+=h;
+        return p;
+      };
+      f.quad(0x596069,at(0,0,-thickness),at(1,0,-thickness),at(1,1,-thickness),at(0,1,-thickness));
+      for(const edge of [0,1]){
+        const inset=edge?1-.4/width:.4/width;
+        f.quad(0x97958c,at(edge,0,-thickness),at(edge,1,-thickness),at(edge,1,-.36),at(edge,0,-.36));
+        f.quad(marble,at(edge,0,-.36),at(edge,1,-.36),at(edge,1,.79),at(edge,0,.79));
+        f.quad(stone,at(edge,0,.79),at(edge,1,.79),at(inset,1,.79),at(inset,0,.79));
+      }
+      // Keep collision steps below a metre on the ramps. The flight floor
+      // already rules out passing beneath these low spans.
+      const parts=Math.max(1,Math.ceil(Math.abs(a.y-c.y)));
+      for(let j=0;j<parts;j++){
+        const s=j/parts,t=(j+1)/parts,l=at(0,s),r=at(1,t);
+        volume([l,at(1,s),r,at(0,t)],Math.max(l.y,r.y)+.79);
+      }
+      const y0=-(a.z+b.z)/2,y1=-(c.z+d.z)/2;
+      for(let n=Math.ceil(Math.min(y0,y1)/step)*step;n<Math.max(y0,y1);n+=step){
+        const p=at(.5,(n-y0)/(y1-y0),-thickness);
+        if(p.y<2.4)continue;
+        const angle=Math.atan2(b.z-a.z,b.x-a.x);
+        const base=frame(p.x,p.z,angle);
+        rect(base,6,4.8,-.4,1.42,trim);
+        rect(base,3.4,2.83,.99,p.y-2.39,0xb4b3aa);
+        for(const side of [-1,1]){
+          for(const axis of [-1,1]){
+            f.quad(trim,base(1.7*side,p.y-1.4,1.41*axis),base(0,p.y-1.4,1.41*axis),
+              base(0,p.y,1.68*axis),base(width*.39*side,p.y,1.68*axis));
+          }
+          f.quad(0xabab9f,base(1.7*side,p.y-1.4,-1.41),base(1.7*side,p.y-1.4,1.41),
+            base(width*.39*side,p.y,1.68),base(width*.39*side,p.y,-1.68));
+        }
+      }
+    }
+  }
   // Broad parapets around the Esplanade road bridge and the lower,
   // curving pedestrian deck on its bay side. Deck height in city.js is 9.
   const drive=frame(-600.55,-438.1,.19);
@@ -412,7 +533,9 @@ export function civicRoofs(group,buildings,field) {
       f.rod(marble,drive(side*9,5.82,z),drive(side*9,8.96,z),7,9,9);
     }
   }
-  rect(drive,36,251,6.47,2.45,0xb5aea1);
+  rect(drive,36,251,6.47,2.27,0xb5aea1,0x787773);
+  rect(drive,1.08,251,8.82,.86,trim,marble);
+  volume(card(drive,40,251,0),10.4);
   const walkway=new T.CatmullRomCurve3([[-565,-326],[-571,-350],[-576,-396],[-574,-437],[-558,-489],[-541,-521],[-524,-544]]
     .map(([x,z],j)=>V(x,1.37+sin(j*Math.PI/6)*4.12,z)));
   const foot=(u,x,h=0)=>{

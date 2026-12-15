@@ -1,5 +1,6 @@
 import {silhouette} from './pieces.js';
 import {PerspectiveCamera,Vector3} from '../vendor/three.module.js';
+import {orbitYaw,orbitRise} from '../skyport/orbit.js';
 import {sites as islandSites,overlooks,clamp,lerp,wrap,toRad} from './reach.js';
 
 const reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')||{matches:false};
@@ -25,7 +26,7 @@ export function cameraRig(land){
   const orbit={...home,x:0,z:0};
   const walk={x:0,z:0,heading:0,pitch:0};
   let ground=false,blend=0,from=0,start=-1,site=-1,w=1,h=1;
-  let mount;
+  let mount,glideTurn;
   let moving=false,eyeHeight=0,focused,playing=false,manualZoom=false,revision=0;
   function frameGame(on){
     if(playing&&!on&&!manualZoom)orbit.x=orbit.z=0;
@@ -68,8 +69,10 @@ export function cameraRig(land){
     if(!unit){mount=null;return}
     const {card,lane,id}=unit,pose=silhouette(land,unit,f);
     const [x,z]=pose.pos;
-    const [a,b]=land.at(lane,Math.max(0,f-.24));
-    const [u,v]=land.at(lane,Math.min(1,f+.28));
+    // On the long S-shaped bay run the island chord spans two opposite
+    // bends. Follow the local direction, with a little lead into a turn.
+    const [a,b]=land.at(lane,Math.max(0,f-(land.marina?.085:.24)));
+    const [u,v]=land.at(lane,Math.min(1,f+(land.marina?.095:.28)));
     const course=Math.atan2(u-a,b-v);
     const [endX,endZ]=land.sites[lane];
     const toward=Math.atan2(endX-a,b-endZ);
@@ -80,7 +83,8 @@ export function cameraRig(land){
     const decay=!previous?0:shared?(reduce.matches?0:Math.exp(-13*dt)):Math.exp(-4*dt);
     const turn=(previous?.turn||0)*decay+(shared?.[5]||0)*toRad*(1-decay);
     const lift=(previous?.lift||0)*decay+(shared?.[6]||0)*toRad*(1-decay);
-    const heading=wrap(course+wrap(toward-course)*.36+turn);
+    const aim=land.marina?wrap(pose.yaw-course)*.2:wrap(toward-course)*.36;
+    const heading=wrap(course+aim+turn);
     const span=card===2?.061:card===1||card===8?.041:.048;
     const pitch=Math.atan(pose.air?.43:.28);
     const arm=span/Math.cos(pitch);
@@ -112,8 +116,8 @@ export function cameraRig(land){
       walk.heading=wrap(walk.heading-dx*units);
       walk.pitch=clamp(walk.pitch+dy*units,-1.23,1.15);
     }else{
-      orbit.heading=wrap(orbit.heading+dx*2.92/w);
-      orbit.pitch=clamp(orbit.pitch+dy*1.65/h,-1.52,-.34);
+      orbit.heading=wrap(orbit.heading+orbitYaw(dx,w));
+      orbit.pitch=clamp(orbit.pitch+orbitRise(dy,h),-1.52,-.34);
     }
   }
   function zoom(factor){
@@ -181,7 +185,12 @@ export function cameraRig(land){
     // Approach along the new view's heading. Turning in place while
     // descending in the old direction used to point past the table rim.
     const t=blend,drop=(1-t)**(land.marina?1.28:2);
-    const yaw=heading+wrap(subject.heading-heading)*t;
+    // A moving rider can pass the direction opposite the orbit while the
+    // camera descends. Unwrap against the previous frame for the duration
+    // of the glide so the path cannot switch sides half way through it.
+    const delta=wrap(subject.heading-heading);
+    glideTurn=start<0?undefined:glideTurn===undefined?delta:glideTurn+wrap(delta-glideTurn);
+    const yaw=heading+(glideTurn??delta)*t;
     const sweep=land.marina?yaw:heading;
     const reach=(cos*d-margin)*(land.marina?drop:1-t);
     const px=lerp(orbit.x,wx,t)-Math.sin(sweep)*reach,pz=lerp(orbit.z,wz,t)+Math.cos(sweep)*reach;

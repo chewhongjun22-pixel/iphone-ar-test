@@ -8,15 +8,14 @@ import {createSky} from '../skyport/atmosphere.js';
 import {createWaterfront} from '../skyport/waterfront.js';
 import {mergeGeometries} from '../vendor/BufferGeometryUtils.js';
 import {tau} from './reach.js';
-import {radius} from './marina.js';
+import {radius,orientation,basin} from './marina.js';
 import {tableMeshes} from './disk.js';
 import {preparePrograms} from './landscape.js';
 
 // The circular crop is centred on the festival, with the Sands across the
 // water. The game and its network protocol use only unit disk coordinates.
-export {radius};
-export const orientation=1.91;
-export const center=new T.Vector3(-343,0,-114);
+export {radius,orientation};
+export const center=new T.Vector3(basin[0],0,basin[1]);
 export const turn=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-orientation);
 
 // The offline asset generator drains the same steps synchronously.
@@ -170,12 +169,11 @@ export function skyline(renderer,land,low,plinth){
   dome.skyFade={value:1};
   sky.material.fragmentShader='uniform float skyFade;\n'+sky.material.fragmentShader
     .replaceAll('#include <colorspace_fragment>','#include <colorspace_fragment>\n gl_FragColor*=skyFade;');
-  // The mirror listens only to the water-level camera. A table render
+  // Only capture for the water-level camera. A table render
   // must never replace the cached sky and shoreline seen in the preview.
-  const releaseMirror=city.installReflections(renderer,scene,eye);
-  let stamp=0;
+  const mirror=city.installReflections(renderer,scene,eye);
   return {scene,board,textures,dispose(){
-    trimmed?.dispose();releaseMirror();
+    trimmed?.dispose();mirror.dispose();
   },prepare(signal){
     return preparePrograms(renderer,scene,orbit,signal);
   },warmWater(signal){
@@ -213,8 +211,9 @@ export function skyline(renderer,land,low,plinth){
     fog.far=T.MathUtils.lerp(12000,T.MathUtils.lerp(d+1660,2760,landed),mist);
     // Reproject the actual shoreline into the water. Keep the wave phase
     // fixed across table/inset renders, even when only one view moves.
-    city.update(17+(++stamp)*.00001,px*.5*camera.projectionMatrix.elements[5],fog,camera,9);
+    city.update(17,px*.5*camera.projectionMatrix.elements[5],fog,camera,9);
     lamps.forEach((m,i)=>m.color.setHex(game.lanes[i].hp?0x88ffff:0x28414c));
+    if(!table)mirror.capture();
     return camera;
   }};
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {sites,paths,at,distance,overlooks} from '../web/baylight/reach.js';
+import {sites,paths,at,distance,overlooks,wrap} from '../web/baylight/reach.js';
 import {encode,decode} from '../web/baylight/gestures.js';
 import {cameraRig} from '../web/baylight/camera.js';
 import {festival,ribbons} from '../web/baylight/marina.js';
@@ -70,6 +70,41 @@ test('Marina has one route to the stage and leaves all three Kestrel paths uncha
     assert.ok(distance(at(i,1),sites[i])<1e-8);
   }
 });
+test('a steady Marina run holds its speed and the ride looks along the bends',()=>{
+  const rig=cameraRig({...festival,height:()=>.00038});
+  const unit={id:1,card:0,lane:0,rank:0};
+  rig.resize(390,744);rig.toggle(true,0,true);
+  const steps=[];
+  for(let i=0;i<=400;i++){
+    const t=i/400;
+    const [x,z]=festival.at(0,t-.0001),[u,v]=festival.at(0,t+.0001);
+    const tangent=Math.atan2(u-x,z-v);
+    rig.ride(unit,t,null,.01);rig.update(t*4000,.01);
+    assert.ok(Math.abs(wrap(rig.mount.heading-tangent))<.27,'looking across the route at '+t);
+    if(i)steps.push(distance(festival.at(0,(i-1)/400),festival.at(0,t)));
+  }
+  assert.ok(Math.max(...steps)/Math.min(...steps)<1.03);
+});
+
+test('entering a moving ride across the heading seam never spins the viewer',()=>{
+  const unit={id:1,card:0,lane:0,rank:0};
+  for(const angle of [0,1.17,2.7,-1.52])for(let start=0;start<32;start++){
+    const rig=cameraRig({...festival,height:()=>.00038});
+    rig.resize(390,744);
+    rig.look((angle-festival.orbit.heading)*390/2.92,0);
+    rig.update(0,0);
+    const prev=rig.camera.quaternion.clone();
+    rig.toggle(true,0);
+    const now=performance.now();
+    for(let i=0;i<48;i++){
+      rig.ride(unit,start/40+i/240,null,1/60);
+      rig.update(now+i*1000/60,1/60);
+      assert.ok(prev.angleTo(rig.camera.quaternion)<.21,'camera cut at '+[angle,start,i]);
+      prev.copy(rig.camera.quaternion);
+    }
+  }
+});
+
 test('Table, touch and the live preview use the same coordinates even after a slow first render',()=>{
   const height=()=>.00038;
   const rig=cameraRig({...festival,height,openWater:()=>false});

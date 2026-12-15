@@ -13,6 +13,8 @@ const hooks=registerHooks({resolve(name,context,next) {
 }});
 const {buildCity}=await import('../public/js/city.js');
 const {createWaterfront}=await import('../public/js/waterfront.js');
+const {skyOnlyHeight}=await import('../public/js/water.js');
+const {flightNear}=await import('../public/js/world.js');
 hooks.deregister();
 const data=JSON.parse(readFileSync(new URL('../public/data/marina.json',import.meta.url),'utf8'));
 const context=new Proxy({}, {get:(obj,key)=>obj[key]??(()=>context)});
@@ -222,9 +224,12 @@ test('one reflected view serves both surfaces, mirrors the roster offset, and re
     }
   };
   const before=[water.onBeforeRender,sea.onBeforeRender];
-  const release=city.installReflections(renderer,scene,camera);
+  const mirror=city.installReflections(renderer,scene,camera);
   t.after(()=>scene.remove(marker,landmarks));
-  const draw=()=>{for(const m of [sea,water])m.onBeforeRender(renderer,scene,camera);};
+  const draw=()=>{
+    mirror.capture();
+    for(const m of [sea,water])m.onBeforeRender(renderer,scene,camera);
+  };
   draw();
   assert.equal(count,1);
   assert.equal(uniforms.uGlass.value,1);
@@ -232,6 +237,21 @@ test('one reflected view serves both surfaces, mirrors the roster offset, and re
   city.setStyle('day');
   draw();
   assert.equal(count,2);
+  camera.position.y=skyOnlyHeight;
+  draw();
+  camera.position.y=1310;
+  draw();
+  assert.equal(count,2,'aerial frames do not render an invisible second city');
+  assert.equal(uniforms.uGlass.value,0);
+  camera.position.y=330;
+  draw();
+  assert.equal(count,3,'descending forces a new projection, even on a stopped clock');
+  assert.equal(uniforms.uGlass.value,1);
+    draw();
+    assert.equal(count,3,'a stopped clock may reuse an unchanged view');
+    camera.setViewOffset(390,744,0,18,390,744);
+    draw();
+    assert.equal(count,4,'a paused view still updates the mirror after the phone rotates');
   assert.ok(water.visible&&sea.visible&&marker.visible&&renderer.xr.enabled&&renderer.shadowMap.autoUpdate);
   assert.equal(target,null);
   camera.position.x+=100;
@@ -240,10 +260,19 @@ test('one reflected view serves both surfaces, mirrors the roster offset, and re
   assert.throws(draw,/interrupted pass/);
   assert.equal(target,null);
   assert.ok(water.visible&&sea.visible&&marker.visible&&renderer.xr.enabled&&renderer.shadowMap.autoUpdate);
-  release();
+  mirror.dispose();
   assert.equal(uniforms.uGlass.value,0);
   assert.equal(uniforms.uMirror.value,null);
   assert.deepEqual([water.onBeforeRender,sea.onBeforeRender],before);
+});
+
+test('high flight keeps the bay above the ground without clipping close flybys',()=>{
+  for(const y of [0,18,169,290,338])assert.equal(flightNear(y),1);
+  for(const y of [450,650,1310,2500]){
+    // Resolution of a 24-bit perspective depth buffer at 2x eye altitude.
+    const step=(2*y)**2*(1/flightNear(y)-1/13500)/(2**24-1);
+    assert.ok(step<.1 && flightNear(y)<=24);
+  }
 });
 
 test('the tabletop can hold its water phase while traffic and the flight clock advance',()=>{

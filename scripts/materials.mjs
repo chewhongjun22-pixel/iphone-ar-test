@@ -84,7 +84,9 @@ function water(u, v) {
              + Math.cos(y * 43 + x * 13) * .34;
   const glimmer = Math.pow(clamp(chop * .62 + .47), 9);
   const lit = clamp(.42 + swell * .23 + chop * .28);
-  const body = mix([60, 97, 99], [148, 171, 154], lit);
+  // A muted jade basin in daylight, with the same blue-green shadows as
+  // the low flight view. The native texture stays fixed to the shoreline.
+  const body = mix([68, 111, 116], [157, 181, 163], lit);
   return mix(body, [184, 231, 231], glimmer * .34);
 }
 

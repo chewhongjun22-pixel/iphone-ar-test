@@ -7,6 +7,14 @@ import { buildLandmarks } from './landmarks.js';
 import { createWaterfront } from './waterfront.js';
 import { daylight } from './sunlight.js';
 
+// Water, paths and lawns are separated by decimetres. At kilometre-scale
+// distances a one-metre near plane loses that separation in the depth buffer.
+// Only move it out when the eye is safely above the tallest roof. The map
+// tour manages its own near plane so close-up orbit shots remain possible.
+export function flightNear(altitude) {
+  return Math.min(24,Math.max(1,(altitude-315)*.04));
+}
+
 // URL controls work in the C3 view and pilot simulator, including offline.
 // ?stats shows the last second of frame intervals and all render passes.
 // ?quality=low caps DPR at 1 and skips planar reflections. ?quality=high
@@ -228,7 +236,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     // Release render targets before Three rebuilds the context. Disposing
     // stale handles afterwards can invalidate the first recovered frame.
     ratio=undefined;
-    mirror?.();mirror=null;
+    mirror?.dispose();mirror=null;
     film?.dispose();film=null;
   }
   setQuality(globalThis.skyportQuality||requested);
@@ -243,9 +251,13 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   }
   function draw(t,idle){
     if(globalThis.skyportQuality&&profile.name!==globalThis.skyportQuality)setQuality(globalThis.skyportQuality);
+    if(!onTable){
+      const near=flightNear(camera.position.y);
+      if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix()}
+    }
     const sampled=monitor.begin(idle);
     if(budget.mirror&&!onTable&&!mirror)mirror=city.installReflections(renderer,scene,camera);
-    else if((onTable||!budget.mirror)&&mirror){mirror();mirror=null}
+    else if((onTable||!budget.mirror)&&mirror){mirror.dispose();mirror=null}
     const w=canvas.clientWidth||innerWidth,h=canvas.clientHeight||innerHeight;
     const nextRatio=profile.ratio(w,h,devicePixelRatio,globalThis.deskSplit);
     if(width!==w||height!==h||ratio!==nextRatio){
@@ -262,6 +274,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
     // Keep the wave phase continuous across film cuts and app switching.
     if(!onTable&&!reduced.matches)waterTime+=dt;
     city.update(t,renderHeight*.5*camera.projectionMatrix.elements[5],scene.fog,camera,waterTime);
+    mirror?.capture();
     renderer.render(scene,camera);
     if(!onTable&&budget.mirror&&!query.has('nofilm')&&renderer.copyFramebufferToTexture){
       film??=createFilm(renderer);

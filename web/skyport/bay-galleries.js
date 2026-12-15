@@ -231,8 +231,8 @@ export function esplanade({solid,glass,warm},building) {
       const tip=skin(a,Math.min(1,t+1.06/rows),.23);
       const peak=skin(a,t-pitch/rows,.55+.77*sin(PI*t));
       const l=skin(a-width,t,.15),r=skin(a+width,t,.15);
-      solid.tri(0xedece0,l,peak,tip);
-      solid.tri(0xb6b198,peak,r,tip);
+      solid.tri(0xf7ebd8,l,peak,tip);
+      solid.tri(0xc3a889,peak,r,tip);
     }
   }
 }

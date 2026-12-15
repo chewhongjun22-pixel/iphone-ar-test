@@ -83,6 +83,9 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     private var orbitYaw: Float = 2.35
     private var orbitElevation: Float = 0.63
     private var orbitDistance: Float = 1430
+    private var tourBearing: Float = 0
+    private var tourElevation: Float = 0
+    private var tourRange: Float = 0
     private var smoothedCenter = SIMD3<Float>.zero
     private var arm: Float = 0
 
@@ -362,7 +365,10 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
             beacon.simdPosition.y = -0.5 * target.y / radius
         }
 
-        if ar == nil { frameCamera(flight, mode: effective, dt: dt) }
+        if ar == nil {
+            frameCamera(flight, mode: effective, dt: dt)
+            camera.camera?.zNear = BayCamera.nearPlane(altitude: camera.simdPosition.y)
+        }
         snap = false
     }
 
@@ -380,8 +386,8 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         let overview = stop.name == "Marina Bay"
         orbitYaw = stop.yaw
         tourZoom = 1
-        orbitElevation = stop.frame?.elevation ?? (overview ? 0.88 : 0.57)
-        orbitDistance = overview ? 3240 : stop.name == "Raffles Place" ? 1030 : 670
+        orbitElevation = stop.frame?.elevation ?? (overview ? 0.805 : 0.57)
+        orbitDistance = stop.name == "Raffles Place" ? 1030 : 670
         tourPin.isHidden = overview || (stop.frame != nil && ar == nil)
         tourPin.simdPosition = stop.center + SIMD3(0, 32, 0)
         aircraft.isHidden = true
@@ -400,20 +406,33 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         let aspect = Float(screen.bounds.width / h)
         let scale = min(1.7, max(1, aspect * 0.87))
         let lens: Float = aspect < 1 ? 62 : 74
-        let distance = tour.frame?.distance(aspect: aspect, fieldOfView: lens, zoom: tourZoom)
-            ?? (orbitDistance * scale)
+        let distance: Float
+        if tour.name == "Marina Bay", let field = BayCircuit.bundled?.field {
+            let radius = hypot(field.x0, field.y0) + 18
+            distance = BayCamera.overview(radius: radius, elevation: orbitElevation,
+                                          aspect: aspect, fov: lens) / tourZoom
+        } else {
+            distance = tour.frame?.distance(aspect: aspect, fieldOfView: lens, zoom: tourZoom)
+                ?? (orbitDistance * scale)
+        }
         let weight: Float = snap || reduceMotion ? 1 : 1 - exp(-dt * 6)
+        let turn: Float = snap || reduceMotion ? 1 : 1 - exp(-dt * 18)
         smoothedCenter += (tour.center - smoothedCenter) * weight
-        let side = distance * cos(orbitElevation)
-        let at = smoothedCenter + SIMD3<Float>(side * sin(orbitYaw),
-                            distance * sin(orbitElevation), side * cos(orbitYaw))
-        camera.simdPosition += (at - camera.simdPosition) * weight
+        // Interpolate polar coordinates. A straight line between camera
+        // positions dives through the skyline on a large change of bearing.
+        tourBearing = BayCamera.angle(from: tourBearing, to: orbitYaw, weight: turn)
+        tourElevation += (orbitElevation - tourElevation) * turn
+        tourRange += (distance - tourRange) * weight
+        let side = tourRange * cos(tourElevation)
+        camera.simdPosition = smoothedCenter + SIMD3<Float>(side * sin(tourBearing),
+                            tourRange * sin(tourElevation), side * cos(tourBearing))
         camera.camera?.projectionDirection = .horizontal
         camera.camera?.fieldOfView = CGFloat(lens)
+        camera.camera?.zNear = BayCamera.nearPlane(altitude: camera.simdPosition.y)
         camera.camera?.zFar = 18000
         camera.simdLook(at: smoothedCenter)
-        scene.fogStartDistance = CGFloat(max(700, distance - 450))
-        scene.fogEndDistance = CGFloat(max(3000, distance + 2100))
+        scene.fogStartDistance = CGFloat(max(700, tourRange - 450))
+        scene.fogEndDistance = CGFloat(max(3000, tourRange + 2100))
         snap = false
     }
 
@@ -541,8 +560,11 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     @objc private func orbit(_ gesture: UIPanGestureRecognizer) {
         guard mode == "Tabletop" else { return }
         let drag = gesture.translation(in: screen)
-        orbitYaw -= Float(drag.x) * 0.006
-        orbitElevation = min(1.5, max(0.22, orbitElevation + Float(drag.y) * 0.006))
+        // Match the web table in screen fractions, independent of scale.
+        let delta = BayCamera.turn(dx: Float(drag.x), dy: Float(drag.y),
+                                   width: Float(screen.bounds.width), height: Float(screen.bounds.height))
+        orbitYaw += delta.x
+        orbitElevation = min(1.5, max(0.22, orbitElevation + delta.y))
         gesture.setTranslation(.zero, in: screen)
     }
 
@@ -551,7 +573,9 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         gesture.scale = 1
         if mode == "AR" { arWidth = min(2.8, max(0.3, arWidth * factor)) }
         if mode == "Tabletop" {
-            if tour?.frame != nil {
+            if tour?.name == "Marina Bay" {
+                tourZoom = min(8, max(0.7, tourZoom * factor))
+            } else if tour?.frame != nil {
                 tourZoom = min(2.25, max(0.18, tourZoom * factor))
             } else {
                 orbitDistance = min(tour == nil ? 2750 : 4900, max(250, orbitDistance / factor))

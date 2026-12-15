@@ -6,6 +6,7 @@ import { sfx } from './sfx.js';
 import { ChaseRig,Flight,distance } from './flight.js';
 import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing } from './tabletop.js';
 import { TableLens } from './lens.js';
+import { marinaHeading,orbitYaw } from './orbit.js';
 import { floatingBase } from './explore.js';
 import { createScore } from './score.js';
 import { groundEffect } from './ground-effect.js';
@@ -747,7 +748,7 @@ if(standalone&&!reduceMotion){
     }
     const panel=preview?mapPanel:table.panel;
     const w=panel?.width||innerWidth,h=panel?.height||innerHeight;
-    hover.x=-.075*clamp(2*(e.clientX-(panel?.x??innerWidth/2))/w,-1,1);
+    hover.x=.075*clamp(2*(e.clientX-(panel?.x??innerWidth/2))/w,-1,1);
     hover.y=.04*clamp(2*(e.clientY-(panel?.y??innerHeight/2))/h,-1,1);
   });
 }
@@ -779,7 +780,8 @@ rotating.onpointerdown=e=>{
 };
 rotating.onpointermove=e=>{
   if(grab?.id!==e.pointerId)return;
-  spin((e.clientX-grab.x)*.012);grab.x=e.clientX;
+  const dx=e.clientX-grab.x;
+  spin(previewMap?orbitYaw(dx,rotating.clientWidth||innerWidth):dx*.012);grab.x=e.clientX;
 };
 rotating.onpointerup=rotating.onpointercancel=rotating.onlostpointercapture=()=>{grab=null};
 rotating.onkeydown=e=>{
@@ -887,7 +889,7 @@ function tourKeys(e){
 }
 // Map tour and its home preview share the same floating model.
 const level={pitch:0,yaw:0,roll:0};
-const mapAngle=1.79;
+const mapAngle=marinaHeading;
 const mapElevation=()=>innerWidth<innerHeight?.805:.51;
 function fitMap(){
   const dock=byId('mapDock').getBoundingClientRect();
@@ -1027,7 +1029,7 @@ function setPreview(on){
 function previewTour(dt){
   const {camera,city}=world;
   turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
-  table.azimuth=mapAngle-turn;
+  table.azimuth=mapAngle+turn;
   if(mapPanel)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
   table.pose(camera,city.bounds,table.focus,innerWidth,innerHeight,level,0,mapPanel,mapHover(dt));
   drone.mesh.visible=false;

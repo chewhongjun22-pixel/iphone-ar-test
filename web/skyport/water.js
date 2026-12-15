@@ -186,6 +186,9 @@ export function makeWindField() {
 
 // The water, quay and city use the same world coordinates in metres.
 // Surface, sky and reflection colors are composed in linear light.
+// Above this height both water surfaces use only the sky. Keep the CPU
+// capture and the shader fade in lockstep, even for the first frame.
+export const skyOnlyHeight=1050;
 export const waterFragment=offshore+/* glsl */ `
   uniform sampler2D uMirror;
   uniform mat4 uReflect;
@@ -236,7 +239,7 @@ export const waterFragment=offshore+/* glsl */ `
     float pixel=max(length(dFdx(p)),length(dFdy(p)));
     // A tabletop orbit moves the camera by hundreds of metres without
     // crossing the water. Avoid changing mip levels on every drag/release.
-    float aerial=smoothstep(420.,1050.,cameraPosition.y);
+    float aerial=smoothstep(420.,${skyOnlyHeight}.,cameraPosition.y);
     float sweep=(1.-aerial)*min(4.,uSweep.x+uSweep.y*length(cameraPosition-vPos));
     float footprint=length(vec2(pixel,1.15*sweep));
     float bias=clamp(log2(footprint/max(pixel,.001)),0.,4.);
@@ -299,19 +302,19 @@ export const waterFragment=offshore+/* glsl */ `
     reflected=mix(reflected,sky,aerial);
     // Jade water along the sheltered quays. Shift to deeper blue in the
     // basin and let wavelets break up the skyline towards the horizon.
-    vec3 deep=mix(vec3(.042,.084,.063),vec3(.001,.025,.053),night);
-    vec3 shoal=mix(vec3(.092,.168,.129),vec3(.003,.099,.127),night);
+    vec3 deep=mix(vec3(.029,.079,.078),vec3(.001,.025,.053),night);
+    vec3 shoal=mix(vec3(.084,.172,.136),vec3(.003,.099,.127),night);
     float currentBand=texture2D(uRipples,p/1180.).a;
     vec3 body=mix(deep,shoal,clamp(.23+.14*breeze+.105*crest+.56*shore+
       (1.-night)*.25*currentBand,0.,1.));
     body*=1.-light.g*.46;
     float scatter=mix(.183,.32,night);
     vec3 col=mix(body,reflected*mix(vec3(.84,.87,.787),vec3(.88,.98,1.),night),scatter+(.51-.08*night)*fresnel);
-    // Green-grey, silted basin in daylight. Keep specular reflections
-    // distinct and retain the deeper blue of the open water beyond it.
+    // Suspended sediment is strongest close to the quay. Keep open water
+    // darker so the reflection stays legible from a low flight camera.
     float reservoir=step(.30,vPos.y)*(1.-night);
-    float milk=reservoir*(.15+.13*smoothstep(15.,560.,length(cameraPosition-vPos)));
-    col=mix(col,vec3(.55,.598,.411)*(.93+.065*currentBand+.03*breeze),milk);
+    float milk=reservoir*(.084+.061*shore+.202*smoothstep(40.,640.,length(cameraPosition-vPos)));
+    col=mix(col,vec3(.592,.686,.509)*(.93+.065*currentBand+.03*breeze),milk);
     float shadow=harbour.g*(1.-night);
     col*=mix(vec3(1.),vec3(.738,.803,.887),shadow);
     col*=clamp(1.+.09*crest+.082*wobble.y,.76,1.24);
@@ -368,27 +371,35 @@ export function installMirror(renderer,scene,camera,uniforms,water,hidden,enable
   const eye=new THREE.PerspectiveCamera(),normal=new THREE.Vector3();
   const plane=new THREE.Vector3(),dir=new THREE.Vector3(),tmp=new THREE.Vector3();
   const lastPosition=new THREE.Vector3(),lastRotation=new THREE.Quaternion();
-  const sources=[water,hidden[0]]; // both the river and the open sea
-  const original=sources.map(m=>m.onBeforeRender), restore=[];
+  const lastLens=new THREE.Matrix4();
+  const restore=[];
   const city=water.parent;
-  let last=-Infinity, busy=false, stamp=-1, previousNight=-1;
-  const capture=(gl,renderedScene,view)=>{
-    if(busy || gl!==renderer || renderedScene!==scene || view!==camera || !enabled())return;
-    const frame=uniforms.uTime.value;
+  let last=-Infinity, stamp=-1, previousNight=-1;
+  // Finish the offscreen pass before drawing any part of the main view.
+  // Switching framebuffers mid-way through the first water draw can leave
+  // a band of uncovered ground, especially on a newly sized canvas.
+  const capture=()=>{
+    if(!enabled() || camera.position.y>=skyOnlyHeight){
+      uniforms.uGlass.value=0;
+      previousNight=-1; // reproject immediately on descent, even if paused
+      return;
+    }
+    const gl=renderer;
     const night=uniforms.uNight.value;
-    if(stamp===frame && night===previousNight)return;
-    stamp=frame;
     const now=performance.now();
     const shift=camera.position.distanceToSquared(lastPosition);
     const turn=1-Math.abs(camera.quaternion.dot(lastRotation));
+    const frozen=stamp===uniforms.uTime.value;
     // ~5 updates/s in an idle view, ~15 while flying. Refresh immediately
     // on camera cuts, hard banks, or switching the city between day and dusk.
-    if(night===previousNight && shift<80*80 && turn<.004 &&
-       now-last < (shift<1.5 && turn<.000002 ? 200 : 66))return;
-    previousNight=night;
-    last=now;
-    lastPosition.copy(camera.position);
-    lastRotation.copy(camera.quaternion);
+    if(night===previousNight && shift<80*80 && turn<.004 && (!frozen||lastLens.equals(camera.projectionMatrix))){
+      // A paused tour or a redraw of the same shot needs no new mirror.
+      // A rotated phone or moved side panel can still change the lens.
+      if(frozen && shift<.0001 && turn<1e-8)return;
+      if(now-last < (shift<1.5 && turn<.000002 ? 200 : 66))return;
+    }
+    camera.updateMatrixWorld();
+    water.updateWorldMatrix(true,false);
     const aspect=THREE.MathUtils.clamp(camera.aspect,.48,2.3);
     const pixels=Math.max(gl.domElement.width,gl.domElement.height);
     const long=pixels>1200 ? 576 : pixels>680 ? 448 : 336;
@@ -413,7 +424,6 @@ export function installMirror(renderer,scene,camera,uniforms,water,hidden,enable
 
     const oldTarget=gl.getRenderTarget(),oldShadow=gl.shadowMap.autoUpdate,oldXR=gl.xr.enabled;
     const hide=mesh=>{if(mesh.visible){restore.push(mesh);mesh.visible=false;}};
-    busy=true;
     try {
       for(const mesh of hidden)hide(mesh);
       for(const obj of scene.children){
@@ -430,20 +440,24 @@ export function installMirror(renderer,scene,camera,uniforms,water,hidden,enable
       gl.render(scene,eye);
       uniforms.uMirror.value=target.texture;
       uniforms.uGlass.value=1;
+      previousNight=night;
+      stamp=uniforms.uTime.value;
+      last=now;
+      lastPosition.copy(camera.position);
+      lastRotation.copy(camera.quaternion);
+      lastLens.copy(camera.projectionMatrix);
     } finally {
       gl.setRenderTarget(oldTarget);
       gl.shadowMap.autoUpdate=oldShadow;
       gl.xr.enabled=oldXR;
       for(const mesh of restore)mesh.visible=true;
       restore.length=0;
-      busy=false;
     }
   };
-  sources.forEach(mesh=>{mesh.onBeforeRender=capture;});
-  return ()=>{
-    sources.forEach((mesh,i)=>{mesh.onBeforeRender=original[i];});
+  const dispose=()=>{
     uniforms.uMirror.value=null;
     uniforms.uGlass.value=0;
     target.dispose();
   };
+  return {capture,dispose};
 }

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing,behindRoof } from '../public/js/tabletop.js';
 import { mapStops } from '../public/js/cinema.js';
+import { festival } from '../web/baylight/marina.js';
 import { Flight } from '../public/js/flight.js';
 import { Sprint } from '../public/js/sprint.js';
 import { Group,PerspectiveCamera,Sprite,Vector3,Vector4,Scene } from '../public/vendor/three.module.js';
@@ -327,6 +328,33 @@ test('the visible race hoops stay on the simulated crossing planes at every gate
   assert.equal(course.burst.visible,false);
   course.reset();
   assert.ok(scene.children.every(p=>!p.visible));
+});
+
+test('Map Tour opens on the Baylight skyline and a turn keeps its scale across screen shapes',()=>{
+  const start=mapStops[0].yaw;
+  almost(start,-festival.orbit.heading-festival.headingOffset);
+  for(const [w,h] of [[320,568],[390,744],[844,390],[1440,900]]){
+    const canvas={clientWidth:w,clientHeight:h,setPointerCapture(){}},cam=camera();
+    const b=new Tabletop(canvas);
+    b.home(true);b.active=true;b.zoom=1;b.azimuth=start;
+    b.panel={x:w*.5,y:h/2,width:w*.945,height:Math.max(h-144,160)};
+    const frame=()=>b.pose(cam,bounds,b.focus,w,h,level,1/60);
+    const range=frame(),elevation=b.elevation;
+    for(let i=1;i<=72;i++){
+      b.azimuth=start+Math.PI*i/36;
+      almost(frame(),range);
+      for(const x of [-1558,1558])for(const z of [-1382,1382])for(const y of [0,-18]){
+        const p=new Vector3(x,y,z).project(cam);
+        assert.ok(Math.abs(p.x)*w<=b.panel.width&&Math.abs(p.y)*h<=b.panel.height);
+      }
+    }
+    b.azimuth=start;
+    const finger={pointerId:2,clientX:31,clientY:35,pointerType:'touch'};
+    canvas.onpointerdown(finger);
+    canvas.onpointermove({...finger,clientX:31+w/8,clientY:35+h/8});
+    almost(b.azimuth-start,2.92/8);
+    almost(b.elevation-elevation,1.65/8);
+  }
 });
 
 test('map stops frame their own subject through pinch and rotation, then restore the overview',()=>{

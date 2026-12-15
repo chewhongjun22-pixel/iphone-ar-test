@@ -13,6 +13,10 @@ The C3 starting angle looks southeast over the Marina Centre side of the bay. Wi
 
 ## Visual references
 
+The one-lane Marina Bay game faces the Sands from the Civic District. The podium now has a circular stage, tiered seating with radial stairs, a rear gallery and a roof. The markings face the seats. The [NS Square concept](https://www.mindef.gov.sg/about-us/community-engagement/ns-square/) is an architectural reference. The game does not report construction progress or reproduce a survey.
+
+The [view down from the SkyPark](https://commons.wikimedia.org/wiki/File:Singapore_%28SG%29,_View_from_Marina_Bay_Sands_--_2019_--_4718.jpg) and [history of Benjamin Sheares Bridge](https://www.sg101.gov.sg/resources/archives/heritage-benjamin-sheares-bridge/) informed the separate road decks behind the Helix. Their alignments follow the local road extract. Their grades, pier spacing and parapets are estimates. The road surface, traffic, structural mesh and collision field use the same ramp stations. The artwork does not specify real clearances.
+
 The closest [waterfront photograph](https://ik.imagekit.io/tvlk/blog/2021/02/shutterstock_613645292.jpg) is a Shutterstock image published by [Traveloka](https://www.traveloka.com/en-sg/explore/destination/4-reasons-why-goodwood-park-hotel-is-a-unique-treat-for-your-staycation/53644). It looks towards the Flyer, ArtScience Museum and Marina Bay Sands from the city side. It has a lower eye point and a different field of view from the original game screenshot. The [EDB aerial](https://www.edb.gov.sg/en/business-insights/insights/jobs-in-green-economy-in-hot-demand-as-spore-looks-to-become-carbon-services-hub.html) and [Civic District roof view](https://commons.wikimedia.org/wiki/File%3AAerial_view_of_the_Civic_District%2C_Singapore_-_20110224.jpg) give a better view of the Padang, shaded avenues, civic roofs and bridge. No third-party photographs are distributed in the game or baked into meshes.
 
 - [Raffles City complex](https://www.ssyenc.com/en/business/masterpiece/raffles-city-singapore), [hotel terraces](https://www.ufit.com.sg/tennis) and [Raffles City](https://en.wikipedia.org/wiki/Raffles_City_Singapore) informed The Stamford, courts, pool and stepped podium.
@@ -29,6 +33,9 @@ python scripts/civic-plan.py /path/to/Singapore.osm.gz
 npm run ios:assets
 npm run build:web
 node scripts/baylight-marina.mjs
+# With the current web build running on a local Worker, capture the
+# opening model from the phone layout and include it in the final build.
+node scripts/marina-preview.mjs http://127.0.0.1:8796
 npm run build
 npm run build:cloud
 npm test
@@ -61,4 +68,6 @@ The colour check averages sRGB values inside ten fixed, manually paired patches 
 | Hotel glazing, bridge and bay colour | 5.7 |
 | Streets, foliage and skyline refinement | 4.6 |
 
-In the matched desktop view the original frame submitted 54 draws and 540,134 triangles. The revised frame submits 58 draws and 575,069 triangles, or 55 draws and 483,420 triangles at low detail. These counts describe submitted geometry. Physical iPhone frame time, heat, camera tracking and AR placement require device testing.
+For the Baylight revision the ten patches were measured again on one machine at the fixed Stamford camera. The initial frame in `3eac304` scored 4.9. The first water and bridge pass moved away from the reference at 7.0. Retuning the surface and fixing the reflection pass brought it to 4.4. The final material pass reached 3.0. The photo predates the proposed changes at the former Float site.
+
+The earlier district pass took the desktop view from 54 draws and 540,134 triangles to 58 draws and 575,069 triangles. The current high aerial view submits 62 draws and 579,263 triangles. A separate reflection pass is skipped when the water shader only shows sky. Lower flights retain the reflected city. These counts describe submitted geometry. Physical iPhone frame time, heat, camera tracking and AR placement require device testing.

@@ -18,20 +18,15 @@ export async function bakeTable(){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=n;
   const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  // Use the real harbour shoal mask, sun atlas and wave field. A clearer
-  // blue table palette separates the paths and traffic from the stone quays.
+  // Keep the flight shader's daylight water, shoals and sun atlas. A small
+  // contrast boost helps the course read on the downsampled table texture.
   const sea=city.layers.water.material,compile=sea.onBeforeCompile;
   sea.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
     const anchor='gl_FragColor=vec4(distanceColor';
     if(!shader.fragmentShader.includes(anchor))throw Error('Water shader changed');
     shader.fragmentShader=shader.fragmentShader.replace(anchor,`
-      float shallows=clamp(.13+.16*breeze+.15*currentBand+.44*shore,0.,1.);
-      vec3 basin=mix(vec3(.009,.083,.156),vec3(.056,.349,.373),shallows);
-      basin*=mix(vec3(1.),vec3(.46,.54,.66),shadow);
-      basin*=clamp(1.+.24*crest+.16*wobble.y,.62,1.45);
-      basin+=vec3(.30,.55,.53)*(spray+.19*bank*max(0.,crest+.13));
-      distanceColor=basin;
+      distanceColor=col*vec3(.93,.89,.94)*(1.-.17*shadow)*(1.+.10*crest);
     `+anchor);
   };
   const levels=new Image();
@@ -167,7 +162,10 @@ export async function bakeTable(){
           const a=attrs.position.getX(i),v=-attrs.position.getZ(i);
           return a>=l&&a<=r&&v>=b&&v<=t;
         });
-        return points[i]={p,landmark,position:[x,y,z].map(v=>Math.round(v*scale)*(8/scale)),color:profile||[...tint,finish]};
+        // Painted roof and platform details can sit less than .25 m above
+        // the base. Preserve their full vertical resolution in both views.
+        const q=v=>Math.round(v*scale)*(8/scale);
+        return points[i]={p,landmark,position:[q(x),Math.round(y*8),q(z)],color:profile||[...tint,finish]};
       }
       // All 18 suites in each row share a planar glass panel. The
       // table shader draws the window grid across a single pair of triangles.
@@ -207,6 +205,49 @@ export async function bakeTable(){
       }
     }
   }
+  // Keep the flight canopy's real coordinates, tint and four different
+  // crowns. The overview already has them baked into the paving, so only
+  // the water-level range needs the upright, view-facing silhouettes.
+  const {stand,tint}=city.group.getObjectByName('Bay canopy').geometry.attributes;
+  const shoreTrees=[];
+  for(let i=0;i<stand.count;i++){
+    const p=new T.Vector3().fromBufferAttribute(stand,i).sub(center).applyQuaternion(inverse);
+    const r=stand.getW(i),d=Math.hypot(p.x,p.z);
+    if(d<1||d>760)continue;
+    // Favour trees visible from the basin, including those flanking a
+    // street that opens on the waterfront. Leave deep parks in the chart.
+    const u=(.5+p.x/(2*radius))*side,v=(.5+p.z/(2*radius))*side;
+    for(let m=8;m<=200;m+=8){
+      const k=m*side/(2*radius*d);
+      if(level(Math.floor(u-p.x*k),Math.floor(v-p.z*k)))continue;
+      shoreTrees.push({i,p,r,score:m-2*r+d*.19});
+      break;
+    }
+  }
+  const chosen=shoreTrees.sort((a,b)=>a.score-b.score).slice(0,1750).sort((a,b)=>a.i-b.i);
+  for(const {i,p,r} of chosen){
+    const h=p.y+Math.max(0,r-5)*1.47;
+    color.fromBufferAttribute(tint,i).convertLinearToSRGB();
+    // Finish 7 stores half-width in eighths, side in the high bit, green
+    // intensity and the row of the crown atlas. The trunk stays rooted.
+    function corner(right,top){
+      const position=[Math.round(p.x*8),top?Math.round(h*8):0,Math.round(p.z*8)];
+      const width=Math.min(127,Math.round(r*8));
+      return vertex({position,color:[width+128*right,clamp(color.g*255),tint.getW(i),7]});
+    }
+    const a=corner(0,0),b=corner(1,0),c=corner(1,1),d=corner(0,1);
+    horizon.push(a,b,c,a,c,d);
+  }
+  // Downsample the same generated leaf atlas offline. Avoid generating
+  // tens of thousands of leaf samples on the phone's main thread.
+  const {crownAtlas}=await import('/skyport/canopy.js');
+  const atlas=crownAtlas(),src=atlas.image,leaves=document.createElement('canvas');
+  const patch=ctx.createImageData(src.width,src.height);
+  patch.data.set(src.data);ctx.putImageData(patch,0,0);
+  leaves.width=64;leaves.height=256;
+  leaves.getContext('2d').drawImage(canvas,0,0,src.width,src.height,0,0,64,256);
+  const crowns=leaves.toDataURL('image/webp',.89);
+  atlas.dispose();
   if(!pos.every(x=>x>=-32768&&x<=32767))throw Error('Table outside coordinate limits');
   const board=mirror.length+table.length;
   const vertices=pos.length/3,ids=mirror.concat(table,detail,horizon,water);
@@ -229,5 +270,5 @@ export async function bakeTable(){
     const reader=new FileReader();reader.onload=()=>resolve(reader.result);
     reader.readAsDataURL(new Blob([mesh]));
   });
-  return {map,ground,mesh:uri,vertices,triangles:ids.length/3,ranges:{reflection:mirror.length/3,table:board/3,detail:detail.length/3,horizon:horizon.length/3,water:water.length/3}};
+  return {map,ground,crowns,mesh:uri,vertices,triangles:ids.length/3,ranges:{reflection:mirror.length/3,table:board/3,detail:detail.length/3,horizon:horizon.length/3,water:water.length/3}};
 }

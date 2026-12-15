@@ -1,3 +1,5 @@
+import {marinaHeading} from './orbit.js';
+
 // Paths in the same space as the simulator. Each cut has a moving eye,
 // moving subject and lens. No images, recorded frames or extra renderer.
 export const chapters=[
@@ -39,7 +41,7 @@ const frames=new Map([
 export const mapStops=chapters.slice(1,-1).map(([name,,from,to],i)=>{
   const [x,,z,tx,ty,tz]=from.map((n,k)=>(n+to[k])/2);
   const frame=frames.get(name);
-  return {name,x:i?tx:0,y:i?ty:55,z:i?tz:0,yaw:i?Math.atan2(x-tx,z-tz):1.26,
+  return {name,x:i?tx:0,y:i?ty:55,z:i?tz:0,yaw:i?Math.atan2(x-tx,z-tz):marinaHeading,
     ...(frame&&{frame:{width:frame[0],height:frame[1],elevation:frame[2]}})};
 });
 

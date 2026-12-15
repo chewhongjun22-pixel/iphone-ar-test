@@ -1,5 +1,31 @@
 import Foundation
 
+// Keep tour and flight camera math independent of SceneKit and AR tracking.
+enum BayCamera {
+    static func turn(dx: Float, dy: Float, width: Float, height: Float) -> SIMD2<Float> {
+        SIMD2(2.92 * dx / max(1, width), 1.65 * dy / max(1, height))
+    }
+
+    static func nearPlane(altitude: Float) -> Double {
+        Double(min(24, max(1, (altitude - 315) * 0.04)))
+    }
+
+    static func angle(from: Float, to: Float, weight: Float) -> Float {
+        let arc = atan2(sin(to - from), cos(to - from))
+        return from + arc * weight
+    }
+
+    // Fit the full turn, including the near edge of the plinth. SceneKit
+    // measures the field of view horizontally and aims at the model centre.
+    static func overview(radius: Float, elevation: Float, aspect: Float, fov: Float) -> Float {
+        let slope = tan(fov * .pi / 360)
+        let depth = radius * cos(elevation)
+        let width = radius / (0.95 * slope)
+        let height = (radius * sin(elevation) + 74) * aspect / (0.91 * slope)
+        return max(hypot(width, depth), height + depth)
+    }
+}
+
 // scripts/bake.mjs writes these from the web renderer and simulator. All
 // positions are simulated metres east/up/south, independent of ARKit anchors.
 struct BayCircuit: Decodable {

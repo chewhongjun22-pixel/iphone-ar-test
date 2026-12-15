@@ -37,6 +37,22 @@ test('the shipped Marina model fits the mobile download and geometry budgets',()
   assert.ok(sands>175&&sands<211,'hotel glazing in metres');
 });
 
+test('the ride carries the waterfront planting without adding geometry to the overview',()=>{
+  const {close,eye,paint,index,position}=model;
+  let crowns=0;
+  for(let i=0;i<eye;i++){
+    const v=index[i];
+    if(paint[4*v+3]!==7)continue;
+    assert.ok(i>=close,'billboard in table or reflection mesh');
+    assert.ok((paint[4*v]&127)>0&&paint[4*v+2]<4,'invalid crown width or atlas row');
+    assert.ok(position[3*v+1]>=0&&position[3*v+1]<24*8);
+    crowns++;
+  }
+  assert.ok(crowns>=6000&&crowns%6===0,'waterfront trees are two triangles per crown');
+  const atlas=readFileSync(new URL('../web/baylight/marina-crowns.webp',import.meta.url));
+  assert.ok(atlas.byteLength<10000&&atlas.toString('ascii',8,12)==='WEBP');
+});
+
 test('the whole Singapore run, including its passing width, lies on rendered water',()=>{
   const {position,index,eye}=model;
   const wet=[];

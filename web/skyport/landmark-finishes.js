@@ -138,7 +138,7 @@ export function glaze(material, dusk, hotel=false) {
       // Keep glancing reflections of the sky and the silver vaults, while
       // avoiding the white wall of sky that hid the three separate blades.
       float grazing=clamp(.79*bayEdge+.46*vaulted+.29*pow(baySun,12.),0.,1.);
-      vec3 coating=mix(vec3(.118,.193,.243),vec3(.54,.68,.77),grazing);
+      vec3 coating=mix(vec3(.072,.158,.234),vec3(.54,.68,.77),grazing);
       float strength=(.73+.27*farRoom)*(1.-uBayDusk);
       daylight*=mix(vec3(1.),coating,strength);
       float lampField=mix(suiteTex.r,.38,farRoom);

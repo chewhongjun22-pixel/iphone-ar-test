@@ -1,5 +1,6 @@
 import {Vector3,PerspectiveCamera} from 'three';
 import {raceGates,raceStart,raceColors} from '/ar/skyport/race.js';
+import {orbitYaw,orbitRise} from '/ar/skyport/orbit.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),plan=$('plan'),course=$('course');
@@ -21,7 +22,7 @@ let worker,busy=false,ready=false,epoch=0;
 // for the outer gates and enough elevation to separate the return leg.
 const approach={yaw:3.68,pitch:.535,zoom:.87};
 let {yaw,pitch,zoom}=approach;
-let range=1680,focus='',selected='',onSelect,packet;
+let range=1680,focus='',selected='',onSelect,packet,holdRange=false;
 const units=new Map();
 const line=svg('polyline',{fill:'none',stroke:'#10293d','stroke-width':4.5,opacity:'.7','stroke-linejoin':'round'});
 const route=svg('polyline',{fill:'none',stroke:'#fff','stroke-width':2.2,'stroke-dasharray':'7 5','stroke-linejoin':'round'});
@@ -69,6 +70,7 @@ function layout(){
   }
   const wide=Math.max(160,right-left),high=Math.max(128,bottom-top);
   const x=(left+right)/2,y=(bottom+top)/2;
+  if(w!==viewport.w||h!==viewport.h||wide!==viewport.wide||high!==viewport.high)holdRange=false;
   Object.assign(viewport,{w,h,x,y,blocked,wide,high});
   dirty=true;
 }
@@ -89,6 +91,12 @@ function fit(){
   // Fit the course inside the space left by the roster and timeline,
   // including perspective and the labels on the outside of the bends.
   target.copy(origin);
+  // A turn changes the projected course width. Re-fitting on every move
+  // would dolly in and out under the finger, even without a pinch.
+  if(holdRange){
+    range=size(viewport.fit/zoom,250,5500);
+    return;
+  }
   let lo=600,hi=5200;
   for(let step=0;step<10;step++){
     const d=(lo+hi)/2;
@@ -106,19 +114,21 @@ function applyZoom(delta){
 }
 function rotation(angle,rise){
   if(!drawPlan||warming){
+    if(!focus&&!overhead)holdRange=true;
     yaw+=angle;pitch=size(pitch+rise,.22,1.47);
     dirty=true;
   }
 }
 function toggle(id,v){$(id).setAttribute('aria-pressed',v)}
 function home(){
+  holdRange=false;
   ({yaw,pitch,zoom}=approach);
   onSelect(null,false);dirty=true;
 }
 let bindSurface;
 function bind(){
   $('home').onclick=home;
-  $('flat').onclick=()=>{overhead=!overhead;toggle('flat',overhead);dirty=true};
+  $('flat').onclick=()=>{holdRange=false;overhead=!overhead;toggle('flat',overhead);dirty=true};
   $('night').onclick=()=>{
     night=!night;toggle('night',night);document.body.classList.toggle('dusk',night);dirty=true;
   };
@@ -142,7 +152,7 @@ function bind(){
       if(!p)return;
       const last=pointers.size===2?span():0;
       pointers.set(e.pointerId,e);
-      if(pointers.size===1)rotation((p.x-e.x)*.005,(e.y-p.y)*.004);
+      if(pointers.size===1)rotation(orbitYaw(e.x-p.x,el.clientWidth),orbitRise(e.y-p.y,el.clientHeight));
       else if(last)applyZoom(size(span()/last,.75,1.3));
     };
     el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>pointers.delete(e.pointerId);
@@ -332,7 +342,7 @@ function frame(now){
 export function display(state,id,track,seek=false){
   packet=state;selected=id;stamp=performance.now();
   const next=track&&state.players.some(p=>p.id===track)?track:'';
-  if(next!==focus){focus=next;dirty=true;zoom=focus?1:approach.zoom}
+  if(next!==focus){holdRange=false;focus=next;dirty=true;zoom=focus?1:approach.zoom}
   for(const [key,u] of units)if(!state.players.find(p=>p.id===key&&!p.dnf)||seek){
     remove(u);units.delete(key);
   }

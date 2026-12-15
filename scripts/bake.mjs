@@ -77,7 +77,10 @@ function cityVertex(out, mesh, mat, index, attrs) {
   const v = out.values;
   if (out.id === 3) {
     const r = attrs.road;
-    v.push(x, y > 2 ? y : y * 1.9, z, r.getX(index) / 162 + r.getZ(index), (r.getY(index) + 1) * .5);
+    // Ease out the ground decal lift as the road climbs onto a bridge.
+    // A hard cutoff at two metres produced an inverted step on the ramp.
+    const lift=Math.min(y*.9,Math.max(0,2-y)*.45);
+    v.push(x, y+lift, z, r.getX(index) / 162 + r.getZ(index), (r.getY(index) + 1) * .5);
     return;
   }
   if (out.id === 4) {
