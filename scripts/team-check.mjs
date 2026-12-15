@@ -44,7 +44,13 @@ try{
   await desk.locator('#link[data-link=live]').waitFor();
   assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'false');
   assert.ok(await desk.locator('#panelBody').isHidden());
-  assert.ok(await desk.locator('footer').isHidden());
+  // Before the first pilot arrives, only the compact Timeline control
+  // belongs over the map. The course ribbon and chart wait for a heat.
+  for(const selector of ['#gates','#leader','#courseHeading','#tlPlot','#playback']){
+    assert.ok(await desk.locator(selector).isHidden(),selector+' should be hidden before joining');
+  }
+  assert.ok(await desk.locator('#tlFold').isVisible());
+  assert.equal(await desk.locator('#tlFold').getAttribute('aria-expanded'),'false');
   assert.ok(await desk.evaluate(()=>document.getElementById('stage').getBoundingClientRect().height===innerHeight));
   await shot(desk,'c3-room');
   await desk.locator('#collapse').click();
@@ -147,6 +153,7 @@ try{
   await desk.locator('#follow').click();
   await shot(pilots[0],'pilot-race');await shot(last,'webkit-race');
   await until(()=>frame.players.some(p=>p.gate>=1),'first gate',14000);
+  await desk.locator('.timeline[data-state=Live] #tlPlot').waitFor();
   await shot(desk,'c3-follow');
   await desk.locator('#home').click();
   await shot(desk,'c3-race');
@@ -159,6 +166,11 @@ try{
   await until(()=>frame.players.find(p=>p.name===names[4])?.dnf,'retired pilot');
   await Promise.all(pilots.slice(0,4).map(p=>p.locator('#exit').tap()));
   await until(()=>frame.phase==='results','DNF results');
+  await desk.locator('.timeline[data-state=Final]').waitFor();
+  await desk.locator('#tlList').click();
+  await desk.locator('#tlDrawer button[data-event$="-dnf"]').first().waitFor();
+  assert.equal(await desk.locator('#tlDrawer button[data-event$="-dnf"]').count(),5);
+  await desk.locator('#tlList').click();
   await desk.locator('#start').click();
   await until(()=>frame.phase==='lobby'&&frame.heat===2,'host rematch');
   assert.equal(frame.players.length,0);

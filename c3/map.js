@@ -68,7 +68,11 @@ function layout(){
       if(b.y>h*.5||b.r-b.x>w*.66)bottom=b.y;
       else if(!$('panelBody').hidden)left=b.r;
     }else if(el.id==='standings')top=b.b;
-    else if(el.tagName==='FOOTER')bottom=Math.min(bottom,b.y);
+    else if(el.tagName==='FOOTER'){
+      // A short landscape screen puts the timeline beside the course.
+      if(b.x>w*.32)right=Math.min(right,b.x);
+      else bottom=Math.min(bottom,b.y);
+    }
     else if(el.tagName==='NAV')right=b.x;
     else if(el.id==='inspect'&&w<741&&b.y<h/2)top=b.b;
   }
@@ -321,7 +325,7 @@ function drawCourse(lens=camera){
     set(pin.label,{fill:active?'#132434':'white'});
   }
 }
-let last=-1000,stamp=0,first=true,reset=true;
+let last=-1000,stamp=0,first=true,reset=true,reviewing=false;
 const submittedCamera=new PerspectiveCamera();
 let submittedUnits;
 function frame(now){
@@ -335,7 +339,7 @@ function frame(now){
   const k=1-Math.exp(-dt*13);
   for(const u of units.values()){
     const {p,point}=u;
-    const t=packet.phase==='racing'&&p.online&&!p.dnf&&p.finish==null?size((now-stamp)/1000,0,.12):0;
+    const t=!reviewing&&packet.phase==='racing'&&p.online&&!p.dnf&&p.finish==null?size((now-stamp)/1000,0,.12):0;
     const to=tmp.set(p.x+p.vx*t,p.y+p.vy*t,p.z+p.vz*t);
     if(reset||point.distanceToSquared(to)>900)point.copy(to);
     else point.lerp(to,k);
@@ -372,11 +376,11 @@ function frame(now){
   if(!worker||drawPlan){drawCourse();labels()}
   dirty=false;
 }
-export function display(state,id,track,seek=false){
-  packet=state;selected=id;stamp=performance.now();
+export function display(state,id,track,seek=false,review=false){
+  packet=state;selected=id;stamp=performance.now();reviewing=review;
   const next=track&&state.players.some(p=>p.id===track)?track:'';
   if(next!==focus){holdRange=false;focus=next;dirty=true;zoom=focus?1:approach.zoom}
-  for(const [key,u] of units)if(!state.players.find(p=>p.id===key&&!p.dnf)||seek){
+  for(const [key,u] of units)if(!state.players.find(p=>p.id===key&&!p.dnf)){
     remove(u);units.delete(key);
   }
   for(const p of state.players)if(!p.dnf){

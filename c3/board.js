@@ -2,6 +2,8 @@ import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,clock} from 
 import {raceGates,raceColors,raceProtocol} from '/ar/skyport/race.js';
 import {inviteQR} from '/ar/skyport/invite.js';
 import {initMap,display} from './map.js';
+import {timeline} from './timeline.js';
+import {frameIndex,raceHistory} from './history.js';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -77,7 +79,28 @@ const gates=raceGates.map((g,i)=>{
   $('gates').append(li);return li;
 });
 let current,live,selected=null,track=false,activity=false,revision='',playing=false;
-let replay=-1,frames=[],replayStart=0;
+let replay=-1,frames=[],replayStart=0,record,beforeInspect;
+const strip=timeline($('raceFooter'),{
+  seek(ms,event){
+    if(!frames.length)return;
+    const index=frameIndex(record.samples,ms);
+    if(index===replay&&!playing&&!event)return;
+    if(event?.pilot){
+      beforeInspect??={selected,track};
+      selected=event.pilot;track=false;
+    }
+    if(replay<0)document.body.classList.add('replay');
+    pause(false);seek(index,true);
+  },
+  exit:exitReplay
+});
+// The standings and inspection card share the foot of a portrait map.
+new ResizeObserver(([entry])=>{
+  const height=entry.target.offsetHeight+'px';
+  // Updating a sibling's max-height in the same layout pass can cause a
+  // second notification at the same depth in WebKit.
+  requestAnimationFrame(()=>$('stage').parentElement.style.setProperty('--dock',height));
+}).observe($('raceFooter'));
 const roster=new Map();
 function tab(events){
   activity=events;
@@ -94,6 +117,7 @@ function expandRace(open){
 }
 $('collapse').onclick=()=>expandRace($('panelBody').hidden);
 function select(id,follow){
+  beforeInspect=null;
   selected=id;track=!!follow;
   if(current)paint(current);
 }
@@ -204,12 +228,12 @@ function paint(s,seek=false){
   $('leader').hidden=$('gates').hidden=review;
   $('playback').hidden=!review;
   gates.forEach((g,i)=>g.className=i<active?.gate?'done':i===(active?.gate??0)?'next':'');
-  display(s,selected,track?active?.id:null,seek);
+  display(s,selected,track?active?.id:null,seek,review);
   tick();
 }
 function tick(){
   if(!current)return;
-  const s=current,now=replay>=0||!client.connected?s.now:client.now();
+  const s=current,now=s.phase==='results'?s.endAt:replay>=0||!client.connected?s.now:Math.max(s.now,client.now());
   const time=s.phase==='lobby'?'0:00':s.phase==='countdown'?String(Math.max(1,Math.ceil((s.startAt-now)/1000))):
     clock(Math.min(s.endAt,now)-s.startAt);
   label('raceClock',time);
@@ -217,6 +241,7 @@ function tick(){
 }
 setInterval(tick,100);
 function pause(play){
+  if(playing===play)return;
   playing=play;
   const b=$('play');
   b.replaceChildren();icon(b,play?'pause':'play');b.setAttribute('aria-label',play?'Pause replay':'Play replay');
@@ -224,11 +249,15 @@ function pause(play){
 }
 function seek(index,jump){
   replay=index;$('seek').value=index;
+  strip.cursor(record.samples[index]);
   paint(frames[index],jump);
 }
 function exitReplay(){
   pause(false);replay=-1;document.body.classList.remove('replay');
+  if(beforeInspect){({selected,track}=beforeInspect);beforeInspect=null}
+  strip.cursor(null);
   paint(live,true);
+  if(live.phase==='results')expandRace(true);
 }
 $('review').onclick=$('leader').onclick=()=>{
   if(live?.phase==='results'&&frames.length>1){
@@ -247,28 +276,42 @@ setInterval(()=>{
   let to=replay;
   while(to<frames.length-1&&frames[to+1].now<=performance.now()-replayStart)to++;
   if(to!==replay)seek(to,false);
-  if(to===frames.length-1)pause(false);
+  if(to===frames.length-1){
+    if(live.phase==='racing')exitReplay();else pause(false);
+  }
 },40);
 function onState(s){
   const changed=live&&s.heat!==live.heat;
-  if(changed){frames=[];replay=-1;pause(false);document.body.classList.remove('replay');track=false}
-  if(s.phase==='racing'&&(!frames.length||s.now-frames.at(-1).now>=140)||
+  if(changed){
+    frames=[];replay=-1;pause(false);document.body.classList.remove('replay');
+    track=false;selected=null;beforeInspect=null;
+  }
+  // Save the state that acknowledges a split or retirement even when it
+  // falls between regular map samples. The mark is actionable immediately.
+  if(s.phase==='racing'&&(!frames.length||s.revision!==frames.at(-1).revision||s.now-frames.at(-1).now>=140)||
      s.phase==='results'&&frames.length&&frames.at(-1).phase!=='results'){
     frames.push(s);
   }
+  record=raceHistory(s,frames,raceGates,raceColors);
+  const first=record.samples[0];
+  record.first=first==null?null:first<500?0:first;
+  strip.update(record,changed);
+  $('seek').max=Math.max(0,frames.length-1);
+  label('returnLive',s.phase==='results'?'Exit replay':'Go live');
   // Leave the course clear while waiting. Reveal the host controls on a
   // transition, never on each position update after someone folds the list.
   const occupied=!!s.players.length;
   document.body.classList.toggle('empty',!occupied);
   const results=s.phase==='results'&&live?.phase!=='results';
   const lobby=s.phase==='lobby'&&(changed||!live?.players.length||live.phase!=='lobby');
-  if(occupied&&(lobby||results))expandRace(true);
+  if(occupied&&(lobby||results)&&replay<0)expandRace(true);
   else if(s.phase==='racing'&&live?.phase!=='racing')expandRace(false);
   else if(!occupied&&live?.players.length)expandRace(false);
   live=s;
   if(replay<0)paint(s,changed);
 }
 function onLink(status){
+  strip.online(status==='live');
   const words={live:'Live',connecting:'Connecting',retry:'Reconnecting',closed:'Offline'};
   $('link').dataset.link=status;$('link').title=words[status];
   $('link').querySelector('span').textContent=words[status];

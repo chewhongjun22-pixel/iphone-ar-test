@@ -17,7 +17,8 @@ const read=path=>readFileSync(path,'utf8').replaceAll('\r\n','\n');
 const manifest=JSON.parse(read(join(site,'skyport/precache.js')).split('self.skyportCache = ')[1].trim().slice(0,-1));
 const files=new Map();
 for(const path of [...manifest.paths,'sw.js','skyport/precache.js'])files.set('ar/'+path,join(site,path));
-for(const file of ['index.html','board.css','board.js','map.js','scene.js','render-worker.js'])files.set('c3/'+file,join(root,'c3',file));
+for(const file of ['index.html','board.css','board.js','map.js','scene.js','render-worker.js',
+  'timeline.css','timeline.js','history.js','strip.js'])files.set('c3/'+file,join(root,'c3',file));
 files.set('c3/baylight.html',join(site,'baylight.html'));
 const imports=JSON.parse(read(join(site,'index.html')).match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
 if(!process.argv.includes('--terrain')){
@@ -29,7 +30,8 @@ if(!process.argv.includes('--terrain')){
   for(const [name,source] of files){
     const dest=join(assets,name);mkdirSync(dirname(dest),{recursive:true});
     if(name.endsWith('.html')){
-      const html=name==='c3/baylight.html'?read(source).replace('<head>','<head><base href="/ar/">'):read(source);
+      const html=name==='c3/baylight.html'?read(source).replace('<head>','<head><base href="/ar/">')
+        .replace('</head>','  <link rel="stylesheet" href="/c3/timeline.css">\n</head>'):read(source);
       for(const [,code] of html.matchAll(/<script type="importmap">([\s\S]*?)<\/script>/g)){
         hashes.add("'sha256-"+createHash('sha256').update(code).digest('base64')+"'");
       }

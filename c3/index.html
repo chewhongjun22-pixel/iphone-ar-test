@@ -9,6 +9,7 @@
   <title>Marina Bay • Skyport C3</title>
   <link rel="icon" href="/ar/icons/icon.svg">
   <link rel="stylesheet" href="/c3/board.css">
+  <link rel="stylesheet" href="/c3/timeline.css">
   <script type="importmap">{"imports":{"three":"/ar/vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"/ar/vendor/BufferGeometryUtils.js"}}</script>
   <link rel="preload" as="fetch" crossorigin href="/ar/data/marina.json">
   <link rel="modulepreload" href="/ar/vendor/three.module.js">
@@ -76,7 +77,7 @@
     <div id="telemetry"><div><small>Speed</small><b id="speed"></b></div><div><small>Altitude</small><b id="altitude"></b></div><div><small>Next gate</small><b id="next"></b></div></div>
     <p id="split" hidden></p>
   </section>
-  <footer class="panel">
+  <footer class="panel" id="raceFooter">
     <div id="courseHeading"><b>Bay Circuit</b><small id="length"></small></div>
     <ol id="gates" aria-label="Race course"></ol>
     <button id="leader" data-icon="follow" aria-pressed="false" disabled>Follow leader</button>

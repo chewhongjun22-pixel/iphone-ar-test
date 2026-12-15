@@ -10,6 +10,10 @@ export function stamp(tick){
 const precise=tick=>stamp(tick)+'.'+Math.floor(tick*STEP%1000/100);
 const who=(s,id)=>s.players.find(p=>p.id===id)?.name||(id==='cpu0'?bots[0]:id==='cpu1'?bots[1]:'');
 const location=(g,e)=>e.lane<0?'':isShow(g)&&e.pad!==undefined?dockName(e.pad):laneName(g,e.lane);
+export function describeEvent(s,e){
+  return [who(s,e.actor),e.text,location(s.game,e),e.pad!==undefined&&!isShow(s.game)?padNames[e.pad]:'']
+    .filter(Boolean).join(' · ');
+}
 function forecast(t){
   const next=nextGust(t);
   return gustAt(t)?'Wind ×2':next?'Gust '+Math.ceil((next[0]-t)/10)+'s':t>=LAST?'Last run':'Finale';
@@ -24,7 +28,7 @@ export function scoreboard(g,playing,reviewing,results){
   const show=isShow(g);
   txt('flipped',show?g.score.landed:g.score.claimed);
   txt('held',show?g.lanes[0].hp:3-g.score.claimed);
-  txt('clock',stamp(results?g.tick:Math.ceil((LAST-g.tick)/10)*10));
+  txt('clock',stamp(results||reviewing?g.tick:Math.ceil((LAST-g.tick)/10)*10));
   txt('wave',reviewing?'Replay':results?'Round time':show?forecast(g.tick):playing&&g.tick>=LAST?'Final rush':'Wave '+(wave(g.tick)+1)+' / 3');
   el('wave').classList.toggle('gust',show&&!results&&gustAt(g.tick));
   const frac=Math.min(100,g.tick*100/LAST);

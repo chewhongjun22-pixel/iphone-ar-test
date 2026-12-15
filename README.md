@@ -47,6 +47,14 @@ Baylight uses WebSocket version 3. Race keeps version 1. Reload an older Bayligh
 
 The [fixed-step simulation](web/baylight/game.js) drives practice, the [Cloudflare room](cloud/baylight.mjs) and replay. The original elevation, forest, ground and foliage files are baked with [Python, NumPy and Pillow](scripts/baylight-landscape.py) and checked into the app. Run `python scripts/baylight-landscape.py` from the repository to regenerate them. The phone loads the baked files and uses a WebGL 2 scene with a software fallback. The interface follows Better BMS Lite’s Harbour layout and uses [Geist and Geist Mono under the SIL Open Font License](web/baylight/fonts/OFL.txt).
 
+## Review a game on C3
+
+Open **Timeline** on the [race map](https://chewhongjun.com/c3/) or [Baylight table](https://chewhongjun.com/c3/baylight). It expands automatically during play on larger displays. Choose **15 s**, **30 s** or **All** to change the time range. **Key** explains the marks. **List** shows the individual events, including those grouped together on a small screen.
+
+Tap a mark to inspect the map at that event, or drag the timeline. With the chart focused, the arrow keys move by a second, Page Up and Page Down by ten seconds, and Home jumps to the earliest available frame. **Go live** or End returns to the current game. Other viewers and players continue uninterrupted.
+
+Race shows a row per pilot with gate splits and finish times. The bars show recorded map frames in this tab. A late viewer sees earlier splits but can only review positions recorded since joining. Baylight groups plays by team and shows changes to the stage or beacons. Its bars count events. When the round ends, the room's accepted plays restore the full Baylight replay. Starting a new heat clears the previous timeline.
+
 ## Race with friends
 
 1. Open [C3](https://chewhongjun.com/c3) on a laptop or tablet. A new room opens with a six-character code. Keep the tab open to retain host controls. **Invite pilots** copies a link or displays the QR.

@@ -118,9 +118,13 @@ test('a resumed seat survives a runtime restart, stale pilots retire and cannot 
   reload.disconnect(actors[1].id,now+2000);
   reload.advance(now+2001+GRACE);
   assert.equal(reload.pilots[1].dnf,true);
+  const retiredAt=now+2001+GRACE-reload.startAt;
+  const retired=()=>reload.snapshot(now+245000).players.find(p=>p.id===actors[1].id);
+  assert.equal(retired().retiredAt,retiredAt);
   assert.match(reload.join({role:'pilot',resume:'secret-1'},now+2100+GRACE,'other').error,/expired/);
   reload.advance(now+245000);
   assert.equal(reload.phase,'results');
+  assert.equal(retired().retiredAt,retiredAt);
   assert.match(reload.command(actors[2],{type:'rematch'},now+246000),/host/);
   reload.command(host,{type:'rematch'},now+246000);
   assert.equal(reload.pilots.length,2);

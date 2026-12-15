@@ -1,0 +1,125 @@
+/* The same observer strip sits over the city and below the Baylight table. */
+.timeline {
+  --tl-ink:#f0f6f8; --tl-muted:#afbec7; --tl-aqua:#65e7bb;
+  --tl-surface:rgba(12,19,24,.96); --tl-border:1px solid #f1faff21;
+  position:relative; z-index:3; min-width:0; pointer-events:auto; user-select:none;
+  font:500 13px/1.3 DM,Geist,system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  color:var(--tl-ink); text-align:left; text-shadow:none; border-radius:11px;
+  border:var(--tl-border); background:var(--tl-surface); box-shadow:0 3px 14px #02101d2e;
+}
+.timeline.expanded {padding:0 14px 3px; border-radius:14px; container-type:inline-size}
+.timeline:not(.expanded) .tl-head>:not(#tlFold),body.projector .timeline {display:none}
+.timeline .tl-head,.timeline .tl-tools,.timeline .tl-scale,.timeline #tlDrawer>div:first-child {
+  display:flex; align-items:center; gap:6px; min-width:0;
+}
+.timeline .tl-head {gap:11px}
+.timeline .tl-tools {margin-left:auto}
+.timeline.expanded .tl-head {min-height:48px}
+.timeline .tl-scale {gap:1px;padding:2px;background:#ffffff0a;border:1px solid #ffffff0b;border-radius:8px}
+.timeline button,.timeline button:not(.primary):not(:disabled) {
+  font:inherit; font-size:13px; font-weight:650; color:inherit; min-width:36px; min-height:34px; padding:0 9px;
+  white-space:nowrap; border:0; background:transparent; border-radius:7px; gap:6px; text-shadow:none; box-shadow:none;
+  display:inline-flex;align-items:center;justify-content:center; cursor:pointer; touch-action:manipulation;
+}
+.timeline button:disabled {cursor:default;opacity:.68}
+.timeline .tl-scale button:not(:disabled) {color:var(--tl-muted);min-width:42px;min-height:29px}
+.timeline .tl-scale button[aria-pressed=true]:not(:disabled),.timeline button[aria-expanded=true]:not(#tlFold):not(:disabled) {
+  color:#fff;background:#ffffff20;
+}
+.timeline button:not(.primary):not(:disabled):hover {color:white;background:#ffffff17}
+.timeline :is(button,canvas):focus-visible {outline:2px solid var(--tl-aqua);outline-offset:-1px}
+.timeline #tlFold {padding-inline:11px;min-height:40px;font-size:14px;gap:8px}
+.timeline #tlFold svg {width:17px;height:17px;stroke:currentColor;stroke-width:1.6;fill:none;stroke-linecap:round}
+.timeline.expanded #tlFold {padding:0 4px;margin-left:-4px}
+.timeline button i:empty {display:inline-block;width:7px;height:7px;border-top:1.7px solid;border-left:1.7px solid;transform:translateY(2px) rotate(45deg);opacity:.8;margin:0 2px}
+.timeline button[aria-expanded=true] i:empty {transform:translateY(-2px) rotate(225deg)}
+.timeline .tl-state {display:flex;align-items:center;gap:6px;color:var(--tl-muted);font-size:12px;font-weight:650}
+.timeline .tl-state::before {content:'';height:6px;width:6px;background:currentColor;border-radius:50%}
+.timeline[data-state=Live] .tl-state {color:var(--tl-aqua)}
+.timeline[data-state=Replay] .tl-state {color:#ffc177}
+.timeline .tl-count {color:var(--tl-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#tlPlot {display:block;width:100%;height:96px;touch-action:none;cursor:crosshair;-webkit-touch-callout:none;border-radius:4px}
+#tlPlot[aria-disabled=true] {cursor:default}
+#tlPlot:active {cursor:ew-resize}
+#tlDrawer,.tl-hint {
+  position:absolute; z-index:4; background:#0f181ffa; color:var(--tl-ink); border:var(--tl-border);
+  border-radius:12px; box-shadow:0 8px 24px #03101e40; bottom:calc(100% + 7px);
+}
+.tl-hint {
+  pointer-events:none; width:max-content; max-width:calc(100% - 12px); transform:translateX(-50%);
+  text-align:center; font-size:13px; padding:8px 12px; border-radius:8px;
+}
+#tlDrawer {right:0;width:min(368px,100%);max-height:min(38dvh,324px);display:flex;flex-direction:column}
+.timeline #tlDrawer>div:first-child {justify-content:space-between;padding:4px 6px 4px 14px;border-bottom:var(--tl-border)}
+#tlDrawer>div:first-child button {font-size:22px;font-weight:400}
+#tlDrawer .tl-items {padding:4px;min-height:0;overflow:auto;overflow-anchor:none;overscroll-behavior:contain;scrollbar-width:thin;color-scheme:dark}
+#tlDrawer :is(.tl-items button,p) {text-align:left;display:flex;align-items:center;gap:11px;min-height:36px;margin:0;padding:6px 10px;white-space:normal}
+#tlDrawer p {min-height:26px}
+#tlDrawer p:not(:has(i)) {color:var(--tl-muted);line-height:1.5}
+#tlDrawer .tl-items button {width:100%;justify-content:flex-start;line-height:1.45}
+#tlDrawer .tl-items button span {font-size:12px;min-width:54px;color:var(--tl-muted)}
+#tlDrawer .tl-items button b {font-weight:500}
+#tlDrawer .tl-items i {color:#b4c9d6;border:0;margin:0;transform:none;width:8px;height:8px;background:currentColor;flex:none;opacity:1}
+#tlDrawer i.dot {border-radius:50%}
+#tlDrawer i.diamond {transform:rotate(45deg)}
+#tlDrawer i.flag {clip-path:polygon(50% 0,100% 100%,0 100%)}
+@container (max-width:610px) {
+  .timeline .tl-count {display:none}
+  .timeline .tl-head {gap:7px}
+  .timeline .tl-tools {gap:2px}
+  .timeline #tlFold {font-size:13px;gap:5px}
+  .timeline #tlFold svg {display:none}
+  .timeline .tl-tools button:not(:disabled) {font-size:12px;padding:0 6px;min-width:35px}
+}
+@container (max-width:430px) {
+  .timeline .tl-head {gap:3px}
+  .timeline .tl-state {display:none}
+  .timeline .tl-tools {gap:0}
+  .timeline #tlList i {display:none}
+}
+@container (max-width:305px) {
+  .timeline .tl-tools button:not(:disabled) {min-width:29px;padding:0 4px}
+  .timeline #tlFold {font-size:12px}
+  .timeline #tlFold i {display:none}
+}
+@media(pointer:coarse) {
+  .timeline .tl-tools button:not(:disabled) {min-height:40px}
+  .timeline #tlFold,#tlDrawer .tl-items button {min-height:44px}
+}
+@media(max-width:680px),(max-height:550px) {
+  .timeline.expanded {padding:0 8px 2px}
+  .timeline.expanded .tl-head {min-height:42px}
+  #tlDrawer {max-height:min(36dvh,275px)}
+}
+@media(prefers-reduced-transparency:reduce){.timeline {--tl-surface:#0c1318}}
+
+/* Leave the first-person feed in its original column. Narrow command
+   screens can swap the detailed match log for the time strip. */
+.watch #stage>.timeline {flex:none;align-self:flex-start;margin:0 12px calc(9px + var(--sb)) calc(12px + var(--sl))}
+.watch #stage>.timeline.expanded {align-self:stretch}
+.watch[data-phase=connecting] .timeline,.watch[data-phase=error] .timeline {display:none}
+@media (max-width:840px) and (orientation:portrait),(max-width:600px) and (min-height:510px),(max-height:520px) and (orientation:landscape){
+  .watch #stage>.timeline {margin:0 8px 6px}
+  .watch:not(.projector) #stage:has(.timeline.expanded)~#panel:has(#playback[hidden]) {display:none}
+  .watch #stage:has(.timeline.expanded)~#panel>:not(#playback) {display:none}
+  .watch #stage:has(.timeline.expanded)~#panel:has(#playback:not([hidden])) {
+    padding:4px 8px calc(4px + var(--sb));gap:4px;height:auto;align-self:end;
+  }
+  .watch #stage:has(.timeline.expanded)~#panel #playback {padding:0;border:0;gap:4px;display:flex}
+  .watch #stage:has(.timeline.expanded)~#panel #playback :is(h2,#moment) {display:none}
+  .watch #stage:has(.timeline.expanded)~#panel #playback .row {flex:1;min-width:0}
+  .watch #stage:has(.timeline.expanded)~#panel #playback .heading {order:2}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .watch:not(.projector) main:has(.timeline.expanded) {
+    grid-template-columns:minmax(0,1fr) clamp(294px,46vw,492px);
+    grid-template-rows:auto minmax(0,1fr) auto;margin-right:var(--sr);
+  }
+  .watch:not(.projector) #stage:has(.timeline.expanded) {display:contents}
+  .watch #stage:has(.timeline.expanded) #score {grid-area:1/1}
+  .watch #stage:has(.timeline.expanded) #field {grid-area:2/1/4;min-width:0}
+  .watch #stage>.timeline.expanded {grid-area:1/2/3;align-self:end;margin:0 6px 5px}
+  .watch #stage:has(.timeline.expanded)~#panel {grid-area:3/2}
+  .watch #stage:has(.timeline.expanded) #tlPlot {max-height:calc(100dvh - 170px - var(--st) - var(--sb))}
+  .timeline #tlDrawer {bottom:0;max-height:calc(100dvh - 84px - env(safe-area-inset-bottom))}
+}

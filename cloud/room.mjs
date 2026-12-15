@@ -29,7 +29,7 @@ function input(msg){
 }
 function grid({field,gates},p){
   const flight=new Flight('race',{},field,{seat:p.seat,gentle:p.gentle,gates});
-  Object.assign(p,{flight,ready:false,finish:null,dnf:false,splits:[],control:neutral,lastInput:0,seq:-1});
+  Object.assign(p,{flight,ready:false,finish:null,dnf:false,retiredAt:undefined,splits:[],control:neutral,lastInput:0,seq:-1});
 }
 function serialize(p){
   const {flight:f,control,...state}=p;
@@ -182,7 +182,8 @@ export class RaceRoom{
           this.pilots.splice(this.pilots.indexOf(p),1);
           this.revision++;
         }else if(p.finish==null&&!p.dnf){
-          p.dnf=true;this.log(now,p.name+' retired');
+          p.dnf=true;p.retiredAt=Math.min(now,this.endAt)-this.startAt;
+          this.log(now,p.name+' retired');
         }else this.revision++;
       }
     }
@@ -234,7 +235,7 @@ export class RaceRoom{
         x:q(f.p.x),y:q(f.p.y),z:q(f.p.z),yaw:q(f.yaw),pitch:q(f.pitch),roll:q(f.roll),
         vx:q(f.v.x),vy:q(f.v.y),vz:q(f.v.z),speed:q(f.speed),turn:q(f.turn),align:!!f.align,
         progress:Math.round(f.race.playerProgress*10000)/10000,gate:f.stage,missed:f.race.missed,
-        blocked:f.elapsed<f.blockedUntil,finish:p.finish,dnf:p.dnf,splits:p.splits};
+        blocked:f.elapsed<f.blockedUntil,finish:p.finish,dnf:p.dnf,retiredAt:p.retiredAt,splits:p.splits};
     }).sort((a,b)=>Number(a.dnf)-Number(b.dnf)||
       (a.finish??Infinity)-(b.finish??Infinity)||b.gate-a.gate||b.progress-a.progress||a.seat-b.seat);
     players.forEach((p,i)=>{

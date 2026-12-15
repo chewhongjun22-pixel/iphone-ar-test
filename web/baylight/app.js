@@ -7,7 +7,7 @@ import {arena} from './arena.js';
 import {maps,isMap,defaultMap} from './maps.js';
 import {initialMap} from './boot.js';
 import {initUI,showRules,roundTools,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
-import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,compare,stamp} from './display.js';
+import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,compare,stamp,describeEvent} from './display.js';
 
 const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px)');
 const watch=location.pathname.startsWith('/c3/');
@@ -31,6 +31,7 @@ const sections=['intro','waiting','controls','watching','result','playback','par
 let game=state(map),phase='setup',snapshot,session,me,solo=false,team=0,focus=firstLane(map),seq=0,pending=false;
 let code=validCode(initialCode)?initialCode:'',simTimer,practiceVisibility,requested,alarm,focusTimer;
 let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
+let strip,record;
 initUI();
 const fitControls=roundTools();
 document.body.classList.toggle('watch',watch);
@@ -149,6 +150,7 @@ function urlRoom(value){
 function clearSession(leave=true){
   clearTimeout(focusTimer);clearInterval(simTimer);clearTimeout(requested);clearTimeout(alarm);
   stopReview();practiceVisibility=null;
+  record?.clear();
   session?.stop(leave);session=null;
   snapshot=me=undefined;panelPhase='';observed=lastCount=lastStart=seq=0;
   pending=solo=false;show('room',false);show('connection',false);
@@ -165,6 +167,7 @@ function setup(invite=''){
   if(code)el('roomInput').value=code;
 }
 function linkState(status){
+  strip?.online(status==='live');
   show('connection',!!status&&!solo);
   txt('connection',status==='live'?'Live':status==='connecting'?'Connecting':'Reconnecting…');
   el('connection').classList.toggle('retry',status!=='live');
@@ -271,6 +274,17 @@ function play(slot,lane=focus,pad){
     render();
   }
 }
+function recordRound(s,reset){
+  if(!record)return;
+  const series=record.record(s),start=record.times[0];
+  series.first=record.complete?0:start==null?null:start<500?0:start;
+  strip.update(series,reset);
+  if(recap){
+    el('scrub').max=s.game.tick;el('scrub').min=series.first/STEP;
+    label('exitReplay',series.final?'Results':'Go live','close');
+    show('moment',series.final);
+  }
+}
 function receive(s,id){
   if(!solo){
     const selected=isMap(s.map)?s.map:defaultMap;
@@ -279,7 +293,9 @@ function receive(s,id){
       if(snapshot)notice('Map changed to '+maps[map].name);
     }
   }
-  if(recap&&(s.phase!=='results'||s.heat!==snapshot?.heat))stopReview();
+  const changed=!snapshot||s.heat!==snapshot.heat||s.startAt!==snapshot.startAt||s.map!==snapshot.map;
+  if(recap&&(changed||s.phase!=='results'&&s.phase!=='playing'))stopReview();
+  recordRound(s,changed);
   const previous=phase;
   snapshot=s;me=s.players.find(p=>p.id===id);
   if(me)team=me.team;
@@ -444,38 +460,63 @@ function render(){
 
 function stopReview(){
   clearInterval(recap?.timer);recap=null;
+  strip?.cursor(null);
 }
 function scrubTo(t){
   if(!recap)return;
   const tick=Math.max(0,Math.min(Math.round(t),snapshot.game.tick));
-  game=replay(snapshot.orders,tick,null,map);
-  el('scrub').value=tick;txt('cursor',stamp(tick));
-  if(tick===snapshot.game.tick)toggleReview(false);
+  const previous=snapshot.orders?replay(snapshot.orders,tick,null,map):record?.at(tick*STEP);
+  if(!previous)return;
+  game=previous;
+  el('scrub').value=game.tick;txt('cursor',stamp(game.tick));
+  strip?.cursor(game.tick*STEP);
+  if(game.tick===snapshot.game.tick&&recap.running){
+    if(phase==='playing'){exitReview();return}
+    toggleReview(false);
+  }
   render();
 }
 function toggleReview(on){
   if(!recap)return;
   clearInterval(recap.timer);
   recap.running=on;
-  icon(el('play'),on?'pause':'play');
-  el('play').setAttribute('aria-label',on?'Pause replay':'Play replay');
+  playIcon(on);
   if(on){
-    if(game.tick===snapshot.game.tick)scrubTo(0);
+    if(game.tick===snapshot.game.tick)scrubTo(Number(el('scrub').min));
+    if(!recap||!recap.running)return;
     const at=performance.now(),initial=game.tick;
     recap.timer=setInterval(()=>scrubTo(initial+(performance.now()-at)/STEP),STEP);
   }
   render();
 }
+function playIcon(running){
+  icon(el('play'),running?'pause':'play');
+  el('play').setAttribute('aria-label',running?'Pause replay':'Play replay');
+}
+function inspectTime(tick,lane){
+  if(!recap){
+    projector(false);hidePop();recap={running:false,initialFocus:focus};
+    playIcon(false);
+    show('moment',phase==='results');
+    el('scrub').min=snapshot.orders?0:(record.times[0]||0)/STEP;
+    el('scrub').max=snapshot.game.tick;
+    label('exitReplay',phase==='results'?'Results':'Go live','close');
+  }else if(recap.running)toggleReview(false);
+  if(lane>=0&&game.lanes[lane])focus=lane;
+  scrubTo(tick);
+}
 function startReview(moment){
   if(!snapshot.orders||recap)return;
-  projector(false);hidePop();recap={running:false};
-  el('scrub').max=snapshot.game.tick;
-  if(moment)focus=moment.lane;
-  scrubTo(moment?moment.t-32:0);toggleReview(true);
+  inspectTime(moment?moment.t-32:0,moment?.lane);toggleReview(true);
 }
 el('review').onclick=()=>startReview();
 el('compare').onclick=()=>compare(snapshot,startReview);
-el('exitReplay').onclick=()=>{stopReview();game=snapshot.game;projector(false);render()};
+function exitReview(){
+  if(!recap)return;
+  focus=recap.initialFocus;
+  stopReview();game=snapshot.game;projector(false);render();
+}
+el('exitReplay').onclick=exitReview;
 el('play').onclick=()=>toggleReview(!recap.running);
 el('scrub').oninput=e=>{toggleReview(false);scrubTo(Number(e.target.value))};
 el('moment').onclick=()=>{scrubTo(snapshot.game.tick-65);toggleReview(true)};
@@ -583,7 +624,20 @@ addEventListener('pagehide',()=>session?.stop(false));
 addEventListener('pageshow',e=>{
   if(e.persisted&&session?.stopped&&code)join(code);
 });
-if(watch)join(code||newCode(),!code);
+if(watch){
+  join(code||newCode(),!code);
+  // The viewer's recording is local to C3. The phone never downloads
+  // the strip or retains snapshots while someone is playing.
+  import('/c3/timeline.js').then(({timeline,BayHistory})=>{
+    record=new BayHistory({step:STEP,replay,describe:describeEvent});
+    strip=timeline(el('stage'),{
+      seek(ms,event){inspectTime(Math.round(ms/STEP),event?.lane)},
+      exit:exitReview
+    });
+    strip.online(!!session?.connected);
+    if(snapshot)recordRound(snapshot,true);
+  }).catch(e=>console.warn('Timeline unavailable',e));
+}
 else if(code&&stored.get('baylight.pilot.'+code))join(code);
 else setup(code);
 document.body.dataset.ready='true';

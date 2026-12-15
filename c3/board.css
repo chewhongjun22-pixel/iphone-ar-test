@@ -68,7 +68,7 @@ main{position:relative;isolation:isolate;min-height:0;flex:1;overflow:hidden;--e
 #joinHint::after{content:'';width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg)}
 body.empty #collapse[aria-expanded=false] #joinHint{display:inline-flex}
 body.empty #collapse[aria-expanded=false] i{display:none}
-body.empty :is(#raceClock,footer.panel){display:none}
+body.empty #raceClock{display:none}
 @media(max-height:520px) and (orientation:landscape){
  body.empty #collapse[aria-expanded=false] #joinHint{display:none}
  body.empty #collapse[aria-expanded=false] i{display:block}
@@ -266,3 +266,53 @@ body.projector nav{opacity:.55;top:max(var(--gap),env(safe-area-inset-top))}
 @media(max-width:820px){header{gap:10px}.games a{padding-inline:10px}.brand{font-size:15px;gap:4px}.brand svg{width:25px}#share span{display:none}#share{width:46px;padding:0}}
 @media(max-width:665px){.brand{display:none}.games a{padding-inline:9px}#room{padding-inline:8px;gap:4px}.tools{margin-left:auto}#link{margin-left:2px}}
 @media(max-width:380px){:root{--gap:7px}header{gap:5px}#link{margin:0 3px}.games a{font-size:13px;padding-inline:7px}#room b{letter-spacing:.03em}}
+
+/* The gate ribbon stays available when the event strip is folded. */
+#raceFooter {display:flex;pointer-events:none;flex-wrap:wrap;row-gap:6px;padding-block:0}
+#raceFooter #playback {pointer-events:auto;min-width:0}
+#raceFooter .timeline {order:-1}
+#raceFooter .timeline.expanded {flex:0 0 100%;order:2}
+body.empty #raceFooter>:not(.timeline),body.projector.empty #raceFooter {display:none}
+body.empty #raceFooter:not(:has(.expanded)) {right:auto}
+body.replay #raceFooter {background:none;box-shadow:none;padding:0;border-color:transparent}
+body.replay #raceFooter #courseHeading {display:none}
+body.replay #playback {background:var(--card);padding:4px 7px;border-radius:11px;box-shadow:var(--shadow)}
+body.replay #raceFooter:has(.expanded) #playback {
+  background:#0c1318ed;color:#f0f6f8;box-shadow:none;padding:3px 6px;
+}
+body.replay #raceFooter:has(.expanded) #playback button {color:inherit;background:#ffffff0f;border-color:#ffffff1c}
+body.replay #raceFooter:has(.expanded) #seek {accent-color:#65e7bb}
+#panel {max-height:calc(100% - var(--mapTop) - var(--bottom) - var(--dock,68px) - 8px)}
+@media (max-width:840px) {
+  #raceFooter {column-gap:8px}
+  #raceFooter #courseHeading {display:none}
+}
+@media(max-width:740px) and (orientation:portrait),(max-height:520px) and (orientation:landscape){
+  /* Opening the timeline replaces the cards. Folding restores the same
+     selection and standings, without covering the course twice. */
+  main:has(#raceFooter .expanded) :is(#panel,#inspect),body.replay #panel {display:none}
+  #raceFooter :is(#gates,#leader){display:none}
+  body.replay #raceFooter {bottom:var(--bottom);left:var(--edge);right:var(--right)}
+  body.replay #raceFooter .timeline:not(.expanded) #tlFold svg {display:none}
+  #raceFooter #returnLive {padding-inline:8px;font-size:13px}
+  #raceFooter #play {width:38px;padding:0;min-width:38px}
+  #raceFooter #seek {min-width:24px}
+}
+@media(max-width:740px) and (orientation:portrait){
+  #panel {bottom:calc(var(--bottom) + var(--dock,44px) + 5px)}
+  #panel,#panel:has(#roster li:nth-child(5)){
+    max-height:min(44%,calc(100% - var(--mapTop) - var(--bottom) - var(--dock,44px) - 75px));
+  }
+  body.projector #raceFooter:not(:has(#playback:not([hidden]))) {display:none}
+  main:has(#panelBody:not([hidden])) nav :is(#night,#zoomIn,#zoomOut) {display:none}
+}
+@media(orientation:landscape) and (max-height:520px){
+  main:has(#raceFooter .expanded) nav {display:none}
+  body:not(.projector) #raceFooter:has(.expanded) {
+    left:auto;right:var(--right);width:clamp(282px,46vw,492px);
+    flex-flow:column nowrap;align-items:stretch;gap:4px;
+  }
+  #raceFooter .timeline.expanded,body.replay #raceFooter:has(.expanded) #playback {flex:none}
+  body.replay #raceFooter:has(.expanded) #tlPlot {max-height:calc(100dvh - var(--mapTop) - var(--bottom) - 104px)}
+  #inspect {bottom:calc(var(--bottom) + var(--dock,44px) + 5px)}
+}
