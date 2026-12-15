@@ -4,6 +4,19 @@ importScripts('./skyport/precache.js');
 const { name: CACHE, paths } = self.skyportCache;
 const scope = self.registration.scope;
 const local = new Set(paths.map(path => new URL(path, scope).href));
+// Only navigations confirmed by the server can opt a tab into local assets.
+// A new release, a restarted service worker or a different mount without
+// this header all use the ordinary network-first path.
+const current = new Set();
+function remember(id) {
+  if (!id) return;
+  if (current.size >= 64) current.delete(current.values().next().value);
+  current.add(id);
+}
+async function cached(key) {
+  try { return await (await caches.open(CACHE)).match(key); }
+  catch { return undefined; }
+}
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...local])).then(() => self.skipWaiting()));
@@ -31,13 +44,27 @@ self.addEventListener('fetch', event => {
     })());
     return;
   }
+  const plain = !url.search && !request.headers?.has('Range');
   url.search = '';
   const key = url.href === scope ? new URL('index.html', scope).href : url.href;
   if (!local.has(key)) return;
-  // Serve new deployments immediately online. Mission bookmarks share the
-  // cached HTML when offline and the page still reads the original query.
-  event.respondWith(fetch(request).catch(async () => {
-    const fallback = await (await caches.open(CACHE)).match(key);
-    return fallback || Response.error();
-  }));
+  const page = key.endsWith('.html');
+  event.respondWith((async () => {
+    if (plain && !page && current.has(event.clientId)) {
+      const localCopy = await cached(key);
+      if (localCopy) {
+        if (request.destination === 'worker') remember(event.resultingClientId);
+        return localCopy;
+      }
+    }
+    try {
+      const response = await fetch(request);
+      if (page && request.mode === 'navigate' && response.ok &&
+          response.headers.get('X-Skyport-Shell') === CACHE) remember(event.resultingClientId);
+      return response;
+    } catch {
+      // Offline mission bookmarks share the cached page and keep their query.
+      return (await cached(key)) || Response.error();
+    }
+  })());
 });

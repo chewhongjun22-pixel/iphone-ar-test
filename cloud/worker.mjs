@@ -18,6 +18,7 @@ const secure=(response,url,ar)=>{
   h.set('Permissions-Policy',(ar?'camera=(self), gyroscope=(self), accelerometer=(self), magnetometer=(self)':'camera=(), gyroscope=(), accelerometer=(), magnetometer=()')+', microphone=(), geolocation=(), screen-wake-lock=(self), web-share=(self)');
   h.set('Referrer-Policy','no-referrer');
   h.set('X-Content-Type-Options','nosniff');
+  if((response.ok||response.status===304)&&url.pathname.endsWith('.html'))h.set('X-Skyport-Shell',build.release);
   // Keep inline import maps byte-stable for CSP while allowing compression
   // for the larger ES modules and city data.
   h.set('Cache-Control','public, max-age=0, must-revalidate'+(url.pathname.endsWith('.html')?', no-transform':''));

@@ -92,3 +92,41 @@ test('offline paths work under /ar/ without claiming other portfolio requests or
     assert.equal(resolve(path), undefined, path);
   }
 });
+
+test('only a confirmed same-release tab can reuse its offline modules without a round trip',async()=>{
+  let handler,failCache=false;
+  const self={registration:{scope},addEventListener(type,fn){if(type==='fetch')handler=fn}};
+  let network=0,version='old';
+  const context=vm.createContext({self,URL,Response,
+    importScripts(path){vm.runInContext(read(path),context)},
+    fetch:async()=>{
+      network++;
+      return new Response('online',{headers:{'X-Skyport-Shell':version}});
+    },
+    caches:{open:async()=>{
+      if(failCache)throw Error('No storage');
+      return {match:async key=>key.endsWith('fly.js')?new Response('local'):undefined};
+    }}
+  });
+  vm.runInContext(read('sw.js'),context);
+  const get=async(path,clientId,resultingClientId)=>{
+    let result;
+    const request={url:new URL(path,scope).href,method:'GET',mode:resultingClientId?'navigate':'cors'};
+    handler({request,clientId,resultingClientId,respondWith:r=>result=r});
+    return (await result).text();
+  };
+  assert.equal(await get('','', 'old'),'online');
+  assert.equal(await get('skyport/fly.js','old'),'online');
+  version=self.skyportCache.name;
+  assert.equal(await get('?room=ABCDE2','','current'),'online');
+  assert.equal(await get('skyport/fly.js','current'),'local');
+  assert.equal(network,3);
+  assert.equal(await get('skyport/fly.js','old'),'online');
+  assert.equal(await get('skyport/fly.js?check=1','current'),'online');
+  assert.equal(await get('skyport/city.js','current'),'online','evicted asset refetches');
+  version='new';
+  assert.equal(await get('','current','upgrade'),'online');
+  assert.equal(await get('skyport/fly.js','upgrade'),'online');
+  failCache=true;
+  assert.equal(await get('skyport/fly.js','current'),'online','storage failure permits online play');
+});

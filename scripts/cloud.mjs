@@ -5,6 +5,7 @@ import {readFileSync,writeFileSync,mkdirSync,copyFileSync,rmSync,existsSync} fro
 import {fileURLToPath} from 'node:url';
 import {join,dirname,resolve,sep} from 'node:path';
 import {createHash} from 'node:crypto';
+import {SourceTextModule} from 'node:vm';
 import assert from 'node:assert/strict';
 import {encodeField,decodeField} from '../cloud/terrain.mjs';
 import {raceGates,raceStart,raceColors,raceLanes,raceBots,raceProtocol} from '../public/js/race.js';
@@ -21,6 +22,35 @@ for(const file of ['index.html','board.css','board.js','map.js','scene.js','rend
   'timeline.css','timeline.js','history.js','strip.js'])files.set('c3/'+file,join(root,'c3',file));
 files.set('c3/baylight.html',join(site,'baylight.html'));
 const imports=JSON.parse(read(join(site,'index.html')).match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+
+// Follow only static imports with Node's module parser. Module workers
+// and map-specific dynamic imports stay out of the initial download.
+function preload(name,html){
+  const rootURL='https://skyport.invalid/';
+  const base=new URL(html.match(/<base href="([^"]+)"/)?.[1]??'',rootURL+name);
+  const map=JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)?.[1]??'{}').imports??{};
+  const known=new Set(),links=[];
+  const visit=url=>{
+    const path=url.pathname.slice(1);
+    assert(url.origin===base.origin&&files.has(path),'Unknown public module '+url);
+    if(known.has(path))return;
+    known.add(path);
+    const module=new SourceTextModule(read(join(assets,path)),{identifier:path});
+    for(const spec of module.dependencySpecifiers){
+      assert(spec.startsWith('.')||spec.startsWith('/')||Object.hasOwn(map,spec),'Unmapped import '+spec);
+      visit(Object.hasOwn(map,spec)?new URL(map[spec],base):new URL(spec,url));
+    }
+  };
+  const entries=new Set();
+  for(const [,href] of html.matchAll(/<(?:link rel="modulepreload" href|script type="module" src)="([^"]+)"/g)){
+    const url=new URL(href,base);
+    if(url.origin!==base.origin)continue;
+    entries.add(url.pathname.slice(1));
+    visit(url);
+  }
+  for(const path of known)if(!entries.has(path))links.push('  <link rel="modulepreload" href="/'+path+'">');
+  return html.replace('</head>',links.join('\n')+'\n</head>');
+}
 if(!process.argv.includes('--terrain')){
   for(const [name,source] of files){
     assert(resolve(assets,name).startsWith(assets+sep)&&existsSync(source),'Missing public asset '+name);
@@ -47,10 +77,26 @@ if(!process.argv.includes('--terrain')){
     }else copyFileSync(source,dest);
   }
   assert(hashes.size>0);
+  for(const name of ['ar/index.html','ar/baylight.html','c3/index.html','c3/baylight.html']){
+    const dest=join(assets,name);
+    writeFileSync(dest,preload(name,read(dest)));
+  }
+  const headers=`/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/ar/skyport/city-bake.js
+  Content-Security-Policy: default-src 'none'; script-src 'self'; frame-ancestors 'none'
+`;
+  writeFileSync(join(assets,'_headers'),headers);
   const hash=createHash('sha256');
+  hash.update(headers);
   for(const name of files.keys())hash.update(name).update(readFileSync(join(assets,name)));
   for(const path of ['cloud/worker.mjs','cloud/room.mjs','cloud/baylight.mjs','cloud/guard.mjs','cloud/terrain.mjs','wrangler.jsonc'])hash.update(read(join(root,path)));
   const release=manifest.name+'-'+hash.digest('hex').slice(0,12);
+  // Cloud pages and modules differ from the standalone web export. Give
+  // this exact deployment a matching service worker and navigation token.
+  const cacheScript=join(assets,'ar/skyport/precache.js');
+  writeFileSync(cacheScript,read(cacheScript).replace(manifest.name,release));
   writeFileSync(join(out,'build.json'),JSON.stringify({hashes:[...hashes].join(' '),release}));
   console.log(files.size+' public assets · '+release);
 }

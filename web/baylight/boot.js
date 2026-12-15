@@ -10,3 +10,10 @@ const preference=params.get('map')||(!params.get('room')&&stored.get('baylight.m
 // Singapore scenario first, and an explicit selection always wins.
 export const initialMap=isMap(preference)?preference:params.get('room')?defaultMap:'marina';
 primeTerrain(initialMap);
+// Begin the selected map's small modules alongside its terrain. Keep the
+// district fallback and the large table binary on the normal load path.
+if(initialMap==='marina'){
+  import('./marina.js').catch(()=>{});
+  if(typeof WebGL2RenderingContext==='function'&&typeof DecompressionStream==='function')
+    import('./miniature.js').catch(()=>{});
+}

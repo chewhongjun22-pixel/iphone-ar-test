@@ -13,7 +13,13 @@
   "assets": {
     "directory": "./cloud/generated/assets",
     "binding": "ASSETS",
-    "run_worker_first": true,
+    // Keep the per-document policies, room API and service workers on the
+    // script path. Static modules, models, fonts and images go to Assets.
+    "run_worker_first": [
+      "/ar", "/ar/", "/ar/*.html", "/ar/sw.js",
+      "/c3", "/c3/", "/c3/*.html", "/c3/baylight", "/c3/baylight/",
+      "/c3/render-worker.js", "/c3/live/*", "/c3/status"
+    ],
     "html_handling": "none",
     "not_found_handling": "none"
   },
