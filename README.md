@@ -37,7 +37,7 @@ Drag to turn, pinch or scroll to zoom, then drag to slide the close-up. Twist or
 
 The room's map takes precedence over an invite's map hint. Only the C3 host or, in a player-created room, the first connected player can change it between rounds. Changing maps keeps the code, seats and teams, and clears ready checks, drawings and viewpoints. The selected map stays with the round through replay and side swaps.
 
-The [Marina scene](web/baylight/skyline.js) uses Skyport's existing landmark models and local map data from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Its chart lets people play while the detailed scene compiles. To regenerate the chart, two-layer height image and map picker previews, run `npm run build:web`, `node scripts/baylight-marina.mjs` and `npm run build:cloud` with Chrome and `playwright-core` installed. The baker reads the bundled city and island assets.
+The [Marina table](web/baylight/miniature.js) and water view share a compact model generated from Skyport's existing landmarks and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) data. A small chart accepts input while 3D loads. The [asset and performance notes](docs/baylight-rendering.md) cover regeneration, testing and fallback behaviour.
 
 [Original piece models](web/baylight/pieces.js) animate in 3D during a ride. The hand, overhead table and lightweight renderer use a shared [sprite sheet](web/baylight/pieces.webp) generated from those models. With Chrome and `playwright-core` available, run `node scripts/baylight-pieces.mjs` after changing them.
 

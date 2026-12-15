@@ -27,21 +27,29 @@ export function overlay(canvas,land,flags,pad){
     const a=tau*j/60,r=land.marina?.049+.005*cos(6*a):.075+.007*cos(3*a+i)+.012*sin(a*4+i);
     return [x+cos(a)*r,z+sin(a)*r*.84];
   }));
-  let w=1,h=1,compact=false,centers=[],dial={},project,phone=false;
+  let w=1,h=1,compact=false,centers=[],dial={},project,phone=false,chart;
   const c=canvas.getContext('2d');
   // One projection per camera pose. The moving pieces, targets and drag
   // hit-testing must all use the paths that were actually painted.
-  let revision=-1,routes=[],gardens=[],outline,labelKey='';
+  let revision=-1,routes=[],guides=[],gardens=[],outline,labelKey='',labelSize;
   function resize(width,height){
     w=width;h=height;compact=w<570||h<380;
-    revision=-1;labelKey='';
-    const dpr=min(devicePixelRatio,2,Math.sqrt(2800000/(w*h)));
+    revision=-1;labelKey='';labelSize=null;
+    // Match the device grid on small screens. Scaling a transparent HUD
+    // over the city on every paint is costly on high-density WebKit.
+    const dpr=min(max(land.marina?1.35:1,devicePixelRatio),pad&&land.marina?3:2,Math.sqrt(2800000/(w*h)));
     canvas.width=round(w*dpr);canvas.height=round(h*dpr);
     c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     c.lineWidth=1;c.lineJoin=c.lineCap='round';
     const r=clamp(min(w,h)*.14,30,73);
     dial={x:r+(compact?12:26),y:h-r-(compact?12:22),r};
     if(!pad)return;
+    dial.ticks=new Path2D();
+    for(let i=0;i<90;i++){
+      const v=i*tau/90,n=r-(i%5?4:8);
+      dial.ticks.moveTo(sin(v)*n,-cos(v)*n);
+      dial.ticks.lineTo(sin(v)*(r-1),-cos(v)*(r-1));
+    }
     pad.style.width=pad.style.height=round(2*r)+'px';
     pad.style.left=round(dial.x-r)+'px';pad.style.top=round(dial.y-r)+'px';
   }
@@ -96,15 +104,20 @@ export function overlay(canvas,land,flags,pad){
     const a=p.heading;
     c.save();c.translate(x,y);
     circle(0,0,r,'#091416a6','#d8e8ef99',1);
-    for(let i=0;i<90;i++){
-      const v=i*tau/90-a,n=r-(i%5?4:8);
-      path([[sin(v)*n,-cos(v)*n],[sin(v)*(r-1),-cos(v)*(r-1)]],'#fff9',1);
-    }
+    // One rotated stroke instead of 90 individual compass ticks.
+    c.save();c.rotate(-a);c.strokeStyle='#fff9';c.lineWidth=1;c.stroke(dial.ticks);c.restore();
     const crop=r*.81,scale=r*1.11;
     c.save();circle(0,0,crop,'#192a34','#f2f7ff88');
     c.clip();
     c.rotate(-a);c.scale(scale,scale);c.translate(-p.x,-p.z);
-    c.globalAlpha=.92;c.drawImage(land.map,-1,-1,2,2);c.globalAlpha=1;
+    // The steering dial is at most 146 CSS pixels wide. Downsample
+    // its rotating chart once, leaving the full map for roofs and relief.
+    if(!chart){
+      chart=document.createElement('canvas');
+      chart.width=chart.height=Math.min(land.map.width,448);
+      chart.getContext('2d').drawImage(land.map,0,0,chart.width,chart.height);
+    }
+    c.globalAlpha=.92;c.drawImage(chart,-1,-1,2,2);c.globalAlpha=1;
     for(const m of marks){
       path(m.points,m.color,2/scale);
       circle(...m.points.at(-1),2.5/scale,m.color);
@@ -125,7 +138,12 @@ export function overlay(canvas,land,flags,pad){
   }
   function placeLabels(rig,focus,phase){
     const ground=rig.blend>.69;
-    const size=flags[0].offsetWidth||74,boxHeight=flags[0].offsetHeight||44;
+    // A transform changes every orbit frame. Read layout once per change
+    // of view or available space, never after writing all three transforms.
+    const field=flags[0].parentElement.classList;
+    const variant=[field.contains('ground'),field.contains('riding'),phone,phase].join('/');
+    if(labelSize?.variant!==variant)labelSize={variant,w:flags[0].offsetWidth||74,h:flags[0].offsetHeight||44};
+    const {w:size,h:boxHeight}=labelSize;
     const lower=max(boxHeight/2+3,h-(ground?76:63)-boxHeight/2);
     const upper=min(lower,boxHeight/2+(phone?(ground?90:land.marina?76:55):ground?45:6));
     // On a short phone the active garden fits between the two bottom
@@ -139,8 +157,10 @@ export function overlay(canvas,land,flags,pad){
       const [ax,ay,front]=project(x,z,below?.0006:[.033,.042,.037][i]);
       const edge=!front||ax<0||ax>w||ay>h||ay<0;
       const resting=phase==='lobby'||phase==='setup';
-      const lift=ground?35:land.marina&&compact&&resting?22:compact?30:43;
-      let dx=ax,dy=below?ay+boxHeight*.5+20:ay-lift;
+      const lift=ground?35:land.marina?compact?(resting?24:30):36:compact?30:43;
+      // As the board rotates, put the tag on the side opposite its route.
+      const south=!ground&&land.marina&&routes[i][0][1]<ay-8;
+      let dx=ax,dy=below?ay+boxHeight*.5+20:ay+(south?lift+9:-lift);
       // On a narrow or low table, pull side labels away from the flight paths.
       // The connecting line, not the centre of the text, locates each light.
       if(!ground&&compact&&!edge&&Math.abs(ax-w*.5)>10){
@@ -161,29 +181,30 @@ export function overlay(canvas,land,flags,pad){
     }
     // Preserve a finger-sized target and a connector back to the correct
     // position even on an edge-on orbit with all three labels in a line.
+    const lanes=!ground&&(compact||land.marina)?
+      routes.flatMap(path=>path.filter((p,j)=>j%8===0&&j<78&&p[2])):[];
     centers=[];
     for(const a of [...entries].sort((u,v)=>(v.i===focus)-(u.i===focus))){
       let best=Infinity,bx=a.x,by=a.y;
       // Reserve the entire route. Moving a button in reaction to each drone
       // would make it jump out from under the player's finger.
-      const avoid=!ground&&compact&&flight.some(points=>points.some(([x,z],j)=>{
-        if(j%8!==0||j>=78)return false;
-        const [px,py]=project(x,z,.032);
-        return Math.abs(px-a.x)<size*.55&&Math.abs(py-a.y)<boxHeight*.5;
-      }));
-      for(const y of [a.y,a.y+boxHeight+4,a.y-boxHeight-4,upper,lower]){
+      candidates:for(const y of [a.y,a.y+boxHeight+4,a.y-boxHeight-4,upper,lower]){
         for(const x of [a.x,a.x+size+4,a.x-size-4,size/2+5,w-size/2-5,w/2]){
           const u=clamp(x,size/2+4,w-size/2-4),v=clamp(y,upper,floor(u,a.edge));
           const overlap=centers.some(b=>b&&Math.abs(b.x-u)<size+2&&Math.abs(b.y-v)<boxHeight+2);
-          const d=Math.hypot(u-a.x,v-a.y)+(overlap?5000:0)+
-            (!ground&&v>a.ay-7?110:0)+(avoid&&Math.abs(v-a.y)<20&&Math.abs(u-a.x)<size*.5?90:0);
+          if(overlap&&best<5000)continue;
+          const covers=!ground&&entries.some(p=>!p.edge&&Math.abs(u-p.ax)<size*.52&&Math.abs(v-p.ay)<boxHeight*.5);
+          const cross=lanes.some(([x,y])=>Math.abs(x-u)<size*.5&&Math.abs(y-v)<boxHeight*.45);
+          const d=Math.hypot(u-a.x,v-a.y)+(overlap?5000:0)+(covers?225:0)+(cross?65:0);
           if(d<best){best=d;bx=u;by=v}
+          if(!best)break candidates;
         }
       }
       const {i,ax,ay}=a,flag=flags[i];
       const key=round(bx)+','+round(by);
       if(flag.dataset.point!==key){
-        flag.style.left=round(bx)+'px';flag.style.top=round(by)+'px';flag.dataset.point=key;
+        flag.style.transform='translate3d('+round(bx)+'px,'+round(by)+'px,0) translate(-50%,-50%)';
+        flag.dataset.point=key;
       }
       const dir=a.edge&&ground?(bx<w/2?'left':'right'):'';
       if(flag.dataset.edge!==dir)flag.dataset.edge=dir;
@@ -199,7 +220,7 @@ export function overlay(canvas,land,flags,pad){
     for(let i=0;i<centers.length;i++){
       const {x,y,ax,ay,visible}=centers[i];
       if(!visible)continue;
-      path([[ax,ay],[x,y]],i===focus?'#ffffffca':'#ffffff91',.9);
+      path([[ax,ay],[x,y]],i===focus?'#c7fcffef':'#d1edfac4',1);
       circle(ax,ay,i===focus?3:2.3,g.lanes[i].hp?cool:warm,'#132025aa',1.2);
     }
   }
@@ -286,7 +307,7 @@ export function overlay(canvas,land,flags,pad){
     for(let i=0;i<flight.length;i++){
       const selected=aim?aim.lane===i:focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
       const base=routes[i],zone=gardens[i];
-      path(zone,rgb+(selected?'f4':'be'),selected?1.6:1,rgb+(selected?'4b':'2a'));
+      path(zone,rgb+(selected?'ed':'a0'),selected?1.4:.95,rgb+(selected?'38':'1d'));
       const active=!!b.hp&&(!!aim||play);
       const paceNow=pace(b,t),frozen=paceNow===0,rush=paceNow===2;
       const accent=aim?(selected&&!aim.valid?'#ff837e':aim.team?cool:warm):frozen?'#84e7ff':rush?bonus:'#ffedd3';
@@ -295,11 +316,16 @@ export function overlay(canvas,land,flags,pad){
         path(base,accent+(selected||!aim?'76':'42'),focusPath?20:11);
         path(base,accent+(selected||!aim?'da':'74'),focusPath?7:4);
       }
-      path(base,'#09162295',active?4:2.8);
-      path(base,!b.hp?'#ffffff50':selected?'#fffef0f2':'#fffef0ad',selected?1.65:1.2,'',[5,4]);
+      if(land.marina){
+        path(base,'#061c316e',selected?4.6:3.2);
+        path(base,!b.hp?'#c9dee657':guides[i],selected?2.1:1.45,'',selected?[]:[5,4]);
+      }else{
+        path(base,'#09162295',active?4:2.8);
+        path(base,!b.hp?'#ffffff50':selected?'#fffef0f2':'#fffef0ad',selected?1.65:1.2,'',[5,4]);
+      }
       if(active){
         // Moving chevrons show direction without another permanent label.
-        const n=compact?2:3;
+        const n=land.marina&&compact?1:compact?2:3;
         for(let j=0;j<n;j++){
           const k=round(5+70*((j+(frozen||reduce.matches?.33:(t*(rush?.067:.028))%1))/n));
           const [px,py]=base[k],[ux,uy]=base[k+3],a=atan2(uy-py,ux-px);
@@ -308,7 +334,14 @@ export function overlay(canvas,land,flags,pad){
         }
       }
       const [ox,oy]=base[0];
-      if(active){
+      if(land.marina&&b.hp){
+        const a=atan2(base[6][1]-oy,base[6][0]-ox);
+        const s=mobileSize()*(focusPath?1.18:selected?1:.86);
+        const fill=b.frost||aim?.team?cool:'#ffaa67';
+        c.save();c.translate(ox,oy);c.rotate(a);c.scale(s,s);
+        path([[8,0],[-6,-6],[-3,0],[-6,6],[8,0]],'#0a2034',1.5,fill);
+        c.restore();
+      }else if(active){
         const s=mobileSize()*(focusPath?1.27:1),tint=b.frost?cool:aim?.team?cool:warm;
         circle(ox,oy,9*s,ink,tint,1.4);
         const a=atan2(base[6][1]-oy,base[6][0]-ox);
@@ -588,6 +621,13 @@ export function overlay(canvas,land,flags,pad){
       revision=rig.revision;
       if(!ground){
         routes=flight.map(points=>curve(points,.003));
+        if(land.marina)guides=routes.map(points=>{
+          const [x,y]=points[0],[u,v]=points.at(-1);
+          const guide=c.createLinearGradient(x,y,u,v);
+          guide.addColorStop(0,'#ffc58e');guide.addColorStop(.45,'#fff4e1');
+          guide.addColorStop(1,'#a1faff');
+          return guide;
+        });
         gardens=zones.map(points=>curve(points,.001));
         if(!land.marina)outline=curve(coast);
       }

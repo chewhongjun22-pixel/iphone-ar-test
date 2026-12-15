@@ -148,18 +148,25 @@ export function cameraRig(land){
     moving=ground&&!!(x||y);
     if(!moving)return;
     const s=Math.sin(walk.heading),c=Math.cos(walk.heading);
-    const speed=dt*.058/Math.max(1,Math.hypot(x,y));
-    const a=walk.x+(x*c+y*s)*speed,b=walk.z+(x*s-y*c)*speed;
-    // Leave a margin at the cut edge and stop at the waterline.
-    if(land.openWater){
-      if(land.openWater(a,b)){walk.x=a;walk.z=b}
-      else if(land.openWater(a,walk.z))walk.x=a;
-      else if(land.openWater(walk.x,b))walk.z=b;
-    }else if(a*a+b*b<.932&&land.height(a,b)>.0001){walk.x=a;walk.z=b}
+    // Catch up after a slow frame, but never jump across a narrow bank or
+    // coast for the time spent in a background tab.
+    const elapsed=clamp(dt,0,.2),steps=Math.max(1,Math.ceil(elapsed/.05));
+    const speed=elapsed*.058/(steps*Math.max(1,Math.hypot(x,y)));
+    for(let i=0;i<steps;i++){
+      const a=walk.x+(x*c+y*s)*speed,b=walk.z+(x*s-y*c)*speed;
+      if(land.openWater){
+        if(land.openWater(a,b)){walk.x=a;walk.z=b}
+        else if(land.openWater(a,walk.z))walk.x=a;
+        else if(land.openWater(walk.x,b))walk.z=b;
+      }else if(a*a+b*b<.932&&land.height(a,b)>.0001){walk.x=a;walk.z=b}
+    }
   }
   function update(now,dt){
     if(start>=0){
-      const t=reduce.matches?1:clamp((now-start)/(mount?(ground?760:540):1080),0,1);
+      // A short return keeps the board within reach during a live round.
+      // Reversing part way through a flight only travels the remaining arc.
+      const duration=mount?(ground?760:540):land.marina?(ground?780:610):1080;
+      const t=reduce.matches?1:clamp((now-start)/(duration*Math.max(.18,Math.abs(+ground-from))),0,1);
       blend=lerp(from,+ground,t*t*(3-2*t));
       if(t===1){start=-1;if(!ground)mount=null}
     }

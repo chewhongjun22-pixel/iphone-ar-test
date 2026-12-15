@@ -1,6 +1,8 @@
 // Rebuild the round navigator chart and the software fallback from the
 // same local artwork as the WebGL view. Run after npm run build:web with
 // playwright-core and Chrome available. All requests resolve inside web/.
+import {gzipSync} from 'node:zlib';
+import {bakeTable} from './baylight-table.mjs';
 import {chromium} from 'playwright-core';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,sep} from 'node:path';
@@ -21,7 +23,16 @@ try{
     await route.fulfill({body:await readFile(file),contentType:({js:'text/javascript',json:'application/json',webp:'image/webp',png:'image/png'})[file.split('.').pop()]});
   });
   await page.goto('https://art.local/');
-  const result=await page.evaluate(async()=>{
+  const tableOnly=process.argv.includes('--table');
+  async function store(path,src){
+    if(errors.length)throw Error('Rendering failed');
+    const raw=Buffer.from(src.split(',')[1],'base64');
+    const bytes=path.endsWith('.bin')?gzipSync(raw,{level:9}):raw;
+    if(bytes.length<5000)throw Error('Empty '+path);
+    await writeFile(resolve(root,'baylight',path),bytes);
+    console.log(path,bytes.length);
+  }
+  if(!tableOnly)await store('marina-relief.png',await page.evaluate(async()=>{
     const T=await import('three');
     const {district,center,orientation,radius}=await import('/baylight/skyline.js');
     const data=await (await fetch('/data/marina.json')).json();
@@ -30,17 +41,13 @@ try{
     // would create a wall at a height which does not exist in the model.
     const r=new T.WebGLRenderer({antialias:false,preserveDrawingBuffer:true});
     const n=1024;
-    r.setSize(n*2,n*2);r.setClearColor(0x173f56,1);
     const eye=2000,near=1,far=3000;
     const camera=new T.OrthographicCamera(-radius,radius,radius,-radius,near,far);
     camera.position.copy(center);camera.position.y=eye;
     camera.rotation.set(-Math.PI/2,-orientation,0,'YXZ');
-    r.render(scene,camera);
     const out=document.createElement('canvas');
     out.width=out.height=n;
     const c=out.getContext('2d',{willReadFrequently:true});
-    c.drawImage(r.domElement,0,0,n,n);
-    const map=out.toDataURL('image/webp',.86);
     r.setSize(n,n);
     // Two height layers let the software renderer see through the open
     // spans of the SkyPark, even on a browser with no WebGL support.
@@ -82,13 +89,20 @@ try{
     }
     c.putImageData(heights,0,0);
     r.dispose();
-    const height=out.toDataURL('image/png');
-    // Genuine in-game views for the picker, from the same cameras as C3.
+    return out.toDataURL('image/png');
+  }));
+  // The map, terrain, model and picker are all from the same bake.
+  const baked=await page.evaluate(bakeTable);
+  console.log(baked.vertices,'vertices,',baked.triangles,'triangles',baked.ranges);
+  await store('marina-map.webp',baked.map);
+  await store('marina-ground.webp',baked.ground);
+  await store('marina-table.bin',baked.mesh);
+  const covers=await page.evaluate(async tableOnly=>{
+    const T=await import('three');
     const {landscape}=await import('/baylight/landscape.js');
     const {cameraRig}=await import('/baylight/camera.js');
     const {state}=await import('/baylight/game.js');
-    const {festival}=await import('/baylight/marina.js');
-    const {skyline}=await import('/baylight/skyline.js');
+    const {loadMarina,tableData}=await import('/baylight/marina.js');
     const {loadReach}=await import('/baylight/reach.js');
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
     function cover(land,dx,dy){
@@ -100,17 +114,11 @@ try{
       const image=shot.toDataURL('image/webp',.89);
       scene.dispose();return image;
     }
-    const marina=cover({...festival,height:()=>.00038,createScene:skyline,data},-97,-4);
-    const reach=cover(await loadReach(),-75,-7);
+    const marina=cover({...await loadMarina(),...await tableData()},-97,-4);
+    const reach=tableOnly?null:cover(await loadReach(),-75,-7);
     renderer.dispose();
-    return {map,height,marina,reach};
-  });
-  if(errors.length)throw new Error('Rendering failed');
-  for(const [path,src] of [['marina-map.webp',result.map],['marina-relief.png',result.height],
-    ['marina-view.webp',result.marina],['reach-view.webp',result.reach]]){
-    const bytes=Buffer.from(src.split(',')[1],'base64');
-    if(bytes.length<5000)throw new Error('Empty '+path);
-    await writeFile(resolve(root,'baylight',path),bytes);
-    console.log(path,bytes.length);
-  }
+    return {marina,reach};
+  },tableOnly);
+  await store('marina-view.webp',covers.marina);
+  if(covers.reach)await store('reach-view.webp',covers.reach);
 }finally{await browser.close()}

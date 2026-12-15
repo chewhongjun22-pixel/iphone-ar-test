@@ -13,6 +13,7 @@
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+body:has(#field[data-map=marina]){background:radial-gradient(ellipse at 48% 36%,#2c4851 0,#1a303b 38%,#101f29 68%,#091219)}
 body{margin:0;display:grid;
   background:radial-gradient(ellipse at 36% 39%,#3c474a 0,#262f33 38%,#151b1e 69%,#0d1114);
   height:100vh;height:100dvh;grid-template-rows:auto minmax(0,1fr);overflow:hidden;overscroll-behavior:none}
@@ -193,9 +194,9 @@ body[data-phase=playing]:not(.projector) #announce:not(.count) span{font-size:13
 .sr-only{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 body.deploying,body.deploying *{user-select:none;-webkit-user-select:none;cursor:grabbing!important}
 body.deploying #field .beacon:not(.dropTarget,.dropBlocked){opacity:.76}
-body.deploying #field .beacon.dropTarget::before{background:#083543f7;border:2px solid var(--blue);box-shadow:0 0 16px #66ebfa88}
+body.deploying #field[data-map] .beacon.dropTarget::before{background:#083543f7;border:2px solid var(--blue);box-shadow:0 0 16px #66ebfa88}
 body.deploying:has(#dragPiece.atk) #field .beacon.dropTarget::before{background:#4a2415f7;border-color:var(--amber);box-shadow:0 0 16px #ff986d98}
-body.deploying #field .beacon.dropBlocked::before{background:#492831f7;border:2px solid #ff9b9b}
+body.deploying #field[data-map] .beacon.dropBlocked::before{background:#492831f7;border:2px solid #ff9b9b}
 body.deploying #field :is(#navView,#tip,#notice,#announce){opacity:.2;pointer-events:none}
 body.deploying #field .beacon{transition:none}
 #controls .heading{justify-content:start}
@@ -450,12 +451,12 @@ body.projector #ticker{display:block}
 #mapPicker[open] [data-map=marina]{background-image:linear-gradient(90deg,#0b1b24f5 0%,#10263099 40%,transparent 77%),url(marina-view.webp)}
 #mapPicker[open] [data-map=reach]{background-image:linear-gradient(90deg,#0b1b24f5 0%,#10263099 40%,transparent 77%),url(reach-view.webp)}
 body:not(.watch) #mapTitle small,body:not(:is([data-phase=lobby],[data-phase=setup])) #mapTitle,.ground #mapTitle{display:none}
-#field .beacon{touch-action:none;-webkit-touch-callout:none;--tone:var(--blue);position:absolute;transform:translate(-50%,-50%);transition:color .2s;display:flex;flex-direction:column;
+#field .beacon{touch-action:none;-webkit-touch-callout:none;--tone:var(--blue);position:absolute;top:0;left:0;transform:translate(-50%,-50%);transition:color .2s;display:flex;flex-direction:column;
   gap:5px;align-items:stretch;justify-content:center;min-height:44px;width:84px;min-width:0;padding:5px 11px;line-height:1.2;
   border:none;color:#fff;border-radius:5px;background:none;
   font-size:14px;font-weight:600;letter-spacing:-.01em;text-shadow:0 1px 4px #081213;isolation:isolate}
 #field .beacon::before{content:"";position:absolute;z-index:-1;inset:4px 0;border:1px solid #e7f9fb40;border-radius:5px;
-  background:#0c151ac7;box-shadow:0 2px 8px #06151421;backdrop-filter:blur(4px)}
+  background:#0c151ac7;box-shadow:0 2px 8px #06151421}
 body:is([data-phase=lobby],[data-phase=setup]) #field .beacon::before{inset:8px 2px}
 #field .beacon.claimed{--tone:var(--amber)}
 #field .beacon[aria-pressed=true]{color:var(--tone)}
@@ -474,6 +475,19 @@ body:is([data-phase=lobby],[data-phase=setup]) #field .beacon::before{inset:8px 
 #field .beacon[data-edge=left] span::before{content:"‹ "}
 #field .beacon[data-edge=right] span::after{content:" ›"}
 #field .beacon,#field #motion{opacity:var(--markers,1)}
+/* Keep the full button for touch. Only the name and five lights need a
+   backing. A blur layer here would have to re-sample the board on every drag. */
+#field[data-map=marina]:not(.ground) .beacon{width:74px;min-height:44px;font-size:13px;gap:3px;padding:4px 13px}
+#field[data-map=marina]:not(.ground) .beacon::before{
+  inset:8px 5px;border-radius:7px;background:#081d2ce0;border-color:#d2f2ff57;box-shadow:0 2px 5px #05162142}
+#field[data-map=marina]:not(.ground) .beacon[aria-pressed=true]::before{background:#062433ec;border-color:var(--tone)}
+body:is([data-phase=lobby],[data-phase=setup]) #field[data-map=marina]:not(.ground) .beacon::before{inset:10px 5px}
+#field[data-map=marina]:not(.ground) .beacon i{height:2px}
+#field[data-map=marina]:not(.ground) .beacon em{top:-1px}
+@media(max-width:570px),(max-height:480px){
+  #field[data-map=marina]:not(.ground) .beacon{width:62px;font-size:12px;padding:3px 10px}
+  #field[data-map=marina]:not(.ground) .beacon::before{inset:9px 3px}
+}
 #field.drawing .beacon{pointer-events:none;opacity:.62}
 #spot,#navView,#views{display:flex;align-items:center;gap:3px}
 #spot,#navView,#unfollow{position:absolute;transform:translate(-50%,-50%);z-index:2;background:#101a1fe8;border-radius:10px;
@@ -601,6 +615,11 @@ body.projector:not(.watch).inside main{padding-top:var(--st);padding-bottom:var(
 
 /* Phone rounds. Keep the board under the score and let touches pass
    between the floating controls. The host and lobby keep their room bar. */
+/* During mobile play the city fills the field. Avoid recomputing a
+   masked dot grid and sampling the moving map beneath the toolbar. */
+body.compactPlay:has(#field[data-map=marina]){background:#132732}
+.compactPlay #field[data-map=marina]::before{display:none}
+#field[data-map=marina] :is(#spot,#navView,#unfollow){backdrop-filter:none;background:#0e1b26f2}
 body.compactPlay{
   --rail:0px;
   --hud:#0c1923df;

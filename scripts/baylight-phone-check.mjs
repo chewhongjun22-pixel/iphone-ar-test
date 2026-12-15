@@ -100,6 +100,14 @@ async function measure(map,index){
   assert.ok(start.playable&&start.markers.length===3&&start.markers.every(Boolean));
   assert.equal(start.first,'relief','the small map should accept input before WebGL finishes');
   assert.ok(primaryPixels.length>=14,'camera redraws');
+  if(map==='marina'){
+    // Budget the whole table, including the dial and three lights. The
+    // deepest zoom activates a second range in the same city draw.
+    assert.ok(files.some(([url])=>url.endsWith('/marina-table.bin')),'compact city downloaded');
+    assert.ok(!files.some(([url])=>url.endsWith('/data/marina.json')),'no runtime district build');
+    assert.ok(move.draws<=6*primaryPixels.length,'table draw budget');
+    assert.ok(move.triangles<140000*primaryPixels.length,'table triangle budget');
+  }
   const movingPixels=primaryPixels.reduce((sum,n)=>sum+n,0)/primaryPixels.length;
   assert.ok(movingPixels<move.full*.6,'render fewer terrain pixels during camera movement');
   assert.equal(move.finalPixels,move.full,'full detail restored after movement');

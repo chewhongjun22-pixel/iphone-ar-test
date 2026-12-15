@@ -32,3 +32,43 @@ export async function loadMarina(){
   }
   return {...festival,map,height,openWater,heightUnit,levels:pixels};
 }
+
+// BAY3. Curtain-wall probes, vertices in eighths of a metre, four bytes
+// per surface finish, then delta-coded indices for four views and water.
+// The file is local and gzip-compressed even when served from the SW cache.
+export function unpackTable(bytes){
+  if(bytes.byteLength<36)throw Error('Missing table header');
+  const [tag,count,length,board,close,eye,width,height,mirror]=new Uint32Array(bytes,0,9);
+  const offset=36+4*width*height;
+  if(tag!==0x33594142||width!==514||!height||height>256||!count||
+    !mirror||mirror>board||board>close||close>eye||eye>=length||[length,mirror,board,close,eye].some(v=>v%3)||
+    bytes.byteLength!==offset+10*count+2*(count%2)+4*length)throw Error('Invalid table');
+  const glass=new Uint8Array(bytes,36,offset-36);
+  const delta=new Int16Array(bytes,offset,3*count),position=new Int16Array(count*3);
+  let x=0,y=0,z=0;
+  for(let i=0;i<count;i++){
+    position[3*i]=x+=delta[i];
+    position[3*i+1]=y+=delta[count+i];
+    position[3*i+2]=z+=delta[2*count+i];
+  }
+  const paint=new Uint8Array(bytes,offset+6*count,4*count);
+  const index=new Uint32Array(bytes,bytes.byteLength-4*length);
+  for(let i=0,previous=0;i<length;i++){
+    // The differences are unsigned with wraparound. Reject corrupt ranges
+    // before an invalid draw can leave the play surface blank.
+    previous=index[i]=(previous+index[i])>>>0;
+    if(previous>=count)throw Error('Invalid table index');
+  }
+  return {position,paint,index,mirror,board,close,eye,glass,width,height};
+}
+async function readTable(signal){
+  const response=await fetch(new URL('./marina-table.bin',import.meta.url),{signal});
+  if(!response.ok)throw Error('Table unavailable');
+  return unpackTable(await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+export async function tableData(signal){
+  const [model,ground,{miniature}]=await Promise.all([
+    readTable(signal),loadTexture('marina-ground.webp'),import('./miniature.js')
+  ]);
+  return {model,ground,createScene:miniature};
+}

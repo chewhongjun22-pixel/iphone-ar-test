@@ -62,3 +62,18 @@ test('all three opening routes fit between the floating score and the camera con
     }
   }
 });
+
+test('a held stick travels the same distance at 10 and 60 Hz and still respects narrow banks',()=>{
+  function walk(frames,step,openWater=()=>true){
+    const rig=cameraRig({...festival,openWater,height:()=>.00038});
+    rig.resize(390,589);rig.toggle(true,1,true);
+    rig.follow([0,0,0,0],1);
+    for(let i=0;i<frames;i++)rig.move(1,0,step);
+    rig.update(0,step);
+    return rig.walk.x;
+  }
+  assert.ok(Math.abs(walk(10,.1)-walk(60,1/60))<1e-7);
+  assert.ok(Math.abs(walk(10,.1)-.058)<1e-7);
+  assert.ok(walk(10,.1,x=>x<.002||x>.005)<.002,'bank skipped between long frames');
+  assert.equal(walk(1,30),walk(1,.2),'background time does not turn into a long flight');
+});

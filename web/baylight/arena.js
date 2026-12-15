@@ -219,7 +219,11 @@ export function arena(container,pick,share){
     if(!state||!scene||!width||document.hidden)return;
     const dt=clamp((now-last)/1000,0,.06);
     const live=state.phase==='playing'&&!state.paused;
-    if(!changed&&!dirty&&live&&now-last<(reduce.matches?89:29)){request();return}
+    // Keep idle overlays at 30 Hz. A moving camera, including a live
+    // rider or joystick, can use each display frame up to 60 Hz.
+    const steering=rig.transition||input.steering||rider||following&&rig.tracking;
+    const interval=reduce.matches?89:steering?15:29;
+    if(!changed&&!dirty&&live&&now-last<interval){request();return}
     last=now;
     const {room,g}=state;
     const time=g.tick+(live&&!reduce.matches?clamp((now-arrived)/STEP,0,1):0);
@@ -239,7 +243,7 @@ export function arena(container,pick,share){
         rig.followKey=key;tracking=rig.tracking=rig.follow(who.view,dt);changed=true;
       }
     }
-    const moving=!who&&!rider&&input.step(dt);
+    const moving=!who&&!rider&&input.step(now);
     const update=changed||rig.transition||moving;
     if(update){
       rig.frameGame(!watching&&(state.phase==='countdown'||state.phase==='playing'));
@@ -283,6 +287,20 @@ export function arena(container,pick,share){
     picture(now,time,annotations);hud.render(rig,state,time,annotations,aim);
     dirty=false;
     if(rig.transition||moving||live||tracking)request();
+  }
+  // Browsers without stream decompression can still construct the same
+  // district locally. The normal path uses one model for both cameras.
+  async function districtView(next,signal){
+    const [module,data]=await Promise.all([
+      import('./skyline.js'),
+      fetch(new URL('../data/marina.json',import.meta.url),{signal}).then(r=>{
+        if(!r.ok)throw Error('City unavailable');return r.json();
+      })
+    ]);
+    await pauseBuild(signal);
+    const district=await module.prepareDistrict(data,()=>pauseBuild(signal));
+    await pauseBuild(signal);
+    return landscape(renderer,{...next,createScene:module.skyline,district,data},front);
   }
   function fallback(){
     if(!land||!rig)return;
@@ -341,8 +359,9 @@ export function arena(container,pick,share){
     txt(loading.querySelector('b'),maps[id].name);
     txt(loading.querySelector('span'),id==='marina'?'Preparing the skyline…':'Preparing terrain…');
     try{
-      const marina=id==='marina';
-      const next=marina?await import('./marina.js').then(m=>m.loadMarina()):await loadReach(true);
+      const marina=id==='marina'?await import('./marina.js'):null;
+      if(signal.aborted)return;
+      const next=marina?await marina.loadMarina():await loadReach(true);
       if(signal.aborted)return;
       land=next;
       rig=cameraRig(land);
@@ -355,35 +374,32 @@ export function arena(container,pick,share){
       if(state?.phase==='setup'||state?.phase==='lobby')hint(maps[id].action,4800);
       let model;
       try{
+        // Give the small map first use of the network. Once it can accept
+        // taps, overlap fetching the city with WebGL context creation.
+        const pending=marina&&renderer!==null&&typeof WebGL2RenderingContext==='function'&&
+          typeof DecompressionStream==='function'&&marina.tableData(signal).catch(error=>{
+            if(!signal.aborted)console.warn('Using the full skyline',error);
+            return null;
+          });
         await afterPaint();
-        if(signal.aborted)return;
-        if(!getDevice())return;
-        let surface;
+        if(signal.aborted||!getDevice())return;
         if(marina){
-          const [module,data]=await Promise.all([
-            import('./skyline.js'),
-            fetch(new URL('../data/marina.json',import.meta.url),{signal}).then(r=>{
-              if(!r.ok)throw Error('City unavailable');return r.json();
-            })
-          ]);
+          const table=await pending;
           if(signal.aborted||!renderer)return;
-          const district=await module.prepareDistrict(data,()=>pauseBuild(signal));
-          await pauseBuild(signal);
-          surface={...next,createScene:module.skyline,district,data};
+          if(table){
+            await pauseBuild(signal);
+            model=landscape(renderer,{...next,...table},front);
+          }else model=await districtView(next,signal);
         }else{
           const detail=await reachDetail();
-          if(signal.aborted||!renderer)return;
           await pauseBuild(signal);
-          surface={...next,...detail};
+          model=landscape(renderer,{...next,...detail},front);
         }
-        if(!renderer)return;
-        model=landscape(renderer,surface,front);
         if(model.prepare){
           await model.prepare(signal,rig.camera,pauseBuild);
           if(signal.aborted||!renderer){model.dispose();return}
         }
-        // C3 draws water in the inset on its first frame. A phone table
-        // can be shown while the second camera's programs link offscreen.
+        // Only the compatibility renderer has a second set of water shaders.
         await pauseBuild(signal);
         const needsWater=model.warmWater&&(watching||large.matches||rig.ground);
         if(needsWater){

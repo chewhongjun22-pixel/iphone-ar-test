@@ -146,14 +146,17 @@ export function gestures(canvas,pad,rig,actions){
     rig.grab(p,p,Math.exp(-delta*.0017));actions.changed();
   },{passive:false,signal});
   canvas.oncontextmenu=e=>e.preventDefault();
-  let padId=-1;
+  let padId=-1,steeredAt=0;
+  function startSteering(){
+    if(!keys.size&&!stick.x&&!stick.y)steeredAt=performance.now();
+  }
   function steer(e){
     if(e.pointerId!==padId)return;
     const r=pad.getBoundingClientRect();
     const x=(e.clientX-r.left-r.width*.5)/(.37*r.width),y=(r.top+r.height*.5-e.clientY)/(.37*r.height);
     const d=Math.hypot(x,y);
     const scale=clamp((d-.12)/.88,0,1)**1.45/Math.max(.0001,d);
-    stick.x=x*scale;stick.y=y*scale;
+    startSteering();stick.x=x*scale;stick.y=y*scale;
     actions.changed();
   }
   function clear(){
@@ -173,7 +176,7 @@ export function gestures(canvas,pad,rig,actions){
   };
   addEventListener('keydown',e=>{
     if(!rig.ground||!e.key.startsWith('Arrow')||e.target.tagName==='INPUT'||document.querySelector('dialog[open]'))return;
-    e.preventDefault();keys.add(e.key);actions.touch();actions.changed();
+    e.preventDefault();startSteering();keys.add(e.key);actions.touch();actions.changed();
   },{signal});
   addEventListener('keyup',e=>keys.delete(e.key),{signal});
   addEventListener('blur',clear,{signal});
@@ -186,11 +189,18 @@ export function gestures(canvas,pad,rig,actions){
     canvas.oncontextmenu=null;
     pointers.clear();clear();
   }
-  return {stick,clear,dispose,get busy(){return !!pointers.size||stick.active},step(dt){
+  function step(now){
     if(!rig.ground)return false;
     const x=stick.x+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
     const y=stick.y+Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));
     if(!x&&!y)return false;
-    rig.move(x,y,dt);return true;
-  }};
+    // Use elapsed input time. The camera smoothing clock deliberately
+    // clamps long frames, which would otherwise slow continuous steering.
+    rig.move(x,y,(now-steeredAt)/1000);steeredAt=now;
+    return true;
+  }
+  return {stick,clear,dispose,step,
+    get busy(){return !!pointers.size||stick.active},
+    get steering(){return stick.active||keys.size>0}
+  };
 }

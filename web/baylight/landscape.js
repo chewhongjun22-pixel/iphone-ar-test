@@ -305,15 +305,21 @@ export function landscape(renderer,land,display){
       renderer.renderLists.dispose();
     },
     resize(w,h){
-      const dpr=Math.min(devicePixelRatio,low?1.75:1.6,Math.sqrt(2160000/(w*h)));
+      // Give thin mullions and the circular rim subpixel coverage on
+      // ordinary 1x displays. Moving views keep their original pixel cost.
+      const density=land.marina?Math.max(1.35,devicePixelRatio):devicePixelRatio;
+      const dpr=Math.min(density,low?(land.marina?2:1.75):1.6,Math.sqrt(2160000/(w*h)));
       if(canvas.width!==Math.floor(w*dpr)||canvas.height!==Math.floor(h*dpr)||renderer.getPixelRatio()!==dpr){
         renderer.setDrawingBufferSize(w,h,dpr);
       }
+      // Keep the presentation canvas at the render size. A second upscale
+      // to a 3x phone screen here adds a full-frame copy during steering.
       if(display.width!==canvas.width)display.width=canvas.width;
       if(display.height!==canvas.height)display.height=canvas.height;
       // Full-density text and units live on the separate HUD. During camera
       // motion shade a smaller tile, then restore the still image in place.
-      motionScale=low?Math.min(1,1.15/dpr):1;
+      motionScale=low?Math.min(1,1.15/dpr):
+        land.marina?Math.min(1,Math.max(1,devicePixelRatio)/dpr):1;
     },
     render(rig,game,inset=null,moving=false){
       // Render the C3 window into the corner of the same drawing buffer.

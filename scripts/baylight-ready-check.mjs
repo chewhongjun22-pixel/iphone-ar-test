@@ -10,7 +10,8 @@ await mkdir(out,{recursive:true});
 async function exercise(map){
   const p=await browser.newPage({...devices['iPhone 13'],viewport:{width:390,height:744},deviceScaleFactor:2,
     reducedMotion:'reduce',serviceWorkers:'block'});
-  const errors=[];
+  const errors=[],requests=[];
+  p.on('request',r=>requests.push(new URL(r.url()).pathname));
   p.on('pageerror',e=>errors.push(e.message));
   const pause=async path=>{
     let resume;
@@ -19,7 +20,7 @@ async function exercise(map){
     return resume;
   };
   const start=await pause(map==='marina'?'marina-relief.png':'relief.png');
-  const finish=await pause(map==='marina'?'data/marina.json':'reach.webp');
+  const finish=await pause(map==='marina'?'marina-table.bin':'reach.webp');
   const read=id=>p.locator('#'+id).textContent();
   const markers=()=>p.locator('.beacon').evaluateAll(nodes=>nodes.map(n=>n.dataset.point));
   const time=async()=>{const [m,s]=(await read('clock')).split(':').map(Number);return m*60+s};
@@ -66,6 +67,10 @@ async function exercise(map){
     assert.equal(await read('focusName'),'Pearl');
     assert.equal(await read('played'),'Sent Dart · Pearl');
     await shot('detail');
+    if(map==='marina'){
+      assert.equal(requests.filter(s=>s.endsWith('/marina-table.bin')).length,1);
+      assert.ok(!requests.some(s=>s.endsWith('/data/marina.json')),'no full rebuild after a slow download');
+    }
     await p.waitForFunction(before=>{
       const [m,s]=document.getElementById('clock').textContent.split(':').map(Number);
       return m*60+s<before;
