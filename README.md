@@ -12,7 +12,7 @@ Skyport includes a Marina Bay tour, drone racing and Baylight tower defence. All
 
 The race course fills the display. Tap the heat name to show or hide the invitation and standings. The panel opens when the first pilot joins and folds away when the race starts. Drag anywhere on the uncovered map to orbit, then select **Fit the course** to return to the bay.
 
-See the [Civic District rendering notes](docs/civic-district.md) for the street data, photograph references, comparison procedure and rendering checks.
+See the [landmark guide](docs/landmark-models.md) for direct flyover links, model references and verification steps. The [Civic District rendering notes](docs/civic-district.md) cover the street data, photograph references, comparison procedure and rendering checks.
 
 ## Baylight tower defence
 

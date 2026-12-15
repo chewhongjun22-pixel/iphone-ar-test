@@ -246,13 +246,13 @@ function promenade(data, solid, lights) {
       const pier=quay && mz>-19 && mz<182;
       solid.block(mx, 0.65, mz, len+.28, 1.32, pier ? 1.14 : quay ? 3.34 : central ? 6 : 3, angle,
         quay ? 0x9f9b8f : central ? 0xd2bca1 : 0x998e7e);
-      if (central) lights.block(mx, 1.36, mz, len, 0.15, quay?.25:1.2, angle, 0xffba72, 0.48);
+      if (central) lights.block(mx, 1.36, mz, len, 0.15, quay?.25:.32, angle, 0xffba72, 0.48);
       if (pier && mx>-689) continue;
       const count = Math.round(len / (central ? 27 : 55));
       for (let i = 0; i < count; i++) {
         const q = (i+0.5)/count, u = x+dx*q, v = z+dz*q;
-        solid.block(u, 2.94, v, quay?.16:.42, 3.56, quay?.16:.42, angle, 0x49515a);
-        lights.block(u, 4.75, v, quay?.57:1.5, quay?.32:1.02, quay?.57:1.5, angle, 0xffe0af, 1.45);
+        solid.block(u, 2.94, v, .16, 3.56, .16, angle, 0x49515a);
+        lights.block(u, 4.75, v, .56, .31, .56, angle, 0xffe0af, 1.45);
       }
     }
   }

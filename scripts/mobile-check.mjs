@@ -241,9 +241,12 @@ try {
     await visibleCity();
     console.log(engine+' restored the same flight after simulated graphics loss.');
   }
-  // Exercise both incoming links with real touch events. Pause the camera
+  // Exercise the chapter links with real touch events. Pause the camera
   // before iterating so a slow compositor cannot advance the chapter.
   for(const [key,title,next] of [
+    ['drone','DL-01','Marina Bay'],['helix','Helix Bridge','Singapore Flyer'],
+    ['gardens','Gardens by the Bay','SkyPark'],['artscience','ArtScience Museum','Esplanade'],
+    ['esplanade','Esplanade','Merlion Park'],['merlion','Merlion Park','Raffles Place'],
     ['skyline','Raffles Place','Fullerton Bay'],['fullerton','Fullerton Bay','Last light']
   ]){
     const link=new URL(url);

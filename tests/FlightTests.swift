@@ -198,6 +198,14 @@ private func verifyBayRace() {
     guard let course = BayCircuit.bundled else { preconditionFailure("Missing Circuit.json") }
     precondition(BayCircuit.grid?.count == 539760)
     precondition(course.gates.count == 7 && course.stops.last?.name == "Fullerton Bay")
+    precondition(course.stops.compactMap(\.frame).count == 5)
+    guard let fountain = course.stops.first(where: { $0.name == "Merlion Park" })?.frame else {
+        preconditionFailure("Missing Merlion camera frame")
+    }
+    let portrait = fountain.distance(aspect: 0.5, fieldOfView: 62, zoom: 1)
+    let landscape = fountain.distance(aspect: 2, fieldOfView: 74, zoom: 1)
+    precondition(portrait > 14 && portrait < 19 && landscape > 29 && landscape < 32)
+    precondition(fountain.distance(aspect: 0.5, fieldOfView: 62, zoom: 2.25) == 12)
     precondition(RaceInvite(code: "aB2345", name: "Pilot", create: false, gentle: false)?.code == "AB2345")
     precondition(RaceInvite(code: "a/b#cd", name: "Pilot", create: false, gentle: false) == nil)
     for gentle in [false, true] {

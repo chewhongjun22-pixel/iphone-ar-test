@@ -12,6 +12,8 @@ const hooks=registerHooks({resolve(key,ctx,next) {
 const T=await import('three');
 const { buildLandmarks }=await import('../public/js/landmarks.js');
 const { deckPoint, museumShelter }=await import('../public/js/signature.js');
+const { galleryProfile }=await import('../public/js/bay-galleries.js');
+const { chapters,tourPose,chapterTime,tourStart,mapStops }=await import('../public/js/cinema.js');
 const { isGroveLayer,isExpoStep }=await import('../public/js/city.js');
 hooks.deregister();
 const input=JSON.parse(readFileSync(asset('data/marina.json'),'utf8'));
@@ -24,7 +26,14 @@ test('The art pass preserves the Flyer, museum, grove and route anchors',()=>{
   assert.deepEqual(discs[0],[403.5,598.2,30,167]);
   assert.deepEqual(discs[13],[-28.9,233.4,43,62]);
   const grove=discs.slice(1,13);
-  assert.deepEqual(grove.map(row=>row[3]),[50,28,31,34,37,40,26,29,32,35,38,41]);
+  // The old random obstacle discs left two incompatible groves. The
+  // visible crown and the collision field now use each highest ring once.
+  const trees=bay.group.userData.grovePlan.mappedTrees;
+  assert.deepEqual(grove,trees.map(({x,z,h})=>[x,-z,.36*h,h]));
+  assert.deepEqual(trees.map(({x,z,h})=>[Math.round(x),Math.round(z),h]),[
+    [471,267,36],[519,185,45],[493,228,50],[515,259,41],[463,298,36],[545,166,41],
+    [547,249,41],[554,200,41],[537,221,41],[483,173,41],[455,188,41],[441,221,41]
+  ]);
   for(const [, ,radius,height] of grove)assert.equal(radius,height*.36);
   assert.deepEqual(bay.anchors.flyer.toArray(),[403.5,90,-598.2]);
   assert.deepEqual(bay.anchors.merlion.toArray(),[-562,12,-316.2]);
@@ -148,6 +157,9 @@ test('The Merlion is a single stone mesh and the stream meets its animated splas
   const foam=bay.group.getObjectByName('Merlion · pool of foam');
   const spray=bay.group.getObjectByName('Merlion · spray');
   assert.ok(stone.material.vertexColors && stone.geometry.index.count>10500);
+  stone.geometry.computeBoundingBox();
+  assert.ok(Math.abs(stone.geometry.boundingBox.max.y-2.31-8.6)<.01);
+  assert.ok(Math.abs(jet.geometry.parameters.path.getPoint(0).y-(2.31+6.47))<1e-5);
   assert.ok(jet.geometry.parameters.path.getPoint(1).distanceTo(foam.position)<.0001);
   assert.ok(foam.position.y>.35 && foam.position.y<.65);
   const shader=()=>({uniforms:{},vertexShader:T.ShaderLib.basic.vertexShader,
@@ -177,4 +189,70 @@ test('Both Esplanade shells have steel sunshades and a separate glass skin',()=>
     assert.ok(counts('solid',x,z)>500);
     assert.ok(counts('glass',x,z)>100);
   }
+});
+
+test('The lotus, Helix and both conservatories retain their individual silhouettes',()=>{
+  assert.equal(galleryProfile.length,10);
+  assert.equal(Math.max(...galleryProfile.map(([h])=>h)),60);
+  const heights=(key,filter)=>{
+    const pos=layer(key).geometry.attributes.position;
+    let max=-Infinity,min=Infinity;
+    for(let i=0;i<pos.count;i++){
+      if(!filter(pos.getX(i),pos.getZ(i)))continue;
+      max=Math.max(max,pos.getY(i));min=Math.min(min,pos.getY(i));
+    }
+    return [min,max];
+  };
+  const [,museum]=heights('solid',(x,z)=>Math.hypot(x+28.9,z+233.4)<42);
+  assert.ok(Math.abs(museum-60)<.07);
+  const [,flower]=heights('panes',x=>x<668),[,cloud]=heights('panes',x=>x>=668);
+  assert.ok(flower>35&&flower<38 && cloud>55&&cloud<58);
+  for(const key of ['leaf','panes']){
+    const {geometry:g,material:m}=layer(key);
+    assert.equal(g.attributes.position.count,g.attributes.uv.count);
+    assert.ok(m.map.generateMipmaps);
+  }
+  const [low,high]=heights('steel',()=>true);
+  assert.ok(low>2.8&&low<3.4 && high>13.7&&high<14.3);
+  assert.deepEqual(bay.anchors.helixA.toArray(),[85.2,8,-558.7]);
+  assert.deepEqual(bay.anchors.helixB.toArray(),[83.9,8,-253]);
+  bay.setNight(true);
+  assert.ok(layer('steel').material.emissive.b>.9);
+  bay.setNight(false);
+  assert.equal(layer('steel').material.emissive.getHex(),0);
+});
+
+test('Portrait Map Tour keeps both halls, the museum and the Merlion visible through each cut',()=>{
+  const points={
+    Esplanade:[[-511,20,-568],[-472,27,-599],[-452,24,-713],[-410,20,-674],[-389,10,-530]],
+    'ArtScience Museum':[[-29,59,-233],[-29,1,-233],[-62,26,-233],[4,26,-233]],
+    'Merlion Park':[[-562,10.91,-316.2],[-562,1.5,-316.2],[-560,8.7,-316.2]]
+  };
+  const cam=new T.PerspectiveCamera(),drone={mesh:{}};
+  for(const [name,sites] of Object.entries(points)){
+    const chapter=chapters.findIndex(c=>c[0]===name);
+    for(const [w,h] of [[320,606],[390,744],[430,932],[768,1024],[1366,768]]){
+      for(let i=0;i<13;i++){
+        const time=chapterTime(chapter)+chapters[chapter][1]*i/13;
+        assert.equal(tourPose(cam,drone,w,h,time,1/60).name,name);
+        cam.updateMatrixWorld(true);
+        for(const spot of sites){
+          const p=new T.Vector3(...spot).project(cam);
+          assert.ok(Math.abs(p.x)<.99&&Math.abs(p.y)<.99&&Math.abs(p.z)<1,
+            name+' '+w+'x'+h+' at '+i+' spot '+spot+' projected '+p.toArray());
+        }
+      }
+    }
+  }
+});
+
+test('all six model links reach their chapter and the phone shares the map framing',()=>{
+  for(const [id,name] of [
+    ['drone','DL-01'],['helix','Helix Bridge'],['gardens','Gardens by the Bay'],
+    ['artscience','ArtScience Museum'],['esplanade','Esplanade'],['merlion','Merlion Park']
+  ])assert.equal(chapters[tourStart(id)][0],name);
+  assert.equal(tourStart('constructor'),0);
+  const course=JSON.parse(readFileSync(new URL('../ios/Skyport/Circuit.json',import.meta.url)));
+  assert.deepEqual(course.stops,mapStops);
+  assert.equal(mapStops.filter(stop=>stop.frame).length,5);
 });

@@ -6,10 +6,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Finish codes are also consumed by the web fragment shader. The native
 // exporter needs only vertex colour and glow, so keep those separately.
 const paint=(hex,finish=1,glow=0)=>({colour:new T.Color(hex),finish,glow});
-const weave=paint(0x29374a,0), shell=paint(0x34445a), blue=paint(0x182338);
+const weave=paint(0x29374a,0), porcelain=paint(0xe0e2dc), blue=paint(0x182338);
 const alloy=paint(0x8797a9,2), titanium=paint(0x354359,2), copper=paint(0xcb6836,2);
 const rubber=paint(0x121824,3), inset=paint(0x070d15,3), trim=paint(0xffffff,4,1);
-const optic=paint(0x123552,5), white=paint(0xb5ebff,6,.5), red=paint(0xff3018,6,.5);
+const sensor=paint(0x193854,2), optic=paint(0x123552,5), white=paint(0xb5ebff,6,.5), red=paint(0xff3018,6,.5);
 const green=paint(0x29ffb0,6,.5), decal=paint(0x1d2a3d,7);
 const halfPi=Math.PI/2, yAxis=new T.Vector3(0,1,0);
 
@@ -17,11 +17,11 @@ const halfPi=Math.PI/2, yAxis=new T.Vector3(0,1,0);
 // both on the same mounting points when changing the motor bell dimensions.
 function lights(mounts){
   const marks=[
-    {x:0,y:.346,z:.682,w:.218,h:.03,mat:white,r:.146},
-    {x:0,y:.365,z:-.671,w:.365,h:.037,mat:red,r:.205}
+    {x:0,y:.307,z:.738,w:.221,h:.018,mat:white,r:.146},
+    {x:0,y:.31,z:-.759,w:.364,h:.028,mat:red,r:.205}
   ];
   for(const {x,z} of mounts)marks.push({
-    x,y:.377,z:z+Math.sign(z)*.171,w:.111,h:.027,r:.156,
+    x,y:.377,z:z+Math.sign(z)*.165,w:.105,h:.027,r:.156,
     mat:z>0?white:x>0?red:green
   });
   return marks;
@@ -81,7 +81,7 @@ export function coatGeometry(geometry,coating) {
       const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
       const side=Math.abs(n.getX(i))>.65, top=Math.abs(n.getY(i))>.65;
       const u=side?z:x,v=top?z:y;
-      uv.setXY(i,(u+v)*3.8,(u-v)*3.8);
+      uv.setXY(i,(u+v)*6.2,(u-v)*6.2);
     }
   }
   g.setAttribute('color',new T.BufferAttribute(colour,3));
@@ -100,147 +100,242 @@ export function buildShell(mounts,high){
   const box=(w,h,d,mat,x,y,z,r=0,ry=0,rx=0,rz=0)=>
     add(fillet(w,h,d,high?Math.min(r,w*.46,h*.46,d*.46):0),mat,x,y,z,ry,rx,rz);
   const cyl=(top,base,h,mat,x,y,z,segments=24,rx=0,rz=0)=>
-    add(new T.CylinderGeometry(top,base,h,high?segments:Math.min(segments,10)),mat,x,y,z,0,rx,rz);
+    add(new T.CylinderGeometry(top,base,h,high?segments:Math.min(segments,7)),mat,x,y,z,0,rx,rz);
   const rod=(a,b,r1,r2,mat,sides=10)=>{
     const p=new T.Vector3(...a),q=new T.Vector3(...b),v=q.clone().sub(p),mid=p.lerp(q,.5);
     const g=new T.CylinderGeometry(r2,r1,v.length(),high?sides:6);
     g.applyQuaternion(new T.Quaternion().setFromUnitVectors(yAxis,v.normalize()));
     add(g,mat,mid.x,mid.y,mid.z);
   };
-  const deck=(w,d,cut,depth,y,b,mat)=>{
-    const points=[[-w+cut,-d],[w-cut,-d],[w,-d+cut],[w,d-cut],
-      [w-cut,d],[-w+cut,d],[-w,d-cut],[-w,-d+cut]];
-    const shape=new T.Shape(points.map(([x,z])=>new T.Vector2(x,z)));
-    const g=new T.ExtrudeGeometry(shape,{depth,steps:1,bevelEnabled:high&&b>0,
-      bevelSegments:2,bevelSize:b,bevelThickness:b});
-    add(g,mat,0,y,0,0,-halfPi);
+  // Loft the fairing and spars through rounded cross-sections. One row
+  // gives Z, half-width, centre Y, top rise, bottom drop and lateral sweep.
+  // Partial skins follow the exact same stations as their underlying shell.
+  const loft=(rows,mat,options={})=>{
+    const {yaw=0,power=.68,arc,offset=0}=options;
+    const segments=high?(options.segments??20):arc?2:8;
+    const pos=[],uv=[],idx=[];
+    const unit=x=>Math.sign(x)*Math.abs(x)**power;
+    for(let i=0;i<rows.length;i++){
+      const [z,w,y,r,d=r,x=0]=rows[i];
+      const a=arc?arc(i,rows[i]):[-Math.PI,Math.PI];
+      const start=pos.length/3;
+      for(let j=0;j<=segments;j++){
+        const theta=a[0]+(a[1]-a[0])*j/segments;
+        const h=Math.cos(theta);
+        pos.push(x+(w+offset)*unit(Math.sin(theta)),y+((h<0?d:r)+offset)*unit(h),z);
+        uv.push(j/segments,i/(rows.length-1));
+        if(!i||!j)continue;
+        const last=start+j,k=last-segments-1;
+        idx.push(k-1,last-1,last,k-1,last,k);
+      }
+    }
+    if(!arc){
+      // Separate end caps give crisp shoulders at the motor seats.
+      for(const end of [0,rows.length-1]){
+        const k=pos.length/3;
+        for(let j=0;j<segments;j++){
+          const i=((segments+1)*end+j)*3;
+          pos.push(pos[i],pos[i+1],pos[i+2]);
+          uv.push(.5,.5);
+          if(j>1)idx.push(k,k+(end?j:j-1),k+(end?j-1:j));
+        }
+      }
+    }
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+    geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+    geo.setIndex(idx);geo.computeVertexNormals();
+    add(geo,mat,0,0,0,yaw);
   };
-  // A continuous orange gasket between the two carbon plates. The raised
-  // shoulders are separate so the black intake slots read from a chase view.
-  deck(.426,.63,.14,.093,.072,.021,weave);
-  deck(.434,.632,.14,.027,.188,.004,trim);
-  deck(.414,.615,.15,.061,.226,.014,blue);
-  deck(.385,.594,.17,.111,.300,.026,shell);
-  deck(.342,.539,.155,.051,.435,.023,weave);
-  box(.54,.206,.832,rubber,0,-.05,-.068,.049);
-  box(.442,.112,.37,blue,0,-.133,.33,.033);
-  box(.56,.109,.087,blue,0,.336,.613,.032);
-  box(.41,.041,.036,inset,0,.345,.662,.012);
-  box(.5,.114,.082,inset,0,.343,-.627,.025);
-  for(const l of lights(mounts))box(l.w,l.h,.022,l.mat,l.x,l.y,l.z,.009);
+  const stripe=(rows,mat,centre,width,yaw=0,offset=.004,segments=3)=>{
+    const arc=i=>{
+      const a=Array.isArray(centre)?centre[i]:centre;
+      return [a-width,a+width];
+    };
+    loft(rows,mat,{arc,yaw,offset,segments});
+  };
+
+  // The central carbon tub carries the battery and a floating ceramic
+  // shell. Both versions share these break lines, visible in a chase view.
+  const hull=[
+    [-.734,.188,.268,.093,.071],[-.68,.306,.245,.145,.113],
+    [-.508,.381,.214,.167,.195],[-.245,.404,.195,.147,.283],
+    [.069,.388,.184,.145,.322],[.32,.415,.203,.157,.253],
+    [.51,.392,.239,.106,.143],[.68,.281,.274,.066,.071],[.716,.212,.29,.04,.037]
+  ];
+  const cowl=[
+    [-.712,.211,.318,.066,.031],[-.66,.314,.332,.106,.048],
+    [-.49,.377,.34,.151,.066],[-.219,.401,.345,.194,.054],
+    [.067,.403,.349,.196,.058],[.305,.424,.356,.156,.049],
+    [.489,.416,.343,.122,.055],[.636,.341,.329,.082,.037],[.711,.237,.312,.043,.024]
+  ];
+  loft(hull,weave);
+  loft(cowl,porcelain);
+  if(high)loft([[-.568,.203,.018,.093,.123],[-.46,.297,.006,.142,.163],
+    [.113,.302,-.015,.117,.188],[.339,.225,.019,.137,.15]],rubber);
+  stripe(cowl,blue,0,.43,0,.007,8);
   for(const s of [-1,1]){
-    box(.072,.025,.68,trim,s*.267,.507,-.005,.01);
-    box(.042,.092,.61,blue,s*.406,.36,0,.015);
+    // Vary the stripe width across the shoulders to give the airframe a
+    // clear front and rear. In multiplayer the material takes the pilot ID.
+    stripe(cowl,trim,[.7,.676,.601,.58,.63,.794,.935,1.06,1.14].map(a=>a*s),.127);
+    stripe(cowl,trim,1.6*s,.19,0,.006);
+    if(high)stripe(hull,blue,1.41*s,.24);
+  }
+  // Rubber camera brow, paired forward sensors and flush signal lamps.
+  box(.448,.075,.046,inset,0,.306,.708,.019);
+  box(.482,.095,.058,inset,0,.302,-.721,.021);
+  for(const l of lights(mounts))box(l.w,l.h,.022,l.mat,l.x,l.y,l.z,.008);
+  for(const s of [-1,1]){
+    if(high)box(.129,.092,.065,blue,s*.24,.317,.679,.016,-s*.44);
+    cyl(.047,.055,.027,titanium,s*.235,.321,.701,20,halfPi);
+    if(high)cyl(.04,.043,.008,inset,s*.235,.321,.718,18,halfPi);
+    cyl(.031,.032,.009,sensor,s*.235,.321,.723,16,halfPi);
+    box(.188,.028,.038,trim,s*.213,.24,-.688,.005,-s*.51);
     if(!high)continue;
-    box(.018,.026,.425,titanium,s*.323,.494,-.057,.004);
-    box(.025,.028,.122,white,s*.422,.354,.212,.009);
-    box(.043,.041,.19,trim,s*.403,.4,.28,.008,0,-.09);
-    for(let j=0;j<3;j++)box(.019,.054,.023,inset,s*.426,.36,-.25+j*.053,0,0,-.32);
-    add(new T.PlaneGeometry(.242,.072),decal,s*.428,.361,.012,s*halfPi);
-    for(const z of [-.43,.43]){
-      cyl(.029,.029,.014,titanium,s*.212,.504,z,12);
-      cyl(.014,.014,.005,inset,s*.212,.513,z,6);
+    cyl(.006,.008,.003,white,s*.227,.33,.728,10,halfPi);
+    // Slim horizontal seam below the ceramic cover.
+    stripe(cowl,titanium,1.384*s,.027,0,.009,2);
+    stripe(cowl,rubber,1.807*s,.033,0,.009,2);
+    // Curved shoulder vents and a bayonet-style battery latch.
+    box(.027,.119,.366,rubber,s*.393,.222,-.122,.01);
+    for(let i=0;i<6;i++)box(.019,.086,.017,titanium,s*.41,.222,
+      -.245+i*.048,0,0,-.39);
+    box(.045,.041,.131,trim,s*.315,.058,-.124,.013);
+    box(.068,.131,.206,blue,s*.281,.018,-.12,.003);
+    box(.022,.015,.126,white,s*.423,.339,.252,.004,0,-.061);
+    box(.026,.088,.271,blue,s*.413,.365,.16,.01);
+    add(new T.PlaneGeometry(.211,.071),decal,s*.428,.364,.16,s*halfPi);
+    for(const z of [-.462,.393]){
+      cyl(.026,.025,.014,alloy,s*.244,.437,z,12);
+      cyl(.013,.013,.004,inset,s*.244,.445,z,6);
     }
-    // Lower battery pack retention bands and sockets.
-    box(.565,.196,.065,titanium,0,-.055,-.08+s*.245,.012);
-    box(.217,.051,.037,inset,s*.128,.313,-.663,.008);
-    for(let j=0;j<3;j++)box(.139,.008,.012,titanium,s*.128,.302+j*.016,-.685);
-    for(const z of [-.34,.34])box(.074,.074,.098,rubber,s*.44,.194,z,.018,s*Math.sign(z)*.78);
-    // Small hinged aerials seated at the rear of the enclosure.
-    rod([s*.166,.442,-.491],[s*.29,.627,-.772],.017,.009,titanium);
-    rod([s*.244,.56,-.664],[s*.317,.664,-.825],.022,.016,blue);
-    rod([s*.306,.648,-.8],[s*.318,.666,-.828],.017,.017,trim);
+    // Recessed rear radiator. The illuminated red bar sits above it.
+    box(.193,.082,.067,inset,s*.098,.193,-.681,.009);
+    for(let i=0;i<3;i++)box(.179,.009,.024,titanium,s*.098,.169+i*.023,-.72);
+    box(.083,.049,.069,alloy,s*.186,.355,-.694,.01);
+    // Short, swept aerials keep the plane of each rotor clear.
+    rod([s*.181,.358,-.698],[s*.217,.472,-.894],.029,.018,titanium);
+    rod([s*.203,.423,-.827],[s*.258,.53,-1.02],.031,.018,blue);
+    rod([s*.253,.52,-1.007],[s*.259,.532,-1.026],.019,.018,trim);
   }
   if(high){
-    box(.377,.025,.47,blue,0,.506,-.04,.01);
-    add(new T.PlaneGeometry(.351,.135),decal,0,.52,-.018,0,-halfPi);
-    for(let j=0;j<5;j++)box(.316,.01,.012,inset,0,.51,.263+j*.035);
-    // Rear battery meter, visible between the two aerials.
-    for(let j=0;j<4;j++)box(.044,.008,.024,j===3?blue:green,(j-1.5)*.065,.512,-.402);
+    // Matte service hatch on the spine and a legible vector wordmark.
+    box(.371,.019,.362,blue,0,.546,-.067,.008);
+    add(new T.PlaneGeometry(.319,.119),decal,0,.557,-.073,Math.PI,-halfPi);
+    for(let j=0;j<4;j++){
+      box(.043,.016,.023,j===3?rubber:green,(j-1.5)*.06,.515,-.418,.004,0,-.15);
+      box(.237,.017,.023,inset,0,.541-j*.008,.162+.046*j,.005,0,.128);
+    }
   }
-
-  // Suspended camera, with nested stepped rings and a coated front element.
-  const axis=.071;
-  box(.55,.079,.206,weave,0,.223,.643,.023);
+  // Suspended, three-axis survey camera. The gimbal hangs below the
+  // flight electronics and the lens sits inside a stepped focus collar.
+  const axis=-.016;
+  box(.456,.089,.33,weave,0,.182,.481,.023);
+  if(high)cyl(.181,.169,.074,titanium,0,.136,.515,24);
+  if(high)cyl(.164,.163,.048,rubber,0,.111,.525,24);
   for(const s of [-1,1]){
-    box(.078,.228,.185,shell,s*.244,.141,.671,.033);
-    cyl(.101,.101,.074,blue,s*.244,axis,.692,24,0,halfPi);
+    box(.072,.196,.273,blue,s*.269,.067,.562,.03,0,.27);
+    cyl(.112,.121,.081,titanium,s*.262,axis,.654,24,0,halfPi);
     if(high){
-      cyl(.072,.072,.022,titanium,s*.285,axis,.692,32,0,halfPi);
-      cyl(.055,.055,.023,trim,s*.293,axis,.692,24,0,halfPi);
-      cyl(.032,.032,.022,inset,s*.302,axis,.692,16,0,halfPi);
-      cyl(.019,.019,.015,alloy,s*.309,axis,.692,6,0,halfPi);
+      cyl(.094,.097,.016,rubber,s*.305,axis,.654,24,0,halfPi);
+      cyl(.073,.077,.023,porcelain,s*.318,axis,.654,24,0,halfPi);
+      cyl(.047,.05,.022,trim,s*.326,axis,.654,20,0,halfPi);
+      cyl(.031,.033,.017,blue,s*.334,axis,.654,16,0,halfPi);
+      cyl(.014,.014,.014,alloy,s*.341,axis,.654,6,0,halfPi);
     }
   }
-  box(.407,.339,.323,blue,0,axis,.682,.067);
-  const barrel=(r1,r2,h,z,mat)=>cyl(r1,r2,h,mat,0,axis,z,48,halfPi);
-  barrel(.153,.17,.074,.844,titanium);
-  barrel(.15,.15,.069,.909,rubber);
-  barrel(.142,.151,.021,.948,trim);
-  barrel(.129,.141,.019,.968,titanium);
-  barrel(.122,.127,.011,.983,inset);
+  box(.453,.385,.336,blue,0,axis,.637,.084);
+  const barrel=(r1,r2,h,z,mat)=>cyl(r1,r2,h,mat,0,axis,z,high?40:10,halfPi);
+  if(high)barrel(.182,.192,.064,.824,titanium);
+  barrel(.182,.182,high?.064:.119,high?.888:.861,rubber);
+  barrel(.176,.181,.015,.927,trim);
+  if(high)barrel(.161,.175,.025,.944,titanium);
+  barrel(.149,.162,high?.017:.069,.965,inset);
   if(high){
-    barrel(.111,.111,.006,.991,copper);
-    barrel(.101,.103,.006,.997,rubber);
-    for(let i=0;i<28;i++){
-      const a=i*Math.PI/14;
-      box(.012,.013,.052,titanium,Math.cos(a)*.15,axis+Math.sin(a)*.15,.911,0,0,0,a);
+    barrel(.144,.148,.008,.977,alloy);
+    barrel(.137,.141,.008,.985,blue);
+    barrel(.129,.132,.006,.992,copper);
+    barrel(.123,.125,.004,.997,rubber);
+    for(let j=0;j<32;j++){
+      const a=j*Math.PI/16;
+      box(.011,.009,.057,titanium,Math.cos(a)*.182,axis+Math.sin(a)*.182,.888,0,0,0,a);
     }
   }
-  add(new T.CircleGeometry(.096,high?48:16),optic,0,axis,1.001);
+  add(new T.CircleGeometry(high?.12:.145,high?48:16),optic,0,axis,1.001);
 
-  for(const mount of mounts){
-    const {x,z}=mount,sx=Math.sign(x),sz=Math.sign(z);
+  for(const {x,z} of mounts){
+    const sx=Math.sign(x),sz=Math.sign(z);
     const yaw=Math.atan2(x,z),span=Math.hypot(x,z);
-    const arm=(w,h,d,mat,t,y,r=0,lane=0)=>box(w,h,d,mat,
-      t*x+lane*z/span,y,t*z-lane*x/span,r,yaw);
-    arm(.191,.129,span*.65,weave,.651,.15,.029);
-    arm(.265,.16,.225,blue,.408,.161,.028);
-    arm(.255,.174,.045,trim,.481,.164,.011);
-    arm(.252,.156,.231,blue,.91,.167,.024);
-    arm(.181,.075,.325,titanium,.661,.235,.014);
-    arm(.205,.03,.246,weave,.659,.285,.011);
+    // Sweep opposite pairs away from the body centre, then turn the arms
+    // back onto the established motor axes. The same stations support both
+    // the graphite spar and the removable upper fairing.
+    const sign=-sx*sz;
+    const spar=[
+      [.341*span,.153,.191,.135,.101,0],
+      [.428*span,.134,.179,.136,.092,sign*.046],
+      [.528*span,.105,.169,.114,.081,sign*.091],
+      [.704*span,.085,.173,.091,.07,sign*.099],
+      [.843*span,.106,.194,.089,.071,sign*.047],
+      [.947*span,.134,.209,.055,.085,0],
+      [span,.141,.2,.07,.082,0]
+    ];
+    loft(high?spar:[spar[0],spar[2],spar[3],spar[5]],weave,{yaw,power:.65,segments:14});
+    const shoulder=spar.slice(0,4);
+    stripe(shoulder,porcelain,0,1.286,yaw,high?.012:.024,8);
+    stripe(spar.slice(1,6),trim,-sign*.47,.207,yaw,high?.019:.036,3);
     if(high){
-      arm(.041,.011,.614,trim,.681,.22,.004,.058);
-      for(const lane of [-.082,.082]){
-        arm(.015,.022,.31,alloy,.66,.26,.004,lane);
-        arm(.025,.018,.201,trim,.65,.298,.004,lane);
+      stripe(spar.slice(1,4),inset,sign*.54,.196,yaw,.014,3);
+      stripe(spar.slice(3),alloy,sign*1.19,.11,yaw,.006);
+      const cap=(w,h,d,mat,t,y,lane)=>box(w,h,d,mat,t*x+lane*z/span,
+        y,t*z-lane*x/span,0,yaw,.1);
+      for(let k=0;k<4;k++)cap(.036,.011,.012,rubber,.529+k*.034,.286-.0047*k,sign*.144);
+      for(const k of [1,4]){
+        const [dist,,cy,top,,lane]=spar[k];
+        const a=(dist*x+lane*z)/span,b=(dist*z-lane*x)/span;
+        cyl(.023,.023,.012,titanium,a,cy+top+.014,b,10);
+        cyl(.01,.01,.005,inset,a,cy+top+.021,b,6);
       }
-      for(let k=0;k<5;k++)arm(.116,.02,.014,inset,.602+k*.026,.301);
-      for(const t of [.369,.436]){
-        cyl(.026,.026,.018,alloy,t*x,.247,t*z,12);
-        cyl(.013,.013,.005,inset,t*x,.258,t*z,6);
-      }
+      // The lower fork leaves a sliver of sky visible below the swept arm.
+      rod([x*.399,.082,z*.398],[x*.905,.121,z*.891],.034,.026,titanium);
     }
-    // Soft feet and swept bracing, meeting the arm at a broad rubber boss.
-    arm(.165,.082,.149,rubber,.745,.064,.018);
-    rod([.741*x,.048,.741*z],[.836*x,-.371,.806*z],.065,.034,weave);
+    // Tapered struts and short compliant landing pads.
+    const knee=[.806*x,-.218,.831*z],foot=[.869*x,-.338,.883*z];
+    rod([.694*x,.143,.729*z],high?knee:foot,.061,.028,weave);
+    if(high)rod(knee,foot,.029,.034,titanium);
     if(high){
-      rod([.627*x,.087,.627*z],[.782*x,-.37,.785*z],.022,.018,titanium);
-      rod([.799*x,-.205,.781*z],[.808*x,-.255,.789*z],.052,.049,trim);
+      rod([x*.808,.15,z*.859],knee,.021,.014,titanium);
+      rod(knee,[.822*x,-.251,.845*z],.036,.035,trim);
     }
-    box(.283,.063,.127,rubber,.82*x,-.377,.8*z,.02,-sx*sz*.34);
-    // Motor bells, copper windings, knurled edges and recessed prop fasteners.
-    cyl(.185,.117,.106,titanium,x,.155,z);
-    cyl(.177,.181,.058,blue,x,.222,z);
-    cyl(.155,.155,.102,copper,x,.288,z,32);
-    cyl(.169,.173,.081,blue,x,.365,z,32);
-    cyl(.125,.168,.045,titanium,x,.426,z,32);
-    cyl(.069,.094,.071,alloy,x,.475,z,24);
-    cyl(.037,.044,.039,rubber,x,.523,z,6);
-    cyl(.175,.175,.019,trim,x,.35,z,32);
-    cyl(.128,.11,.031,sz>0?white:sx>0?red:green,x,.106,z,24);
-    if(!high)continue;
-    cyl(.183,.187,.014,alloy,x,.207,z,32);
-    cyl(.166,.167,.012,alloy,x,.402,z,32);
-    cyl(.047,.047,.009,trim,x,.515,z,16);
-    cyl(.021,.021,.012,titanium,x,.543,z,6);
-    for(let j=0;j<16;j++){
-      const a=j*Math.PI/8,dx=Math.sin(a),dz=Math.cos(a);
-      box(.025,.084,.022,blue,x+dx*.155,.287,z+dz*.155,0,a,0,.16);
-      if(j%2===0)box(.023,.01,.04,inset,x+dx*.11,.448,z+dz*.11,0,a);
+    box(.196,.046,.089,rubber,foot[0],-.349,foot[2],.018,-sx*sz*.32);
+
+    // Compact, machined motor bells. Fine details sit on the pilot asset
+    // only. Even the distant fleet keeps the colour ring and status light.
+    if(!high){
+      cyl(.166,.123,.212,blue,x,.216,z);
+      cyl(.172,.172,.042,trim,x,.331,z);
+      cyl(.093,.168,.127,titanium,x,.416,z);
+      continue;
     }
-    for(let j=0;j<3;j++)cyl(.156,.156,.007,j===1?alloy:titanium,x,.258+j*.03,z,32);
+    cyl(.163,.106,.096,titanium,x,.154,z);
+    cyl(.159,.162,.046,blue,x,.221,z);
+    cyl(.149,.152,.097,copper,x,.286,z,28);
+    cyl(.166,.167,.082,weave,x,.365,z,28);
+    cyl(.105,.163,.043,titanium,x,.427,z,24);
+    cyl(.064,.087,.061,alloy,x,.469,z,22);
+    cyl(.036,.041,.031,rubber,x,.505,z,6);
+    cyl(.169,.169,.019,trim,x,.335,z,28);
+    cyl(.101,.097,.015,sz>0?white:sx>0?red:green,x,.107,z,20);
+    cyl(.166,.166,.01,alloy,x,.208,z,28);
+    cyl(.163,.165,.01,alloy,x,.405,z,28);
+    cyl(.078,.082,.018,rubber,x,.478,z,22);
+    cyl(.043,.045,.011,trim,x,.505,z,16);
+    cyl(.024,.024,.01,titanium,x,.524,z,6);
+    for(let j=0;j<14;j++){
+      const a=j*Math.PI/7,dx=Math.sin(a),dz=Math.cos(a);
+      box(.035,.086,.022,blue,x+dx*.15,.286,z+dz*.15,0,a,0,.22);
+      if(j%2===0)box(.027,.009,.042,inset,x+dx*.121,.436,z+dz*.121,0,a,.58);
+    }
+    for(let j=0;j<3;j++)cyl(.152,.152,.006,j===1?alloy:titanium,x,.254+j*.029,z,22);
   }
   const geometry=mergeGeometries(parts);
   for(const part of parts)part.dispose();

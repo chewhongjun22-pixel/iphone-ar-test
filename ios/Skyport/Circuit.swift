@@ -12,6 +12,16 @@ struct BayCircuit: Decodable {
         let name: String
     }
     struct Stop: Decodable {
+        // The shared map tour specifies a footprint in city metres. SceneKit
+        // uses a horizontal lens, while the web renderer uses a vertical lens.
+        struct Frame: Decodable {
+            let width, height, elevation: Float
+            func distance(aspect: Float, fieldOfView: Float, zoom: Float) -> Float {
+                let span = max(width, height * aspect)
+                return max(12, span / (2 * tan(fieldOfView * .pi / 360) * zoom))
+            }
+        }
+        let frame: Frame?
         let name: String
         let x, y, z, yaw: Float
         var center: SIMD3<Float> { SIMD3(x, y, z) }

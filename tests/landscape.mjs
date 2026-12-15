@@ -203,7 +203,12 @@ test('flower beds follow the trellises and leave the west canal open',()=>{
   const plan=buildLandmarks(data,field).group.userData.grovePlan;
   const batch=city.addGrove(plan);
   assert.equal(batch,city.addGrove(plan));
-  assert.equal(batch.userData.trunks,plan.mappedTrees.length+plan.trees.length);
+  assert.equal(batch.userData.trunks,12);
+  assert.equal(batch.userData.trunks,plan.mappedTrees.length);
+  assert.equal(field.at(490,197),0,'the obsolete central Supertree should not block the path');
+  for(const {x,z,h} of plan.mappedTrees)assert.equal(field.at(x,z),h);
+  assert.equal(city.field.at(727,18),58,'Cloud Forest flight clearance');
+  assert.ok(city.field.at(571,-55)>=38,'Flower Dome flight clearance');
   assert.ok(batch.userData.beds>batch.userData.trunks);
   const {geometry}=batch;
   assert.ok(geometry.index.count/3<20000);

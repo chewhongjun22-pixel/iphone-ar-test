@@ -27,6 +27,34 @@ function map(name, size, pixel) {
   return t;
 }
 
+// One small tile for all twelve vertical gardens. Fine leaves use mipmaps
+// rather than individual geometry or unfiltered noise in the pixel shader.
+export function livingWall(){
+  return map('Supertree · vertical gardens',128,(u,v,x,y)=>{
+    const cluster=.24*sin(TAU*(u*5+v))+.18*sin(TAU*(v*5+u*3))+.11*cos(TAU*(u*2-v*4));
+    const light=hash(947*x+y)*.56+hash(Math.floor(x/3)*617+Math.floor(y/4))*.35;
+    const gain=sat(.084+light*.84+cluster);
+    const bloom=cluster<-.15&&light>.695;
+    return bloom?[.96,.17,.49]:[gain*.87,gain,.44*gain];
+  });
+}
+
+// Aluminium mullions, smaller cross-braces and bands of retractable
+// shades repeat below the conservatory ribs. Use filtered UVs at altitude.
+export function paneGrid(){
+  const texture=map('Gardens · glazing bars',256,(u,v,x,y)=>{
+    const i=x%32,j=y%32;
+    if(i===0||j===0)return [.97,.98,.99];
+    if(i===1||j===1)return [.21,.26,.32];
+    const z=hash(floor(x/32)+13*floor(y/32));
+    const screen=hash(floor(x/32)+31*floor(y/96))>.815;
+    const tint=screen?.953:.51+.34*z;
+    return [tint*.88,tint,tint*.99];
+  });
+  texture.repeat.set(8,6);
+  return texture;
+}
+
 // Sixteen different suites. Red stores the interior light field, green is
 // reflected glass, blue stores glazing occlusion at the aluminium frames.
 function suite(s,t) {
@@ -80,13 +108,14 @@ function pool(u,v) {
 // suitable for the native bake, which never executes the shader additions.
 export function glaze(material, dusk, hotel=false) {
   if (hotel) material.map=map('Sands · curtain and suite atlas',512,suite);
-  material.customProgramCacheKey=()=>hotel?'bay-suites-v5':'bay-glazing-v5';
+  const grid=!!material.map&&!hotel;
+  material.customProgramCacheKey=()=>hotel?'bay-suites-v5':grid?'bay-roof-panes-v1':'bay-glazing-v5';
   material.onBeforeCompile=shader=>{
     shader.uniforms.uBayDusk=dusk;
     shader.uniforms.weather={value:weatherMap()};
     shader.fragmentShader=sunSky+'\nuniform float uBayDusk;\n'+shader.fragmentShader;
     if (hotel) shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>','');
-    const interior=hotel?`
+    let interior=hotel?`
       vec3 suiteTex=texture2D(map,vMapUv).rgb;
       float occupied=step(.55,diffuseColor.r);
       float farRoom=smoothstep(330.0,1100.0,length(vViewPosition));
@@ -124,6 +153,14 @@ export function glaze(material, dusk, hotel=false) {
       vec3 frosted=vec3(.33,.397,.408)*mix(1.,.15,uBayDusk);
       outgoingLight=mix(outgoingLight*mix(.49,.76,uBayDusk)+bayReflection,
         frosted+.17*bayReflection,smoothstep(.5,.7,diffuseColor.r));
+    `;
+    if(grid)interior+=`
+      // The ribs are geometry. Only the much smaller mullions and shade
+      // patterns use the filtered grid, including on the reflected sky.
+      vec3 panel=sampledDiffuseColor.rgb;
+      float frame=smoothstep(.858,.965,panel.r);
+      outgoingLight=outgoingLight*(.62+.44*panel.g);
+      outgoingLight=mix(outgoingLight,vec3(.71,.78,.77)*(.96-.71*uBayDusk),frame*.79);
     `;
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       vec3 bayEye=normalize(vViewPosition);

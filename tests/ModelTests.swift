@@ -34,7 +34,12 @@ struct ModelTests {
                 precondition(minX < -1500 && maxX > 1500 && minZ < -1300 && maxZ > 1300)
                 precondition(triangles > 100_000)
             } else {
-                precondition(triangles > 5000)
+                precondition(Set(model.batches.map(\.id)) == [16, 17, 18, 19, 20, 21])
+                let fleet = model.batches.filter { $0.id >= 20 }.reduce(0) { $0 + $1.indices.count / 12 }
+                precondition(fleet > 500 && fleet <= 2000 && triangles - fleet > 5000)
+                var incomplete = data
+                incomplete[4] = 4
+                precondition((try? ModelPacket(data: incomplete)) == nil)
                 precondition(model.hubs.allSatisfy { abs($0.x) > 7 && abs($0.z) > 5 })
             }
             print(name, "OK", triangles, "unique triangles,", model.batches.count, "batches")

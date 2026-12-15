@@ -1,7 +1,7 @@
 // One static mesh for the visible street canopy and the gardens. This layer
 // uses the same polygon data in the WebGL scene and the SceneKit bake.
 import * as T from 'three';
-import { onPadang } from './civic.js';
+import { onPadang, onHelixApproach } from './civic.js';
 import { trees as surveyed } from './civic-plan.js';
 import { canopy } from './canopy.js';
 const range=flat=>{
@@ -332,7 +332,7 @@ export function* plantLayers(group,data,field,terrain,globals) {
     const reserve=Math.hypot((x-490)*.83,(z-215)*1.16)<91;
     const vertices=position.length/3,faces=indices.length,low=silhouette.length;
     (palm?palmTree:rainTree)(site,rand()*tau);
-    if(reserve){
+    if(reserve||onHelixApproach(x,z)){
       position.length=colours.length=vertices*3;
       foliage.length=vertices*2;
       indices.length=faces;

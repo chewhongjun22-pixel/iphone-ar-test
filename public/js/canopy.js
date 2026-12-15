@@ -1,7 +1,8 @@
 // Fine foliage between the modelled trees. A shared cutout atlas keeps a
 // bay-wide layer of interlocking crowns to one draw, two triangles per tree.
 import * as T from 'three';
-import {civicGroves,onPadang} from './civic.js';
+import {groveSites} from './gardens.js';
+import {civicGroves,onPadang,onHelixApproach} from './civic.js';
 
 function stream(seed) {
   return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
@@ -85,7 +86,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     if(shore.data[texel+3]||shore.data[texel]>222||field.at(x,z)>0)return;
     // The grove adds its own flower beds and Supertree discs after the
     // district is built. Leave room for the outermost trellises as well.
-    if(Math.hypot(x+29,z+233)<54 || Math.hypot((x-502)*1.17,z-215)<169 ||
+    if(Math.hypot(x+29,z+233)<54 || (kind!=='rainforest'&&Math.hypot((x-502)*1.17,z-215)<169) ||
        Math.hypot(x-135,z-146)<37 || Math.hypot(x+563,z+316)<21)return;
     const curb=clearance(x,z);
     if(kind==='road'&&(curb<2.6||curb>8.3))return;
@@ -103,7 +104,7 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     // Esplanade foyer. The survey points retain priority over infill.
     const arts=district&&x>-537&&x<-228&&z>-817&&z<-568;
     if(arts&&kind!=='survey'&&Math.sin(x*.078+z*.047)+Math.sin(z*.27-x*.038)<-.38)return;
-    const radius=Math.min(2.65+random()*3.56+(arts?2.63:spreading?5.85:district?3.49:mature?3.45:cbd?1.82:0),
+    const radius=Math.min(2.65+(kind==='rainforest'?2.54:0)+random()*3.56+(arts?2.63:spreading?5.85:district?3.49:mature?3.45:cbd?1.82:0),
       curb+(spreading?4.7:district?3.9:mature?2.6:cbd?1.72:.6));
     if(radius<2.25||field.maxAround(x,z,4)>0)return;
     const height=Math.min(9.72,3.66+.76*radius+random()*1.85);
@@ -119,9 +120,17 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
       paint.g=Math.min(.228,paint.g*(1.34+.48*sunlit)+.028);
       paint.b=paint.b*(.87+.31*sunlit)+.0082;
     }
-    centres.push(x,height,z,radius);
+    // Keep the lower canopy along the stage steps and the open colonnade.
+    // Limits are applied after the random draws to preserve nearby stands.
+    if(onHelixApproach(x,z)){random();grid[cell]=1;return;}
+    const foyer=x>-536&&x<-428&&z>-570&&z<-528;
+    const stage=x>-428&&x<-344&&z>-575&&z<-513;
+    const w=foyer?Math.min(radius,3.05):stage?Math.min(radius,4.33):radius;
+    const h=foyer?height*.54:stage?height*.75:height;
+    if(kind==='rainforest')paint.multiplyScalar(.64);
+    centres.push(x,h,z,w);
     tones.push(paint.r,paint.g,paint.b,Math.floor(random()*4));
-    terrain.tree(x,z,radius*.97,height+Math.max(0,radius-5)*1.47);
+    terrain.tree(x,z,w*.97,h+Math.max(0,w-5)*1.47);
     grid[cell]=1;
   }
   civicGroves(plant,random);
@@ -190,6 +199,19 @@ export function canopy(group,data,field,terrain,globals,clearance,pathClear,park
     }
   }
 
+  // Clusters of tropical planting around the grove. Preserve the oval
+  // footpath, the central lawn and the radial link to the conservatories.
+  const crowns=groveSites(data.buildings);
+  for(let z=64;z<384;z+=4.9)for(let x=356;x<647;x+=5.4){
+    const u=x+random()*5,v=z+random()*5;
+    if(Math.hypot((u-502)*1.17,v-215)>169)continue;
+    const r=Math.hypot((u-490)*.83,(v-215)*1.16);
+    if(Math.abs(r-94)<6||Math.abs(u-502+(v-153)*.6)<5)continue;
+    if(r<80&&Math.cos(u*.16+v*.09)+Math.sin(v*.19-u*.071)<.25)continue;
+    // Keep crown centres outside the same 4 m cells as the Supertrees.
+    if(crowns.some(t=>Math.hypot(u-t.x,v-t.z)<t.h*.36+field.cell))continue;
+    if(pathClear(u,v,false))plant(u,v,'rainforest');
+  }
   const geometry=new T.InstancedBufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
   geometry.setIndex([0,1,2,0,2,3]);

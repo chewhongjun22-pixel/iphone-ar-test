@@ -233,6 +233,15 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   }
   setQuality(globalThis.skyportQuality||requested);
   function render(t,idle=false){
+    // Context loss is immediate, but the browser delivers its event in a
+    // later task. Three may still try to read a shader log in that gap.
+    // Do not let that one failed draw kill the animation loop for good.
+    const gl=renderer.getContext();
+    if(gl.isContextLost())return;
+    try{ draw(t,idle) }
+    catch(error){ if(!gl.isContextLost())throw error }
+  }
+  function draw(t,idle){
     if(globalThis.skyportQuality&&profile.name!==globalThis.skyportQuality)setQuality(globalThis.skyportQuality);
     const sampled=monitor.begin(idle);
     if(budget.mirror&&!onTable&&!mirror)mirror=city.installReflections(renderer,scene,camera);

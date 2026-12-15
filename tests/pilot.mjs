@@ -52,6 +52,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   const queue=[],handlers={},connections=[],storage=new Map();
   let camera,scene,frames=0,mediaRequests=0,allocations=0,viewport;
   const fence={},gpuCalls=[];
+  let contextLost=false,loseDuringDraw=false;
   class Renderer{
     constructor({canvas}){assert.equal(canvas,$('sky'));this.domElement=canvas}
     setDrawingBufferSize(w,h,dpr){
@@ -72,6 +73,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     getContext(){
       return {
         SYNC_GPU_COMMANDS_COMPLETE:37143,TIMEOUT_EXPIRED:37147,
+        isContextLost:()=>contextLost,
         fenceSync(condition,flags){
           assert.equal(condition,this.SYNC_GPU_COMMANDS_COMPLETE);assert.equal(flags,0);
           gpuCalls.push('fence');return fence;
@@ -86,6 +88,12 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     }
     setClearAlpha(){}
     render(s,c){
+      assert.ok(!contextLost,'no shader queries after loss, even before event delivery');
+      if(loseDuringDraw){
+        loseDuringDraw=false;
+        contextLost=true;
+        throw new TypeError('Driver returned a null shader log during loss');
+      }
       scene=s;camera=c;frames++;
       camera.updateMatrixWorld();
       assert.ok(camera.projectionMatrix.elements.every(Number.isFinite));
@@ -219,6 +227,12 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal(mediaRequests,0);
     const before=frames;
     const objective=$('objective').textContent;
+    // Chromium can lose graphics mid-draw, before the loss event
+    // interrupts the frame queue. Recovery must not require a reload.
+    loseDuringDraw=true;
+    queue.shift()(now+=16);
+    assert.ok(contextLost);
+    queue.shift()(now+=16);
     let prevent=false;
     $('sky').onwebglcontextlost({preventDefault(){prevent=true}});
     assert.equal(prevent,true);
@@ -227,6 +241,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     for(let i=0;i<3;i++)queue.shift()(now+=50);
     assert.equal(frames,before,'no rendering into a lost context');
     viewport=undefined;
+    contextLost=false;
     $('sky').onwebglcontextrestored();
     step();
     assert.equal($('restoreScene').open,false);

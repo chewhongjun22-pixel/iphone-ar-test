@@ -85,7 +85,11 @@ export const bodyFragment = /* glsl */ `
     #ifdef FLEET
       shade+=vec3(.36,.5,.75)*rim*.26+metal*sky*.09;
     #else
-      float gloss=(.045+.23*metal+.015*trim)*(1.-.85*rubber);
+      float satin=1.-step(.4,abs(kind-1.));
+      float gloss=(.045+.23*metal+.015*trim+.052*satin)*(1.-.85*rubber);
+      // Retain a cool shadow under the warm pearl shoulders.
+      float shoulder=satin*smoothstep(.53,.91,vC.r);
+      shade*=mix(vec3(1.),vec3(.81,.81,.77),shoulder);
       float strength=gloss*(.48+.52*grain)+rim*(.215+.24*metal-.17*rubber);
       vec3 reflected=bayReflection(R,metal);
       vec3 specColour=mix(vec3(1.),mix(vec3(.27),base, .78),metal);
@@ -100,11 +104,16 @@ export const bodyFragment = /* glsl */ `
         float r=length(uv);
         vec3 tint=mix(vec3(.025,.18,.29),vec3(.095,.055,.19),smoothstep(.42,.96,r));
         float iris=smoothstep(.31,.36,r)*(1.-smoothstep(.76,.99,r));
-        vec3 glass=vec3(.004,.009,.024)+tint*iris*(.75+.20*sin(r*82.));
+        float grooves=(1.-smoothstep(.028,.114,fwidth(r)))*sin(r*82.);
+        vec3 glass=vec3(.004,.009,.024)+tint*iris*(.49+.12*grooves);
         float glint=1.-smoothstep(.055,.11,length(uv-vec2(-.28,.31)));
         float softbox=1.-smoothstep(.014,.07,abs(r-.69));
         shade=glass+glint*vec3(.8,.93,1.)+softbox*max(0.,uv.y)*vec3(.27,.78,.9);
-        shade+=reflected*vec3(.07,.13,.2)*(.45+rim);
+        vec3 bubble=reflect(-V,normalize(N+vec3(.33*uv,.0)));
+        float skyLine=smoothstep(.06,.175,bubble.y);
+        shade+=bayReflection(bubble,.91)*vec3(.055,.13,.2)*(.16+.41*skyLine+rim);
+        float arc=(1.-smoothstep(.012,.053,abs(r-.85)))*max(0.,uv.x-uv.y);
+        shade+=vec3(.07,.19,.47)*arc;
       }
     #endif
     shade*=mix(vec3(1.),vec3(1.08,.74,.52),trim*smoothstep(.25,.82,uAccent.r-uAccent.b));
@@ -175,25 +184,28 @@ export const discFragment = /* glsl */ `
   void main(){
     float r=length(vDisc);
     float edge=max(.009,min(.085,fwidth(r)));
-    float a=atan(vDisc.y,vDisc.x+.00001)+uPhase-.22*r;
     float speed=smoothstep(.18,.84,uSpeed);
-    float blade=.5+.5*cos(2.*a);
-    float arc=pow(blade,12.-6.*speed);
-    float body=smoothstep(.11,.27,r)*(1.-smoothstep(.84,1.,r));
-    float tip=smoothstep(.84-edge,.86+edge,r)*(1.-smoothstep(.927-edge,.962+edge,r));
+    float a=atan(vDisc.y,vDisc.x+.00001)+uPhase-.41*r*r;
+    // Smooth the paired blades over the shutter angle. Tip paint is
+    // strongest during a blade pass and fades as motor speed rises.
+    float sweep=abs(sin(a));
+    float arc=1.-smoothstep(.012,.31+.57*speed+edge,sweep);
+    float body=smoothstep(.095,.21,r)*(1.-smoothstep(.86,1.,r));
+    float tip=smoothstep(.826-edge,.887+edge,r)*(1.-smoothstep(.938-edge,.982+edge,r));
     float line=1.-smoothstep(.006,.018+edge,abs(r-.965));
-    float glint=.5+.5*cos(2.*a+.85);
-    vec3 blurred=mix(vec3(.019,.038,.068),vec3(.38,.52,.68),speed*.23);
-    vec3 ink=mix(blurred,uAccent*vec3(.92,.7,.5),tip);
-    ink+=line*vec3(.37,.48,.61);
-    float alpha=body*(.063+.082*speed+arc*.32)+tip*(.125+glint*.34)+line*(.18+arc*.27);
+    float glint=pow(.5+.5*cos(2.*a+.85),4.);
+    vec3 blurred=mix(vec3(.013,.025,.053),vec3(.38,.52,.68),.08*speed+.21*glint);
+    vec3 ink=mix(blurred,uAccent*vec3(.99,.86,.73),tip*(.63+.37*arc));
+    ink+=line*vec3(.44,.49,.54)*(.4+.6*glint);
+    float alpha=body*(.067+.066*speed+arc*(.42-.33*speed));
+    alpha+=tip*(.068+arc*(.56-.38*speed))+.12*line*glint;
     if(uTablePilot){
       // Keep the motor and two moving tips readable at miniature scale.
       // The bay remains visible through most of the spinning disc.
       float band=smoothstep(.67-edge,.92+edge,r);
       vec3 rim=mix(uAccent,vec3(1.),.04+.61*glint*glint);
       ink=mix(vec3(.006,.015,.029),rim,band);
-      alpha=mix(.35+.20*arc,.72+.22*glint,band);
+      alpha=mix(.28+.22*arc,.53+.31*glint,band);
     }
     gl_FragColor=vec4(ink,alpha*smoothstep(.09,.47,uSpeed));
     #include <colorspace_fragment>

@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 import {raceGates,raceStart,raceColors,raceLanes} from '../public/js/race.js';
-import {chapters} from '../public/js/cinema.js';
+import {mapStops as stops} from '../public/js/cinema.js';
 import {encodeField} from '../cloud/terrain.mjs';
 import {fields,lawns,walks} from '../public/js/civic-plan.js';
 import { makeTextures } from './materials.mjs';
@@ -43,10 +43,6 @@ city.setStyle('day');
 const landmarks = buildLandmarks(data, city.field);
 city.addGrove?.(landmarks.group.userData.grovePlan);
 landmarks.setNight(false);
-const stops=chapters.slice(1,-1).map(([name,,from,to],i)=>{
-  const [x,,z,tx,ty,tz]=from.map((n,k)=>(n+to[k])/2);
-  return {name,x:i?tx:0,y:i?ty:55,z:i?tz:0,yaw:i?Math.atan2(x-tx,z-tz):1.26};
-});
 const course={gates:raceGates,start:raceStart,colors:raceColors.map(s=>parseInt(s.slice(1),16)),
   lanes:raceLanes,stops,field:encodeField(city.field)};
 writeFileSync(new URL('Circuit.json',destination),JSON.stringify(course));
@@ -58,7 +54,7 @@ const grain = new T.Color();
 const normalMatrix = new T.Matrix3();
 const transform = new T.Matrix4();
 const instanceColor = new T.Color();
-const strides = new Map([[1, 7], [2, 9], [3, 5], [4, 5], [16, 10], [17, 6], [18, 10], [19, 6]]);
+const strides = new Map([[1, 7], [2, 9], [3, 5], [4, 5], [16, 10], [17, 6], [18, 10], [19, 6], [20, 10], [21, 6]]);
 const cityBatches = new Map(), airframe = new Map();
 function batch(collection, id) {
   if (!collection.has(id)) collection.set(id, { id, stride: strides.get(id), values: [], indices: [] });
@@ -220,7 +216,11 @@ blades.computeBoundingSphere();
 const scale = 12 / (Math.abs(rotors[0].blades.position.x) + blades.boundingSphere.radius);
 const hubs = rotors.flatMap(({ blades }) => blades.position.clone().multiplyScalar(scale).toArray());
 assert.equal(hubs.length, 12);
-for (const [part, geo] of [frame.children[0].geometry, blades].entries()) {
+// Bake one light shell for all remote pilots. Its motor centres, scale and
+// colour split are identical to the detailed aircraft's.
+const fleet = makeDroneMesh(0xff7a45, false).userData;
+assert.deepEqual(fleet.rotors.flatMap(r => r.blades.position.clone().multiplyScalar(scale).toArray()), hubs);
+for (const [part, geo] of [frame.children[0].geometry, blades, fleet.frame.children[0].geometry].entries()) {
   const { position, normal, glow, color } = geo.attributes;
   assert(!geo.index);
   const welded = new Map();
@@ -264,7 +264,7 @@ function write(name, batches, centers = []) {
   writeFileSync(new URL(name, destination), bytes);
 }
 assert.deepEqual([...cityBatches.keys()].sort(), [1, 2, 3, 4]);
-assert.deepEqual([...airframe.keys()].sort(), [16, 17, 18, 19]);
+assert.deepEqual([...airframe.keys()].sort(), [16, 17, 18, 19, 20, 21]);
 write('Marina.bin', cityBatches);
 write('DL01.bin', airframe, hubs);
 makeTextures(destination);

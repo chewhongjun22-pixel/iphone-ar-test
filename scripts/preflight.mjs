@@ -99,15 +99,18 @@ function verifyModel(name) {
   let pos=0, triangles=0, minX=Infinity, maxX=-Infinity, minZ=Infinity, maxZ=-Infinity;
   const word = () => { const w=data.readUInt32LE(pos); pos+=4; return w; };
   const real = () => { const x=data.readFloatLE(pos); pos+=4; if(!Number.isFinite(x)) throw Error('Non-finite float at byte '+(pos-4)); return x; };
-  assert(word()===0x32425053 && word()===4,'Expected SPB2 with four batches');
+  assert(word()===0x32425053,'Expected an SPB2 packet');
+  const batchCount=word();
+  assert(batchCount===(city?4:6),'Missing model batches for '+name);
   const hubs = word();
   assert(hubs===(city?0:4),'Unexpected rotor count');
   for(let i=0;i<hubs;i++) {
     const x=real();real();const z=real();
     assert(Math.abs(x)>7 && Math.abs(z)>5,'Unexpected motor offset');
   }
-  const strides = city?{1:7,2:9,3:5,4:5}:{16:10,17:6,18:10,19:6};
-  for(let i=0;i<4;i++){
+  const strides = city?{1:7,2:9,3:5,4:5}:{16:10,17:6,18:10,19:6,20:10,21:6};
+  let fleetTriangles=0;
+  for(let i=0;i<batchCount;i++){
     const id=word(), stride=word(), count=word(), indices=word();
     assert(strides[id]===stride && count && indices && indices%3===0, 'Bad batch '+id);
     delete strides[id];
@@ -121,8 +124,10 @@ function verifyModel(name) {
     }
     for(let j=0;j<indices;j++)if(word()>=count)throw Error('Out-of-range vertex index in batch '+id);
     triangles+=indices/3;
+    if(id===20||id===21)fleetTriangles+=indices/3;
   }
   assert(pos===data.length, 'Unexpected bytes after geometry');
+  if(!city)assert(fleetTriangles>0 && fleetTriangles<=2000,'Remote pilot shell exceeds mobile budget');
   assert(city ? triangles>100000 && minX< -1500 && maxX>1500 && minZ< -1300 && maxZ>1300 : triangles>5000, 'Incomplete model');
   return data.length+' bytes, '+triangles+' unique triangles';
 }

@@ -126,3 +126,10 @@ export function civicGroves(plant,random){
   ])stand(p,3.4,22);
   for(const p of lawns)stand(p,8,7);
 }
+
+// The approach ramps to the Helix are footways, outside the road mask.
+// Keep both the modelled trunks and the distant crown layer off the deck.
+export function onHelixApproach(x,z){
+  return (z>=-572 && z<=-505 && Math.abs(x-85.2-(z+558.7)*.39)<13.5)
+      || (z>=-299 && z<=-243 && Math.abs(x-83.9+(z+253)*.52)<9);
+}

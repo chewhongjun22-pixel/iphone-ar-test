@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { lobbyPose,tourPose,tourStart,duration,chapters,chapterTime } from './cinema.js';
+import { lobbyPose,tourPose,tourStart,duration,chapters,chapterTime,mapStops } from './cinema.js';
 import { createWorld } from './world.js';
 import { Drone,droneView } from './drone.js';
 import { sfx } from './sfx.js';
@@ -966,11 +966,10 @@ function resetMap(){
 }
 // Each map stop shares its name, sight line and cut with the flyover.
 // The first and last cuts feature the aircraft. Use Marina Bay as home.
-const stops=standalone?chapters.slice(1,-1).map(([name,,from,to],index)=>{
-  const [x,,z,tx,ty,tz]=from.map((v,i)=>(v+to[i])*.5);
+const stops=standalone?mapStops.map((stop,index)=>{
   const pin=document.createElement('i');
   if(index)byId('mapPins').append(pin);
-  return {name,pin,focus:new THREE.Vector3(tx,ty,tz),angle:Math.atan2(x-tx,z-tz)};
+  return {name:stop.name,yaw:stop.yaw,frame:stop.frame,pin,focus:new THREE.Vector3(stop.x,stop.y,stop.z)};
 }):[];
 
 function visit(index,reframe=false){
@@ -986,9 +985,10 @@ function visit(index,reframe=false){
   lens.recenter();
   if(mapStop&&!lens.active&&!requesting){
     table.focus.copy(site.focus);
-    table.azimuth=site.angle;
-    table.elevation=.59;
-    table.zoom=site.name==='Raffles Place'?4.5:7;
+    table.azimuth=site.yaw;
+    table.site=site.frame;
+    table.elevation=site.frame?.elevation??.59;
+    table.zoom=site.frame?1:site.name==='Raffles Place'?4.5:7;
   }
 }
 function selectPin(x,y){
@@ -1007,7 +1007,9 @@ function renderMap(dt){
   for(let i=1;i<stops.length;i++){
     const site=stops[i],pin=site.pin;
     const point=tmp.copy(site.focus).project(camera);
-    const hidden=(mapStop!==0&&mapStop!==i)||Math.abs(point.z)>1;
+    // The close subject is already centred and named in the dock. Show
+    // the pin again when zoomed out, on the overview and in AR.
+    const hidden=(mapStop!==0&&mapStop!==i)||(!!table.site&&table.zoom>.48)||Math.abs(point.z)>1;
     if(pin.hidden!==hidden)pin.hidden=hidden;
     if(hidden)continue;
     site.x=(1+point.x)*innerWidth*.5;

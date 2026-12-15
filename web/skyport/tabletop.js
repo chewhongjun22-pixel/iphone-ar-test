@@ -74,6 +74,7 @@ export class Tabletop {
     this.detailAt=2.35;
     this.follow=false;
     this.panel=null;
+    this.site=null;
     this.alignment=null;
     this.tracking=false;
     if(bay&&p)this.aim(p,heading,true);
@@ -111,7 +112,8 @@ export class Tabletop {
     this.onManipulate?.();
     if(this.ride){this.ride.zoomBy(factor);return}
     this.alignment=null;
-    this.zoom=clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
+    this.zoom=this.site?clamp(this.zoom*factor,.18,2.25):
+      clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
   }
   pose(camera,bounds,p,width,height,attitude,dt=0,panel=this.panel,hover=null) {
     const turn=this.alignment;
@@ -141,7 +143,7 @@ export class Tabletop {
       range=Math.max(range,along*Math.cos(b)+Math.max(dx/(slope*horizontal),(dy+(panel?102:0))/(slope*vertical)));
     }
     let shiftX=0,shiftY=0;
-    if(panel&&!this.follow){
+    if(panel&&!this.follow&&!this.site){
       // The nearer edge of an oblique model appears wider. Centre its
       // projected footprint in the opening, allowing for the base as well.
       const focal=height*.5/slope;
@@ -159,7 +161,13 @@ export class Tabletop {
         if(pass<2)range*=.22+.78*Math.max((right-left)/panel.width,(bottom-top)/panel.height);
       }
     }
-    if(this.follow){
+    if(this.site){
+      // Pinching changes the orbit radius only. Keep the same centre even
+      // on a narrow phone and when rotating through landscape.
+      this.tracking=false;
+      this.pivot.copy(this.focus);
+      range=Math.max(this.site.width/aspect,this.site.height)/(2*slope);
+    }else if(this.follow){
       range=this.bay?Math.max(830,570/aspect):Math.max(1080,820/aspect);
       if(this.bay&&this.tracking&&dt>0&&this.pivot.distanceToSquared(p)<180*180)
         this.pivot.lerp(p,1-Math.exp(-4.8*dt));
@@ -174,13 +182,14 @@ export class Tabletop {
       this.pivot.lerpVectors(this.centre,this.focus,detail);
       if(this.bay)range=MathUtils.lerp(range,4*bayDistance(aspect),detail);
     }
-    range=clamp(range/this.zoom,620,panel?21500:17300);
+    range=clamp(range/this.zoom,this.site?12:620,panel?21500:17300);
+    if(this.bay&&panel&&!this.follow)camera.near=this.site?clamp(range*.06,1,24):24;
     camera.position.set(sin*Math.cos(b),Math.sin(b),cos*Math.cos(b)).multiplyScalar(range).add(this.pivot);
     camera.lookAt(this.pivot);
     const {pitch,yaw,roll}=attitude;
     this.motion.setFromEuler(this.orbit.set(pitch,yaw,roll,'YXZ'));
     camera.quaternion.multiply(this.motion);
-    const bias=1-clamp((this.zoom-1)/1.35,0,1);
+    const bias=this.site?0:1-clamp((this.zoom-1)/1.35,0,1);
     const ox=panel&&!this.follow?(width*.5-panel.x+shiftX)*bias:0;
     const oy=panel&&!this.follow?(height*.5-panel.y+shiftY)*bias:compact?-.035*height:0;
     camera.setViewOffset(width,height,ox,oy,width,height);

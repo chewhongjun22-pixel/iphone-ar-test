@@ -3,13 +3,13 @@
 export const chapters=[
   ['DL-01',6.4,[-144,131,96,-870,126,-130,53],[-55,108,43,-675,89,-36,48]],
   ['Marina Bay',6.8,[-675,92,-276,108,107,-10,54],[-506,66,-145,93,111,-85,50]],
-  ['Helix Bridge',5.8,[7,43,-387,121,19,-359,52],[95,29,-405,130,23,-273,55]],
+  ['Helix Bridge',5.8,[55,32,-482,119,9,-404,36],[90,15,-425,116,10,-341,36]],
   ['Singapore Flyer',5.6,[74,104,-610,314,87,-551,51],[168,137,-693,333,98,-548,47]],
-  ['Gardens by the Bay',6.3,[338,95,96,494,27,205,50],[432,48,102,487,23,216,53]],
+  ['Gardens by the Bay',6.3,[611,69,365,504,29,214,38],[567,34,342,485,39,220,43]],
   ['SkyPark',6.4,[308,263,218,144,197,21,43],[253,254,55,123,194,-59,51]],
   ['ArtScience Museum',5.8,[-244,75,-253,-53,30,-245,43],[-164,58,-369,-33,37,-214,49]],
-  ['Esplanade',5.4,[-292,94,-461,-404,31,-654,44],[-466,69,-425,-427,39,-633,46]],
-  ['Merlion Park',5.3,[-464,32,-372,-565,12,-317,37],[-454,29,-274,-567,14,-321,35]],
+  ['Esplanade',5.4,[-248,82,-440,-431,13,-620,33],[-350,61,-380,-439,12,-613,32]],
+  ['Merlion Park',5.3,[-565.5,5.8,-340,-560.2,5.7,-316.2,33],[-550,7.8,-335,-561.1,6.3,-316.2,33]],
   ['Raffles Place',6.5,[-57,122,-599,-697,119,-33,24.5],[-237,106,-358,-755,102,36,32.4]],
   ['Fullerton Bay',6.8,[-398,85,249,-659,23,56,34],[-500,49,126,-654,16,54,31]],
   ['Last light',8.2,[702,377,211,15,129,20,49],[645,298,16,-74,152,-196,48]]
@@ -18,12 +18,30 @@ export const duration=chapters.reduce((sum,x)=>sum+x[1],0);
 const mix=(a,b,t)=>a+(b-a)*t;
 const clamp=(v,low,high)=>Math.max(low,Math.min(high,v));
 
-// Shared links open the two new waterfront views. The Watch button always
-// starts at the first shot, including when returning to the hangar.
+// Keep the public links stable if the order of the film changes.
+const views=new Map([
+  ['drone','DL-01'],['helix','Helix Bridge'],['gardens','Gardens by the Bay'],
+  ['artscience','ArtScience Museum'],['esplanade','Esplanade'],['merlion','Merlion Park'],
+  ['skyline','Raffles Place'],['fullerton','Fullerton Bay']
+]);
 export function tourStart(view){
-  const title=view==='skyline'?'Raffles Place':view==='fullerton'?'Fullerton Bay':null;
-  return Math.max(0,chapters.findIndex(([label])=>label===title));
+  return Math.max(0,chapters.findIndex(([label])=>label===views.get(view)));
 }
+
+// The still map and native app orbit a subject, while the film travels
+// past it. Minimum visible width/height in metres, then elevation in radians.
+// The Merlion needs space for the fountain, the theatres for both halls.
+const frames=new Map([
+  ['Helix Bridge',[108,76,.39]],['Gardens by the Bay',[181,146,.4]],
+  ['ArtScience Museum',[164,124,.35]],['Esplanade',[252,171,.34]],
+  ['Merlion Park',[19,23,.32]]
+]);
+export const mapStops=chapters.slice(1,-1).map(([name,,from,to],i)=>{
+  const [x,,z,tx,ty,tz]=from.map((n,k)=>(n+to[k])/2);
+  const frame=frames.get(name);
+  return {name,x:i?tx:0,y:i?ty:55,z:i?tz:0,yaw:i?Math.atan2(x-tx,z-tz):1.26,
+    ...(frame&&{frame:{width:frame[0],height:frame[1],elevation:frame[2]}})};
+});
 
 export function chapterTime(index) {
   let seconds=0;
@@ -101,6 +119,22 @@ export function tourPose(camera,drone,width,height,elapsed,dt){
   const aspect=width/height;
   pose[1]+=Math.sin(u*Math.PI)*2;
   pose[6]+=clamp((1.28-aspect)*31,0,27);
+  // Preserve the two halls and the outdoor stage as a single subject in
+  // portrait. Move along the existing view ray, so there is no wide-angle
+  // stretch as the phone rotates. Other subjects need a tighter crop.
+  const portrait=clamp((1-aspect)/.49,0,1);
+  if(name==='Esplanade'){
+    pose[3]=mix(pose[3],mix(-442,-452,eased),portrait);
+    pose[5]=mix(pose[5],-627,portrait);
+    const back=clamp((.937/aspect-1)*.435,0,.77);
+    for(let i=0;i<3;i++)pose[i]+=back*(pose[i]-pose[i+3]);
+  }else if(name==='ArtScience Museum'){
+    pose[3]=mix(pose[3],-29,portrait);
+    pose[5]=mix(pose[5],-234,portrait);
+    pose[6]-=5*portrait;
+  }else if(name==='Helix Bridge'){
+    pose[6]-=9*portrait;
+  }
   // Leave a strip of water for the transport controls on landscape
   // phones. Ease in through rotation so ultrawide crops keep the crowns.
   if(name==='Raffles Place'){
@@ -112,8 +146,8 @@ export function tourPose(camera,drone,width,height,elapsed,dt){
   camera.userData.closeup=index===0;
   drone.mesh.visible=false;
   if(index===0){
-    airframe(camera,drone,.101*Math.cos(u*Math.PI),.035+.026*Math.sin(u*4.5),
-      Math.min(aspect*.56,.582+.151*Math.sin(u*Math.PI)),.988-.627*u,.352+.023*Math.cos(u*6),
+    airframe(camera,drone,(.101-.052*portrait)*Math.cos(u*Math.PI),.035+.026*Math.sin(u*4.5),
+      Math.min(aspect*.592,.582+.151*Math.sin(u*Math.PI)),.917-.556*u,.297+.028*Math.cos(u*6),
       .038+.062*Math.sin(u*5),t,dt);
   }else if(index===1||index===chapters.length-1){
     const last=index===chapters.length-1;

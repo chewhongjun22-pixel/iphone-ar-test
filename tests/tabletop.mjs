@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing,behindRoof } from '../public/js/tabletop.js';
+import { mapStops } from '../public/js/cinema.js';
 import { Flight } from '../public/js/flight.js';
 import { Sprint } from '../public/js/sprint.js';
 import { Group,PerspectiveCamera,Sprite,Vector3,Vector4,Scene } from '../public/vendor/three.module.js';
@@ -326,4 +327,43 @@ test('the visible race hoops stay on the simulated crossing planes at every gate
   assert.equal(course.burst.visible,false);
   course.reset();
   assert.ok(scene.children.every(p=>!p.visible));
+});
+
+test('map stops frame their own subject through pinch and rotation, then restore the overview',()=>{
+  const board=new Tabletop({}),cam=camera();
+  for(const stop of mapStops.filter(s=>s.frame)){
+    for(const [w,h] of [[320,568],[390,844],[844,390],[1366,768]]){
+      board.home(true);
+      board.focus.set(stop.x,stop.y,stop.z);
+      board.panel={width:w*.94,height:h*.72,x:w/2,y:h*.46};
+      board.site=stop.frame;
+      board.zoom=1;
+      board.elevation=stop.frame.elevation;
+      board.azimuth=stop.yaw;
+      const render=()=>board.pose(cam,bounds,pilot,w,h,level);
+      const radius=render();
+      const height=2*radius*Math.tan(cam.fov*Math.PI/360);
+      assert.ok(height>=stop.frame.height-1e-5 && height*w/h>=stop.frame.width-1e-5);
+      assert.ok(Math.abs(height-stop.frame.height)<1e-5||Math.abs(height*w/h-stop.frame.width)<1e-5);
+      if(stop.name==='Merlion Park'){
+        const statue=[10.91,2.31].map(y=>new Vector3(-562,y,-316.2).project(cam));
+        assert.ok((statue[0].y-statue[1].y)*h/2>h*.16);
+        assert.ok(statue.every(p=>Math.max(Math.abs(p.x),Math.abs(p.y),Math.abs(p.z))<1));
+      }
+      for(const pinch of [2,20,.00001,1.5]){
+        board.zoomBy(pinch);
+        board.azimuth+=1;
+        const distance=render();
+        assert.ok(distance>cam.near+6);
+        const point=board.focus.clone().project(cam);
+        almost(point.x,0);almost(point.y,0);
+      }
+      board.home(true);
+      board.panel={width:w*.94,height:h*.72,x:w/2,y:h*.46};
+      board.zoom=1;
+      assert.ok(render()>620);
+      assert.equal(cam.near,24);
+      assert.equal(board.site,null);
+    }
+  }
 });

@@ -9,13 +9,10 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 
 export function beds(plan,group,uniforms) {
   if(!plan?.mappedTrees?.length)return null;
-  const {mappedTrees,trees}=plan;
+  const {mappedTrees}=plan;
   const flowers=[0xe57d42,0xfbb74f,0xd14479,0xef7989,0xba6dad,0xd49bed];
   const shrubs=[0x4e8a43,0x2e6546,0x72a34c,0x467844,0x387756];
   const trunks=mappedTrees.map(t=>({...t,base:t.h*.207}));
-  for(const t of trees){
-    if(mappedTrees.every(u=>Math.hypot(t.x-u.x,t.z-u.z)>=7))trunks.push({...t,base:t.h*.14});
-  }
   const shapes=trunks.map(({x,z,base},i)=>({
     x,z,radius:base+3.45,base,phase:i*1.749,lobes:5+i%3,tint:i%flowers.length
   }));

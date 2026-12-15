@@ -43,6 +43,16 @@ test('the DL-01 retains the native bake contract and loads the close-up finishes
   const body=pilot.frame.children[0].geometry,cheap=fleet.frame.children[0].geometry;
   assert.ok(cheap.attributes.position.count<body.attributes.position.count/6);
   assert.ok(body.attributes.position.count/3<25000);
+  assert.ok(cheap.attributes.position.count/3<2000,'the fleet stays light in a five-player race');
+  for(const g of [body,cheap]){
+    const {finish,color,glow}=g.attributes;
+    let ceramic=0,strip=0;
+    for(let i=0;i<finish.count;i++){
+      if(finish.getX(i)===1&&color.getX(i)>.6)ceramic++;
+      if(glow.getX(i)===1)strip++;
+    }
+    assert.ok(ceramic>100&&strip>100,'matching shoulder and pilot livery at both detail levels');
+  }
   assert.deepEqual([...new Set(body.attributes.finish.array)].sort(),[0,1,2,3,4,5,6,7]);
   for(const g of [body,cheap,pilot.rotors[0].blades.geometry]){
     assert.equal(g.index,null);

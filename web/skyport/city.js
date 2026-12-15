@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { makeHarbourMap, makeWindField, waterFragment, reflectionStrip, installMirror } from './water.js';
 import { addDistrict } from './district.js';
 import { addPromenade } from './promenade.js';
+import { conservatoryRoofs, isGroveLayer } from './gardens.js';
 import { museumShelter } from './signature.js';
 import { architecture, facadeSeed, obstruction } from './facades.js';
 import { glazingMap, roofHeight, skylinePlan } from './skyline.js';
@@ -22,10 +23,7 @@ const TMP_COLOR = new THREE.Color();
 
 export const toWorld = (x, y, h = 0) => new THREE.Vector3(x, h, -y);
 
-// The survey represents each Supertree as overlapping stem and crown levels.
-// The twelve trees share a sculpted mesh in landmarks.js, not office facades.
-export const isGroveLayer = b => !b.n && b.h >= 13 && b.h <= 50 &&
-  b.p[0] > 425 && b.p[0] < 565 && b.p[1] < -155 && b.p[1] > -310;
+export { isGroveLayer };
 
 // The 44 surveyed steps occupy the same space as the three curved vaults.
 // Keep their flight clearances, but don't draw a second set of roof faces.
@@ -536,7 +534,7 @@ function makeSurfaceMap(data) {
 }
 
 // ---------- main builder ----------
-const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Flower Dome|Cloud Forest)$/;
+const SPECIAL = /^(Esplanade Concert Hall|Esplanade Theatre|Esplanade Theatres on the Bay|Esplanade Annexe|DBS Foundation Outdoor Theatre|The Canopy|Flower Dome|Cloud Forest)$/;
 
 // The native bake and flight renderer still build synchronously. An already
 // playable table can yield between the same layers without changing their
@@ -651,7 +649,7 @@ export function* cityLayers(data) {
     // The fountain's surveyed ring has an open centre, not a solid disc.
     if (b.h===6&&b.m===5.5&&b.p[0]===-60.3&&b.p[1]===1207.7)continue;
     if (suntecLight(b) || isGroveLayer(b) || isExpoStep(b) || museumShelter(b,data.landmarks?.artScience)) continue;
-    // The two conservatories and both Esplanade halls have complete shells
+    // The two conservatories and the Esplanade complex have complete shells
     // in the landmark batch. Extra transparent hemispheres bled through.
     if (!SPECIAL.test(b.n || '')) regular.push(b);
   }
@@ -670,7 +668,7 @@ export function* cityLayers(data) {
   // Height field for drone pathing and collisions
   const field = new HeightField(data.meta.bounds, 4);
   for (const b of data.buildings) {
-    const h = /^(Flower Dome|Cloud Forest)$/.test(b.n) ? Math.max(b.h, 40) : b.h;
+    const h = Object.hasOwn(conservatoryRoofs,b.n) ? Math.max(b.h,40,conservatoryRoofs[b.n]) : b.h;
     field.addPolygon(b.p, h, b.m || 0, b.site ? b : null);
   }
   yield;

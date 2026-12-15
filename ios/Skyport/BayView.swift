@@ -52,8 +52,9 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
     private var rotors: [SCNNode] = []
     private var tour: BayCircuit.Stop?
     private var tourClock: Float = 0
+    private var tourZoom: Float = 1
     private let tourPin = SCNNode()
-    private let practice = Models.peer(hex: 0x6ae9ff)
+    private let practice = Models.drone(hex: 0x6ae9ff, fleet: true)
     private let parcel = SCNNode()
     private let crate = SCNNode()
     private let cable = SCNNode()
@@ -378,9 +379,10 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         tour = stop
         let overview = stop.name == "Marina Bay"
         orbitYaw = stop.yaw
-        orbitElevation = overview ? 0.88 : 0.57
+        tourZoom = 1
+        orbitElevation = stop.frame?.elevation ?? (overview ? 0.88 : 0.57)
         orbitDistance = overview ? 3240 : stop.name == "Raffles Place" ? 1030 : 670
-        tourPin.isHidden = overview
+        tourPin.isHidden = overview || (stop.frame != nil && ar == nil)
         tourPin.simdPosition = stop.center + SIMD3(0, 32, 0)
         aircraft.isHidden = true
         halo.isHidden = true
@@ -391,11 +393,15 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         guard let tour else { return }
         if !reduceMotion { tourClock += dt }
         harbour.update(time: Double(tourClock))
+        // Keep the locator on a full AR table without covering a close-up.
+        tourPin.isHidden = tour.name == "Marina Bay" || (tour.frame != nil && ar == nil && tourZoom > 0.48)
         if ar != nil { return }
         let h = max(1, screen.bounds.height)
         let aspect = Float(screen.bounds.width / h)
         let scale = min(1.7, max(1, aspect * 0.87))
-        let distance = orbitDistance * scale
+        let lens: Float = aspect < 1 ? 62 : 74
+        let distance = tour.frame?.distance(aspect: aspect, fieldOfView: lens, zoom: tourZoom)
+            ?? (orbitDistance * scale)
         let weight: Float = snap || reduceMotion ? 1 : 1 - exp(-dt * 6)
         smoothedCenter += (tour.center - smoothedCenter) * weight
         let side = distance * cos(orbitElevation)
@@ -403,7 +409,7 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
                             distance * sin(orbitElevation), side * cos(orbitYaw))
         camera.simdPosition += (at - camera.simdPosition) * weight
         camera.camera?.projectionDirection = .horizontal
-        camera.camera?.fieldOfView = aspect < 1 ? 62 : 74
+        camera.camera?.fieldOfView = CGFloat(lens)
         camera.camera?.zFar = 18000
         camera.simdLook(at: smoothedCenter)
         scene.fogStartDistance = CGFloat(max(700, distance - 450))
@@ -453,8 +459,8 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
                 * simd_quatf(angle: p.roll ?? 0, axis: [0, 0, 1])
             if remotes[p.id]?.chaser != p.it {
                 remotes[p.id]?.node.removeFromParentNode()
-                let node = p.seat.map { Models.drone(hex: BayCircuit.color($0)) }
-                    ?? Models.peer(hex: p.it ? 0xff6278 : 0x6ae9ff)
+                let accent = p.seat.map { BayCircuit.color($0) } ?? (p.it ? 0xff6278 : 0x6ae9ff)
+                let node = Models.drone(hex: accent, fleet: true)
                 node.simdPosition = dest
                 node.simdOrientation = orientation
                 world.addChildNode(node)
@@ -544,7 +550,13 @@ final class BayRenderer: NSObject, ObservableObject, ARSCNViewDelegate {
         let factor = max(0.05, Float(gesture.scale))
         gesture.scale = 1
         if mode == "AR" { arWidth = min(2.8, max(0.3, arWidth * factor)) }
-        if mode == "Tabletop" { orbitDistance = min(tour == nil ? 2750 : 4900, max(250, orbitDistance / factor)) }
+        if mode == "Tabletop" {
+            if tour?.frame != nil {
+                tourZoom = min(2.25, max(0.18, tourZoom * factor))
+            } else {
+                orbitDistance = min(tour == nil ? 2750 : 4900, max(250, orbitDistance / factor))
+            }
+        }
     }
 
     @objc private func rotate(_ gesture: UIRotationGestureRecognizer) {

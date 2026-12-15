@@ -414,16 +414,23 @@ export function civicRoofs(group,buildings,field) {
   }
   rect(drive,36,251,6.47,2.45,0xb5aea1);
   const walkway=new T.CatmullRomCurve3([[-565,-326],[-571,-350],[-576,-396],[-574,-437],[-558,-489],[-541,-521],[-524,-544]]
-    .map(([x,z],j)=>V(x,3.42+sin(j*Math.PI/6)*2.04,z)));
+    .map(([x,z],j)=>V(x,1.37+sin(j*Math.PI/6)*4.12,z)));
   const foot=(u,x,h=0)=>{
     const p=walkway.getPoint(u),axis=walkway.getTangent(u);
     return p.add(V(-axis.z*x,h,axis.x*x));
   };
   f.strip(0xe0d6bb,42,(u,k)=>foot(u,k?3.18:-3.18));
   for(const side of [-1,1]){
-    f.strip(marble,42,(u,k)=>foot(u,side*3.18,k?.54:-1.17));
+    f.strip(marble,42,(u,k)=>foot(u,side*3.18,k?.14:-.96));
+    f.strip(trim,42,(u,k)=>foot(u,side*3.12,k?1.28:1.14));
+    for(let j=0;j<=73;j++){
+      const u=j/73;
+      f.rod(trim,foot(u,side*3.12,.05),foot(u,side*3.12,1.21),.057);
+    }
     for(const u of [.17,.41,.64,.86])f.rod(trim,foot(u,side*1.66,-6),foot(u,side*1.66,-.38),.68,1.44,6);
   }
+  f.strip(0x8c9295,42,(u,k)=>foot(u,k?3.18:-3.18,-.96));
+  for(const end of [0,1])f.strip(stone,1,(u,k)=>foot(end,6.36*(u-.5),k?0:-1.42));
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.69,side:T.DoubleSide});
   const mesh=f.mesh(mat,'Civic District · roofs and bridges');
   group.add(mesh);

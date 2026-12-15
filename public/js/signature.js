@@ -1,7 +1,10 @@
 // Original architectural miniatures. All positions are in model metres, +y up and -z north.
 // A small number of coloured meshes works both with WebGL and the offline iOS mesh bake.
 import * as THREE from 'three';
-import { glaze, terraceFinishes } from './landmark-finishes.js';
+import { grove, conservatory, gardenLink } from './gardens.js';
+import { glaze, terraceFinishes, livingWall, paneGrid } from './landmark-finishes.js';
+import { museum, esplanade, esplanadeMall, outdoorStage } from './bay-galleries.js';
+export { museumShelter } from './bay-galleries.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos, PI } = Math;
@@ -68,6 +71,7 @@ export class Faces {
       const p=point(row/rows,col/columns);
       this.position.push(p.x,p.y,p.z);
       this.color.push(tint.r,tint.g,tint.b);
+      if(this.uv)this.uv.push(row/rows,col/columns);
       if(!row||!col)continue;
       const i=start+row*stride+col;
       this.index.push(i-stride-1,i-stride,i,i-stride-1,i,i-1);
@@ -644,331 +648,144 @@ function shoppes({glass,solid,warm},buildings) {
   }
 }
 
-// Follow the actual bend around the bay. Each strand twists in the bridge's
-// local frame so it stays centred over the deck, including on the curved sections.
-function bridge({ solid, lamp, warm, glass }, data, anchors) {
-  const path = [];
-  for (let i = 0; i < data.length; i += 2) path.push(V(data[i], 8.8, -data[i+1]));
-  const curve = new THREE.CatmullRomCurve3(path);
-  const offset = (t,d,h) => {
-    const tangent = curve.getTangentAt(t);
-    return curve.getPointAt(t).addScaledVector(V(-tangent.z,0,tangent.x),d).setY(h);
-  };
-  const strip = (out,c,d1,h1,d2,h2) =>
-    out.strip(c,54,(t,v) => offset(t,v?d2:d1,v?h2:h1));
-  strip(solid,0xcfc1aa,-3.9,7.2,3.9,7.2);
-  strip(solid,0x777d88,-3.9,6,3.9,6);
-  for (const side of [-1,1]) {
-    strip(solid,0x98aaba,side*3.9,6,side*3.9,7.3);
-    strip(warm,0xffc76c,side*3.9,7.3,side*3.9,7.72);
-    strip(glass,0x627d91,side*3.9,7.72,side*3.9,8.6);
-    strip(solid,0xe5e3dc,side*3.9,8.6,side*3.9,8.9);
-    strip(solid,0xa47e5b,side*2.31,7.27,side*2.83,7.27);
-    strip(solid,0x596677,side*2.83,7.28,side*2.94,7.28);
-    for(let i=0;i<68;i++){
-      const t=i/68;
-      solid.quad(0xa0adbc,offset(t,3.87*side,7.21),offset(t+.0007,3.87*side,7.21),
-        offset(t+.0007,3.87*side,8.92),offset(t,3.87*side,8.92));
-      const tile=(dx,dy)=>offset(t+.002+dy,side*1.43+dx,7.33);
-      lamp.quad(i%2?0x4fa8bc:0xff8863,tile(-.31,0),tile(0,-.0012),tile(.31,0),tile(0,.0012));
+// A pair of counter-wound steel cages around a common curved deck.
+// The survey line includes the landings. Keep those ends and the centre
+// as stable gameplay anchors, with the metalwork over the central reach.
+function bridge({solid,glass,warm,lamp,steel,rail},data,anchors){
+  const path=[];
+  for(let i=0;i<data.length;i+=2)path.push(V(data[i],8,-data[i+1]));
+  const curve=new THREE.CatmullRomCurve3(path);
+  anchors.helixA=path[0].clone();
+  anchors.helixB=path.at(-1).clone();
+  anchors.helix=curve.getPointAt(.5);
+  const stationsByT=new Map();
+  const station=t=>{
+    if(!stationsByT.has(t)){
+      const along=curve.getTangentAt(t),out=V(-along.z,0,along.x),p=curve.getPointAt(t);
+      stationsByT.set(t,(d,h,l=0)=>p.clone().addScaledVector(out,d).addScaledVector(along,l).setY(h));
     }
-  }
-  const strand = (t,phase,r=6.2) => {
-    const a = TAU*t*11 + phase;
-    return offset(t, r*cos(a),9.9 + r*sin(a));
+    return stationsByT.get(t);
   };
-  for (const phase of [0,PI]) {
-    for (let i = 0; i < 220; ++i) {
-      const a = i/220, b=(i+1)/220;
-      const p=phase+.25;
-      lamp.rod(phase ? 0xba95ff : 0x67d7f4, strand(a,phase),strand(b,phase),.48);
-      solid.rod(0xc5cfdb,strand(a,p,5.9),strand(b,p,5.9),.31);
-      if (i%2 === 0) solid.rod(0xa8b8bd,strand(a,phase),strand(b,p,5.9),.21);
-    }
-  }
-  // Translucent-looking, curved sail sections sit between the winding ribs.
-  // Narrow gaps expose the deck and the coloured inlays along the centre.
-  for(let i=0;i<22;i++) {
-    const center=(i+.5)/22;
-    const roof=(t,v,raise=0)=>offset(center+(t-.5)*(.035-.005*Math.abs(v)),v*3.04,
-      13.93-1.31*v*v+.41*sin(t*PI)+raise);
-    for(const sign of [-1,1]) {
-      glass.strip(i%2?0x7fabb9:0x7693a7,5,(u,k)=>roof(u,sign*k));
-      solid.strip(0xdfded1,5,(u,k)=>roof(u,sign*(.94+k*.08),.08));
-      for(const t of [.11,.88]) {
-        solid.strip(0xefe6d2,4,(v,k)=>roof(t+.034*k,sign*v,.11));
+  const lo=.103,hi=.927,level=t=>.49+6.71*Math.min(1,t/lo,(1-t)/(1-hi));
+  // At the four balconies, centre a gap in both windings over the
+  // walkway. No tube should pass through the opening onto the deck.
+  const turns=13;
+  const view=[2,5,8,11].map(i=>mix(lo,hi,i/turns));
+  // A low ramp on each shore carries the same nosings, toe lights,
+  // stainless rail and glazed parapet as the central walkway.
+  const deck=(t,x,h)=>station(t)(x,level(t)+h);
+  const steps=54;
+  for(let i=0;i<steps;i++){
+    const s=i/steps,t=(i+1)/steps;
+    const strip=(batch,c,a,y,b,h)=>batch.quad(c,deck(s,a,y),deck(t,a,y),deck(t,b,h),deck(s,b,h));
+    strip(solid,0x898e89,-3.24,0,3.24,0);
+    strip(solid,0x505862,-3.24,-.66,3.24,-.66);
+    const opening=view.some(v=>Math.abs(v-(s+t)/2)<.022);
+    if(i<7||i>=steps-5){
+      for(const side of [-1,1]){
+        solid.quad(0xa5a49e,deck(s,3.23*side,-.64),deck(t,3.23*side,-.64),
+          station(t)(3.23*side,.09),station(s)(3.23*side,.09));
       }
-      solid.rod(0xa8bac7,roof(.5,sign),offset(center,3.77*sign,7.33),.18);
     }
-    warm.strip(0xffe2b5,5,(u,k)=>roof(u,(k-.5)*.11,.09));
+    for(const side of [-1,1]){
+      const edge=3.24*side;
+      strip(solid,0x262f3d,edge,-.66,edge,.08);
+      strip(warm,0xffd58b,edge*1.004,-.22,edge*1.004,-.09);
+      if(side===1&&opening)continue;
+      strip(rail,0x6e9baf,edge,.08,edge,1.29);
+      strip(solid,0x364353,edge,1.29,edge,1.45);
+      solid.quad(0x939e9f,deck(s,edge,.03),deck(s+.00058,edge,.03),
+        deck(s+.00058,edge,1.45),deck(s,edge,1.45));
+      // Alternating coloured inlays follow the two sides of the walkway.
+      const x=1.45*side;
+      lamp.quad(i%2?0x62c7be:0xfe817e,deck(s+.002,x,.045),deck(s+.003,x+.21,.045),
+        deck(s+.004,x,.045),deck(s+.003,x-.21,.045));
+    }
   }
-  for (const t of [.16,.36,.57,.78]) {
-    const base = offset(t,0,0);
-    solid.ring(0x968e88,base,2.2,5,10,2.8);
-    solid.ring(0xb0a8a5,base.clone().setY(5),2.8,1.9,10,4.3);
-    const deck = offset(t,6.5,7.27);
-    solid.ring(0xc6b996,deck,5,.01,16,.01);
-    solid.ring(0x966a54,deck.clone().setY(6.32),5,.93,18);
-    lamp.ring(0xff9184,deck,5,.31,18);
-    const along=curve.getTangentAt(t),out=V(-along.z,0,along.x);
-    const at=(u,r,y)=>deck.clone().addScaledVector(out,r*cos((u-.5)*PI*1.33))
-      .addScaledVector(along,r*sin((u-.5)*PI*1.33)).setY(y);
-    glass.strip(0x6895a6,16,(u,k)=>at(u,4.9,7.56+1.06*k));
-    solid.strip(0xf9d4a9,16,(u,k)=>at(u,4.91,8.62+.24*k));
-    for(let i=0;i<7;i++)solid.rod(0xb1b8c0,at(i/6,4.89,7.37),at(i/6,4.89,8.86),.12);
-    solid.rod(0x946f5b,base.clone().setY(2.1),at(.5,2.9,6.4),.96,.64,5);
-  }
-  anchors.helixA = path[0].clone().setY(8);
-  anchors.helixB = path[path.length-1].clone().setY(8);
-  anchors.helix = curve.getPointAt(.5).setY(8);
-}
-
-// These small footprints are the museum entrance and the two open
-// promenade shelters. Rendering them as offices hides the reflecting pool.
-const nearby=(flat,at,r)=>flat.every((x,i)=>i%2 || Math.hypot(x-at[0],flat[i+1]-at[1])<r);
-export const museumShelter=(b,at)=>!!at && !b.n &&
-  ((b.h===6 && b.c==='#506674') || (b.h===3 && b.c==='#ffffff')) && nearby(b.p,at,88);
-
-function forecourt({solid,warm},data,at) {
-  const terrace=(flat,y,c)=>{
-    const ring=[];
-    for(let i=0;i<flat.length;i+=2)ring.push(new THREE.Vector2(flat[i],-flat[i+1]));
-    const faces=THREE.ShapeUtils.triangulateShape(ring,[]);
-    const points=ring.map(q=>V(q.x,y,q.y));
-    for(const [a,b,d] of faces)solid.tri(c,points[a],points[b],points[d]);
-    return points;
-  };
-  // The three small mapped ponds are sheltered lotus beds. The open
-  // bay and the inner reflecting pool keep their own water materials.
-  for(const lake of data.water||[]){
-    if(!nearby(lake,at,70))continue;
-    const edge=terrace(lake,.58,0x406644);
-    for(let i=0;i<edge.length;i++){
-      const a=edge[i],b=edge[(i+1)%edge.length],len=a.distanceTo(b);
-      solid.rod(0x8d8069,a,b,.28);
-      for(let j=.5;j<len;j+=2.8){
-        const bud=a.clone().lerp(b,j/len);
-        bud.y=.78;
-        solid.ring(i%2?0x5d843d:0x377351,bud,.65+noise(j+i)*.9,.32,6,.44);
+  // Continuous triangular sections keep the elbows closed. Two silver
+  // faces pick up the sun and a dark soffit grounds each strand.
+  const onSpan=u=>station(mix(lo,hi,u));
+  const tube=(at,a,r)=>at(r*cos(a),8.56+r*sin(a));
+  const stepsAlong=61;
+  const stations=Array.from({length:stepsAlong+1},(_,i)=>onSpan(i/stepsAlong));
+  for(const outer of [true,false]){
+    const count=outer?6:5,direction=outer?1:-1,r=outer?5.4:4.7;
+    const twist=direction*turns*TAU/count;
+    for(let j=0;j<count;j++){
+      const start=(j+.5)*TAU/count;
+      let prev;
+      for(let i=0;i<=stepsAlong;i++){
+        const a=start+twist*i/stepsAlong,at=stations[i],p=tube(at,a,r);
+        const section=[at(r*cos(a)-.189,p.y-.108),at(r*cos(a),p.y+.181),
+          at(r*cos(a)+.189,p.y-.108)];
+        if(prev){
+          solid.quad(0x232735,prev[0],prev[2],section[2],section[0]);
+          solid.quad(0x434c59,prev[0],prev[1],section[1],section[0]);
+          (outer?steel:solid).quad(outer?0xd2d9dd:0x7b8995,prev[1],prev[2],section[2],section[1]);
+        }
+        prev=section;
       }
     }
   }
-  for(const b of data.buildings){
-    if(!museumShelter(b,at))continue;
-    const entry=b.h===6, y=entry?4.08:3.64;
-    const points=terrace(b.p,y,entry?0xd1c5ae:0xf1efe5);
-    for(let i=0;i<points.length;i++){
-      const a=points[i],d=points[(i+1)%points.length];
-      const low=a.clone().setY(y-.5),end=d.clone().setY(y-.5);
-      solid.quad(0xeee8d8,a,d,end,low);
-      warm.rod(0xffdcaa,low,end,.12);
-      const support=a.clone().lerp(d,.38).setY(y-.25);
-      solid.rod(0x877e6f,support,support.clone().setY(0),entry ? .35 : .23);
-    }
-  }
-}
-
-function flower({ solid, lamp, glass, warm }, at) {
-  const p = V(at[0],0,-at[1]);
-  solid.ring(0xc4b69e,p,40,3,48,39);
-  solid.ring(0xb9bdba,p.clone().setY(3),39,0,48,14);
-  glass.ring(0x245352,p.clone().setY(3.13),36,.02,48,16.4);
-  // The water garden surrounds the piers. Two crescent beds soften the
-  // pond edge, leaving the approaches open.
-  for(const angle of [.65,3.62]){
-    solid.strip(0x648449,20,(u,k)=>circle(p,k?35.5:30-2.2*sin(PI*u),angle+1.79*u,3.28));
-  }
-  warm.ring(0xffdda0,p.clone().setY(3.19),36.45,.09,48,35.95);
-  solid.ring(0xf1dfbf,p.clone().setY(2.75),40.2,.3,64,39.7);
-  warm.ring(0xffb078,p.clone().setY(2.45),40,.28,64,40.1);
-  solid.ring(0x996d56,p.clone().setY(.5),40.4,.7,64,40.2);
-  // Water garden: irregular islands of lily pads, segmented bronze drain and
-  // a series of low warm bollards on the outer circumference.
-  for(let i=0;i<24;i++) {
-    const a=TAU*i/24;
-    const pole=circle(p,37.5,a,3.06);
-    solid.ring(0x815543,pole,.36,.72,5);
-    warm.ring(0xffda99,pole.clone().setY(3.78),.35,.64,5,.31);
-    solid.quad(0x846f5b,circle(p,36.7,a,3.08),circle(p,39.55,a,3.08),
-      circle(p,39.55,a+.0045,3.08),circle(p,36.7,a+.0045,3.08));
-    for(let j=0;j<3;j++){
-      const q=circle(p,30+4.72*noise(i+17*j),a+j*.052,3.25+noise(i+34*j)*.08);
-      const radius=.6+noise(i*39+j)*.92;
-      const bud=q.clone().setY(q.y+.06);
-      for(let k=0;k<6;k++) {
-        solid.tri(j===0?0x588653:0x286653,bud,circle(q,radius,k*PI/3),
-          circle(q,radius,(k+1)*PI/3));
+  // Radial diaphragms and diagonal ties. The two-sided web plates stay
+  // subpixel at tour distance without adding another material or line pass.
+  for(let j=0;j<=25;j++){
+    const t=j/25,at=onSpan(t),next=j<25?onSpan((j+1)/25):null;
+    for(let i=0;i<16;i++){
+      const a=TAU*i/16,b=a+TAU/16;
+      const r=j===0||j===25?4.57:4.94;
+      solid.quad(0x9da9b2,tube(at,a,r),tube(at,b,r),tube(at,b,5.33),tube(at,a,5.33));
+      if(i%2===0&&j<25){
+        const end=b+PI*.07;
+        solid.quad(0x6c747f,tube(at,a,4.74),tube(at,a+.045,4.74),
+          tube(next,end+.045,5.32),tube(next,end,5.32));
       }
-      if(j===1 && i%2===0)solid.ring(0xf4c9b3,q.clone().setY(3.41),.48,.37,6,.13);
+    }
+    for(const k of [-1,1]){
+      solid.rod(0x869097,at(3.17*k,6.66),at(1.92*k,3.87),.14);
+      if(j%2===0)solid.rod(0x919da3,at(3.16*k,6.59),at(4.62*k,10.71),.125);
     }
   }
-  // The glazed lobby sits behind splayed supports. Leave daylight
-  // between the gallery shell and the reflecting pool.
-  glass.ring(0x1b343a,p.clone().setY(3),15.8,8,40,13.8);
-  solid.ring(0xa89e89,p.clone().setY(4),18.7,.67,40,18.7);
-  solid.ring(0xebe6d8,p.clone().setY(4.67),18.7,0,40,15.1);
-  warm.ring(0xffd9a5,p.clone().setY(4.05),18.79,.48,40,18.79);
-  solid.ring(0xecece8,p.clone().setY(11),14,.5,36,7);
-  glass.ring(0x355974,p.clone().setY(11.42),7.5,.02,36,.02);
-  lamp.ring(0x84d8e7,p.clone().setY(11.4),8,.7,36,6.8);
-  solid.ring(0xf5e9d6,p.clone().setY(12.14),8.31,.95,48,5.9);
-  solid.ring(0x986e4d,p.clone().setY(12.08),5.9,1.01,48,5.86);
-  glass.ring(0x153649,p.clone().setY(11.68),5.88,.02,48,.01);
-  // Ten unequal galleries surround the rain oculus. The outer shell rolls
-  // from a near-flat belly towards vertical at the tallest finger. Only
-  // the recessed ends are glazed. A straight taper reads as a fan of fins.
-  const tips=[56,49,42,34,28,24,24,26,34,45];
-  const porcelain=0xf7f5ee, underside=0xe6e2d9;
-  for (let i=0;i<10;i++) {
-    const azimuth=TAU*i/10-.13, height=tips[i], reach=38.5+(height-27)*.14;
-    const arc=1.08+.47*(height-24)/32;
-    // u runs from drum to skylight, v across the finger, w across its depth.
-    const pt=(u,v,w)=>{
-      const t=u*arc;
-      const r=7.1+(reach-7.1)*sin(t)/sin(arc)-w*(.5+6.4*u)-v*v*u*.58;
-      const y=11.8+(height-11.8)*(1-cos(t))/(1-cos(arc))
-        +w*(2.4+4.95*sin(PI*u)+1.42*u)+v*v*(.5-w)*u*1.1;
-      return circle(p,r,azimuth+v*(.313-.055*u**4),y);
+  // Staggered fritted glass sun screens under the exposed helix.
+  for(let j=0;j<16;j++){
+    const center=(j+.5)/16;
+    const cover=(s,u)=>onSpan(center+.05*(s-.5)+.006*u)(2.8*u,
+      12.57-1.15*u*u+.14*sin(s*PI));
+    glass.sheet(j%3?0xabbcbf:0xc7caca,2,4,(s,u)=>cover(s,2*u-1));
+    for(const u of [-1,1]){
+      solid.rod(0xd4d8d8,cover(0,u),cover(1,u),.118);
+      warm.strip(0xffeca2,4,(s,k)=>cover(.94+.039*k,s*u));
+    }
+  }
+  for(const t of view){
+    const at=station(t);
+    // Pile cap and paired inverted tripods. Leave the water visible
+    // between the legs, including from the low approach to the bridge.
+    const shoe=(u,k)=>at(6.5*cos(TAU*u)+.5,k,2.64*sin(TAU*u));
+    solid.strip(0xbdb8aa,16,(u,k)=>shoe(u,-.29+k*1.81));
+    solid.strip(0xe3d9c3,16,(u,k)=>k?shoe(u,1.52):at(.5,1.52));
+    for(const d of [-1,1]){
+      const foot=at(4.34*d+.32,1.53);
+      for(const [x,long] of [[3.18*d,-4.7],[3.18*d,4.7],[d>0?7.7:1.7,0]]){
+        solid.rod(0x9ba5ab,foot,at(x,6.62,long),.39,.23,5);
+      }
+    }
+    // Each oval is trimmed against the deck rather than penetrating
+    // the walking surface. Glass rails turn with the outside edge.
+    const pod=(u,y)=>{
+      const a=(u-.5)*PI*1.42;
+      return at(6.25+4.91*cos(a),y,7.63*sin(a));
     };
-    solid.sheet(underside,11,4,(u,t)=>pt(u,2*t-1,0));
-    solid.sheet(porcelain,11,4,(u,t)=>pt(u,2*t-1,1));
-    for(const sign of [-1,1]) {
-      solid.sheet(0xc6c6c3,11,1,(u,k)=>pt(u,sign,k));
-      // Narrow standing seams and a warm, recessed light below the lip.
-      solid.strip(0xe0ded9,11,(u,k)=>pt(u,sign*(.96+.04*k),1.006));
-      warm.strip(0xffe0af,6,(u,k)=>pt(.46+.54*u,sign*1.003,.78+.027*k));
+    solid.strip(0xc8c2b5,18,(u,k)=>k?pod(u,7.215):at(3.08,7.215));
+    solid.strip(0x636d74,18,(u,k)=>k?pod(u,6.54):at(3.08,6.54));
+    solid.strip(0x4a5661,18,(u,k)=>pod(u,6.54+k*.73));
+    rail.strip(0x78a6b1,18,(u,k)=>pod(u,7.23+k*1.26));
+    solid.strip(0x5d6e79,18,(u,k)=>pod(u,8.49+k*.18));
+    for(let j=0;j<=10;j++)solid.rod(0x596673,pod(j/10,7.2),pod(j/10,8.62),.082);
+    for(const d of [-1,1]){
+      for(const u of [.13,.31])
+        solid.rod(0x828b91,at(2.41,5.32,d*3.8),pod(.5+u*d,6.57),.29,.16);
     }
-    const edge=(a,b,c,d,color)=>solid.strip(color,4,(t,k)=>pt(1,mix(a,b,t),k?c:d));
-    edge(-1,1,0,.14,porcelain);
-    edge(-1,1,.87,1,porcelain);
-    for(const sign of [-1,1]){
-      edge(.91*sign,sign,.14,.87,porcelain);
-      solid.quad(0x777775,pt(1,.91*sign,.14),pt(1,.91*sign,.87),
-        pt(.988,.91*sign,.87),pt(.988,.91*sign,.14));
-    }
-    solid.strip(0x142934,5,(t,k)=>pt(.993,(2*t-1)*.92,.13+.75*k));
-    // A splayed dark support and a pair of slim braces meet each rib.
-    solid.rod(0x393836,circle(p,17.2,azimuth,3.1),pt(.44,0,0),1.15,.93,5);
-    for(const side of [-1,1])solid.rod(0xe1ddd0,circle(p,18.1,azimuth,4.66),pt(.32,side,0),.39);
-  }
-  // Stepped inner rim slopes towards the rainwater collector.
-  solid.ring(porcelain,p.clone().setY(14.38),9.6,-.91,40,7.6);
-  solid.ring(0xb5aba0,p.clone().setY(13.47),7.6,-.35,40,6.1);
-  glass.ring(0x183646,p.clone().setY(13.11),6.1,-1.33,40,5.8);
-}
-
-// Fit the two Esplanade halls separately. The long axes are nearly perpendicular.
-// Each shell has a glazed foyer, a band of copper fins and folded sunshades
-// staggered above the glass. The glass remains visible between the shades.
-function esplanade({solid,glass,warm},building) {
-  const poly=building.p, pts=[];
-  for(let i=0;i<poly.length;i+=2)pts.push([poly[i],-poly[i+1]]);
-  const mean=i=>pts.reduce((sum,p)=>sum+p[i],0)/pts.length;
-  const x=mean(0),z=mean(1);
-  let xx=0,xz=0,zz=0;
-  for(const [u,v] of pts) {
-    xx+=(u-x)**2;
-    zz+=(v-z)**2;
-    xz+=(u-x)*(v-z);
-  }
-  const yaw=.5*Math.atan2(2*xz,xx-zz);
-  const frame=pts.map(([u,v])=>[(u-x)*cos(yaw)+(v-z)*sin(yaw),-(u-x)*sin(yaw)+(v-z)*cos(yaw)]);
-  const bounds=i=>{
-    const ns=frame.map(p=>p[i]);
-    // These are radii. Using the full span makes the two halls overlap,
-    // extending the concert hall onto Esplanade Drive.
-    return [(Math.max(...ns)+Math.min(...ns))/2,(Math.max(...ns)-Math.min(...ns))*.492];
-  };
-  const [du,ra]=bounds(0),[dv,rb]=bounds(1);
-  const local=(u,v,y)=>V(x+(u+du)*cos(yaw)-(v+dv)*sin(yaw),y,z+(u+du)*sin(yaw)+(v+dv)*cos(yaw));
-  const round=t=>Math.sign(t)*Math.pow(Math.abs(t),.915);
-  const podium=(a,h,r=0)=>local((ra+r)*round(cos(a)),(rb+r)*round(sin(a)),h);
-  const band=(out,c,y1,y2,r1,r2)=>out.strip(c,48,(u,k)=>podium(u*TAU,k?y2:y1,k?r2:r1));
-  band(solid,0xbbab93,.6,2.2,.52,.54);
-  band(glass,0x285472,2.2,12.6,-.65,-.11);
-  band(solid,0xe4d6bd,2.2,2.3,.55,-.66);
-  band(warm,0xffad68,4.8,5.2,-.12,-.12);
-  band(solid,0xbf8462,5.2,5.6,-.12,.35);
-  band(warm,0xffc786,11.6,12.14,.12,.18);
-  band(solid,0xf7edda,12.14,12.79,.18,.44);
-  band(solid,0xb69f88,12.79,12.83,.44,-.35);
-  for(let i=0;i<56;i++) {
-    const a=(i+.25)*TAU/56;
-    solid.quad(i%4?0xb99372:0xe5d2b3,podium(a,2.15,.1),podium(a+.018,2.15,.1),
-      podium(a+.04,11.65,.08),podium(a+.023,11.65,.08));
-  }
-  const top=building.h-12.5;
-  const shell=(a,t,lift=0)=>{
-    const arc=PI*.5*t;
-    const unitU=round(cos(a))*cos(arc),unitV=round(sin(a))*cos(arc);
-    return local((ra+lift)*unitU,(rb+lift)*unitV,12.5+(top+lift)*sin(arc));
-  };
-  const steps=57, rows=12;
-  for(let i=0;i<steps;i++) {
-    for(let j=0;j<rows;j++) {
-      const a=(i+(j%2)*.5)*TAU/steps,da=TAU/steps;
-      const t=j/rows;
-      const p=(u,v,h=0)=>shell(a+u*da,t+v/rows,h);
-      const color=noise(i*52+j*3);
-      // A continuous inner dome sits behind a perforated shingle layer.
-      const start=i*da;
-      const pane=warmAt(i,j)?warm:glass;
-      pane.quad(pane===warm?0xd4bc90:color>.4?0x515a5c:0x686d69,
-        shell(start,t),shell(start+da,t),shell(start+da,t+1/rows),shell(start,t+1/rows));
-      if(j===rows-1)continue;
-      const crown=p(.48,.43,.55+.83*sin(t*PI));
-      const left=p(-.03,.34,.25),right=p(1.03,.34,.25);
-      const bottom=p(.5,-.61,.21),tip=p(.5,1.4,.3);
-      solid.tri(color>.4?0xe8e5d5:0xd2d2c5,left,crown,tip);
-      solid.tri(color>.4?0xc7c7b9:0xb0b0a4,crown,right,tip);
-      solid.tri(0xb2b0a4,bottom,crown,left);
-      solid.tri(0x858681,bottom,right,crown);
-    }
-  }
-  // An elliptical smoke vent and stepped rim cap the highest part of each roof.
-  function warmAt(i,j){return j<4 && (i+7*j)%6===1}
-  for(const [out,c,t,h,t1,h1] of [[solid,0xe6d3af,.855,.52,.88,.85],[warm,0xffca8a,.88,.85,.907,.71],
-    [glass,0x315063,.907,.71,1,.8]]) {
-    out.strip(c,42,(u,k)=>shell(u*TAU,k?t1:t,k?h1:h));
-  }
-}
-
-// The reservoir-facing elevation is steep. The other side sweeps down into
-// the planting. Bend the ribs and glazing together inside the mapped base.
-function conservatory({ solid, warm, glass }, b) {
-  const [x,z,a,r,angle,count,lean] = b.n === 'Flower Dome'
-    ? [571.076,-55.266,83.664,48.179,-.423277,16,.34]
-    : [726.516,18.049,59.251,42.165,-.597412,11,.42];
-  const point = (u,t,lift) => {
-    const k = Math.sqrt(Math.max(0,1-u*u));
-    const slope=cos(PI*t), crown=sin(PI*t);
-    const along=(a+lift)*u;
-    const across=(r+lift)*k*(slope+lean*crown*crown);
-    return V(x+along*cos(angle)-across*sin(angle), (b.h*1.25+lift)*k*crown,
-             z-along*sin(angle)-across*cos(angle));
-  };
-  // Glass panes follow the shell under the arched trusses. Intermittent
-  // linen strips reflect daylight, echoing the movable shades inside.
-  for(let i=0;i<32;i++) {
-    for(let j=0;j<18;j++) {
-      const tile=(u,t,h=.39)=>point(Math.sin(((i+u)/32-.5)*PI),(j+t)/18,h);
-      const tint=[0x213c4a,0x456670,0x264554,0x406574][(i*13+j*7)%4];
-      glass.quad(tint,tile(0,0),tile(1,0),tile(1,1),tile(0,1));
-      if(i%6===3 && j>3 && j<11 && i>4 && i<28) {
-        solid.quad(0xcbdbd7,tile(.05,.03,.62),tile(.94,.03,.62),tile(.94,.93,.62),tile(.05,.93,.62));
-      }
-    }
-  }
-  for (let j=0;j<count;j++) {
-    const center=.948*(2*j/(count-1)-1);
-    // Fan the arch feet along the water and gather them on the garden side.
-    const u=t=>center*(.866+.134*cos(t*PI));
-    solid.strip(0xfffdf5,18,(t,k)=>point(u(t)+(k-.5)*1.95/a,t,2.27));
-    solid.strip(0xdee2dc,18,(t,k)=>point(u(t)-.975/a,t,k?2.27:.23));
-    if (j%3 === 1) warm.strip(0xffda9a,18,(t,k)=>point(u(t)+.98/a,t,k?2.27:1.76));
-  }
-  for (let i=1;i<8;i++) {
-    solid.strip(0xb2c5d6,24,(u,k)=>point((u-.5)*1.946,i/8+k*.005,.8));
   }
 }
 
@@ -987,107 +804,10 @@ function pavilion({ glass, solid, warm }, building) {
   solid.ring(0xf8f5ea,base.clone().setY(15.82),3.8,.55,20,.02);
 }
 
-// Slender satellite trees at the game's original obstacle discs around the
-// Skyway. Their smaller crowns leave open air around the full-size sculptures.
-function arboretum({solid, blossom, warm}, trees, mapped) {
-  for (const { x, z, h } of trees) {
-    const distance=Math.min(...mapped.map(p=>Math.hypot(p.x-x,p.z-z)));
-    if(distance<7)continue; // The same tree appears in the survey.
-    const p=V(x,0,z);
-    const reach=Math.max(.13,Math.min(.284,(distance-7)/h));
-    const at=(i,r,y)=>circle(p,h*r,TAU*i/8,h*y);
-    // Alternating pinched, planted columns with bronze outriggers.
-    solid.ring(0x496d40,p,h*.122,h*.38,8,h*.065);
-    solid.ring(0x285a45,p.clone().setY(h*.38),h*.065,h*.39,8,h*.061);
-    solid.ring(0x5f784c,p.clone().setY(h*.77),h*.061,h*.16,8,h*.117);
-    solid.ring(0x6f4d53,p.clone().setY(h*.93),h*.118,.23,8,.01);
-    warm.ring(0xffbb75,p.clone().setY(h*.918),h*.12,.57,8);
-    for(let i=0;i<8;i++) {
-      const root=at(i,.138,.025), waist=at(i-.67,.078,.67);
-      const fork=at(i,.125,.895),tip=at(i+.58,reach,1);
-      solid.rod(i%2?0x995e52:0x7f3e62,root,waist,.42,.31);
-      solid.rod(0xad655b,waist,fork,.39,.34);
-      solid.rod(0x99566d,fork,tip,.34,.25);
-      blossom.rod(i%2?0xfdaf70:0xfc91b8,fork,at(i-.42,reach,1),.22,.15);
-      blossom.rod(0xfeb876,tip,at(i-.42,reach,1),.19);
-    }
-  }
-}
-
-function grove({ solid, blossom, warm, glass }, trees, skyway) {
-  for (const { x, z, h } of trees) {
-    const p = V(x,0,z);
-    const at = (i,r,y) => circle(p,r*h,TAU*i/12,h*y);
-    // A planted, gently pinched trunk rather than a solid purple funnel.
-    solid.ring(0x466f45,p,h*.132,h*.24,12,h*.076);
-    solid.ring(0x274f40,p.clone().setY(h*.24),h*.076,h*.39,12,h*.06);
-    solid.ring(0x457253,p.clone().setY(h*.63),h*.06,h*.27,12,h*.158);
-    solid.ring(0x815d44,p.clone().setY(1.34),h*.204,.38,18,h*.132);
-    warm.ring(0xffcb78,p.clone().setY(1.41),h*.206,.23,18);
-    for (let i = 0; i < 12; i++) {
-      const root=at(i,.15,.045),waist=at(i-.75,.078,.63);
-      const fork=at(i,.15,.85),tip=at(i+.75,.398,1.04);
-      const knee=at(i+.11,.243,.963);
-      solid.rod(0x825673,root,waist,.57,.4);
-      solid.rod(0xa65663,waist,fork,.48,.42);
-      solid.rod(0x824165,fork,knee,.5,.4);
-      solid.rod(0xa15f6b,knee,tip,.43,.34);
-      blossom.rod(i%3===0?0xff926a:0xe2a6ff,fork,at(i-.25,.398,1.04),.35,.23);
-      blossom.rod(0xff96d2,knee,at(i+.85,.313,1.012),.27);
-      blossom.rod(0xd7a2ff,tip,at(i-.25,.398,1.04),.25);
-      solid.rod(0xaa7287,knee,at(i+1.11,.243,.963),.38);
-      solid.rod(0xb76987,at(i,.15,.89),at(i+.4,.19,1.01),.64,.4);
-      // Irregular clumps of ferns occupy the gaps between steel ribs.
-      for(let j=0;j<5;j++) {
-        const seed=x+i*32+j*9,a=i-.55*j/5;
-        const y=.18+j*.107, radius=.095-.006*j;
-        solid.tri(noise(seed)>.35?0x527f48:0x86a543,at(a,radius,y+.08),
-          at(a+.77,radius,y+.069),at(a+.3,radius+.018*noise(seed+61),y-.07));
-      }
-      if(h>40) {
-        const roof=at(i,.171,.91),edge=at(i+1,.171,.91);
-        glass.quad(0x366481,roof,edge,at(i+1,.168,.96),at(i,.168,.96));
-        warm.quad(0xffc37c,roof,edge,at(i+1,.17,.922),at(i,.17,.922));
-      }
-    }
-    warm.ring(0xffcf92,p.clone().setY(h*.73),h*.103,.9,18);
-    solid.ring(0x844c62,p.clone().setY(h*.945),h*.168,.85,18,.02);
-    solid.ring(0x35546a,p.clone().setY(h*.98),h*.137,.6,12,.01);
-    blossom.ring(0xf198be,p.clone().setY(h*.978),h*.15,.46,16);
-  }
-  if(!skyway)return;
-  const pts=[];
-  for(let i=0;i<skyway.length;i+=2)pts.push(V(skyway[i],22,-skyway[i+1]));
-  const path=new THREE.CatmullRomCurve3(pts);
-  const point=(t,offset,y)=>{
-    const tangent=path.getTangentAt(t);
-    return path.getPointAt(t).addScaledVector(V(-tangent.z,0,tangent.x),offset).setY(y);
-  };
-  solid.strip(0xd0a878,120,(t,k)=>point(t,k?1.23:-1.23,22));
-  for (const sign of [-1,1]) {
-    const rail=(batch,c,y0,y1)=>batch.strip(c,120,(t,k)=>point(t,sign*1.23,k?y1:y0));
-    rail(solid,0xa16f43,21.38,22);
-    rail(glass,0x7796ab,22,23);
-    rail(warm,0xffc175,23,23.28);
-    for(let i=1;i<50;i++) {
-      const t=i/50;
-      solid.quad(0xe8ceaa,point(t,sign*1.27,21.86),point(t+.0011,sign*1.27,21.86),
-        point(t+.0011,sign*1.27,23.26),point(t,sign*1.27,23.26));
-    }
-  }
-  // Tension stays end on the closest tree, even on the return loops.
-  for(let i=1;i<16;i++) {
-    const anchor=point(i/16,0,22.06);
-    const distance=t=>Math.hypot(anchor.x-t.x,anchor.z-t.z);
-    const tree=trees.filter(t=>t.h>30).reduce((a,b)=>distance(b)<distance(a)?b:a,trees[0]);
-    solid.rod(0xccb9a8,anchor,V(tree.x,tree.h*.79,tree.z),.125);
-  }
-}
-
-export function signatureLandmarks(data, group, anchors, trees, nightHooks, updaters=[], mappedTrees=[]) {
+export function signatureLandmarks(data, group, anchors, trees, nightHooks, updaters=[]) {
   const L = data.landmarks;
   const parts = { solid: new Faces(), glass: new Faces(), warm: new Faces(), lamp: new Faces(),
-    rooms:new Faces(true), wood:new Faces(true), water:new Faces(true), shade:new Faces(true), blossom:new Faces() };
+    rooms:new Faces(true), leaf:new Faces(true), panes:new Faces(true), wood:new Faces(true), water:new Faces(true), shade:new Faces(true), blossom:new Faces(), steel:new Faces(), rail:new Faces() };
   if (anchors.skypark) {
     resort(parts);
     podiums(parts);
@@ -1099,16 +819,15 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
   const apple = data.buildings.find(b => b.n === 'Apple Marina Bay Sands');
   if (apple) pavilion(parts,apple);
   for (const b of data.buildings) {
+    if (b.n === 'The Canopy') gardenLink(parts,b);
     if (b.n === 'Flower Dome' || b.n === 'Cloud Forest') conservatory(parts,b);
     if (b.n === 'Esplanade Concert Hall' || b.n === 'Esplanade Theatre') esplanade(parts,b);
+    if (b.n === 'Esplanade Theatres on the Bay' || b.n === 'Esplanade Annexe') esplanadeMall(parts,b);
+    if (b.n === 'DBS Foundation Outdoor Theatre') outdoorStage(parts,b);
   }
-  if (mappedTrees.length) arboretum(parts,trees,mappedTrees);
-  if (trees.length) grove(parts,mappedTrees.length?mappedTrees:trees,L.skyway);
+  if (trees.length) grove(parts,trees,L.skyway);
   if (L.helix) bridge(parts,L.helix,anchors);
-  if (L.artScience) {
-    forecourt(parts,data,L.artScience);
-    flower(parts,L.artScience);
-  }
+  if (L.artScience) museum(parts,data,L.artScience);
 
   const common = { vertexColors: true, side: THREE.DoubleSide };
   const dusk={value:0};
@@ -1117,7 +836,13 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
   const warm = new THREE.MeshBasicMaterial(common);
   const lamp = new THREE.MeshBasicMaterial(common);
   const blossom=new THREE.MeshBasicMaterial(common);
-  const mats = { solid, glass, warm, lamp, blossom };
+  const steel=new THREE.MeshStandardMaterial({...common,roughness:.31,metalness:.22});
+  const rail=new THREE.MeshStandardMaterial({...common,roughness:.32,transparent:true,
+    depthWrite:false,opacity:.45,forceSinglePass:true});
+  const mats = { solid, glass, warm, lamp, blossom, steel, rail };
+  if(parts.panes.index.length)mats.panes=glaze(new THREE.MeshStandardMaterial({
+    ...common,map:paneGrid(),roughness:.29,metalness:.14}),dusk);
+  if(trees.length)mats.leaf=new THREE.MeshStandardMaterial({...common,map:livingWall(),roughness:.93});
   if(anchors.skypark) {
     Object.assign(mats,terraceFinishes(common,dusk,updaters));
     mats.rooms=glaze(new THREE.MeshStandardMaterial({...common,roughness:.24,metalness:.17}),dusk,true);
@@ -1127,8 +852,11 @@ export function signatureLandmarks(data, group, anchors, trees, nightHooks, upda
   }
   const lighting = night => {
     dusk.value=+night;
+    steel.emissive.setHex(night?0x7066ff:0);
     if(mats.water)mats.water.color.setScalar(night?.78:1.14);
-    blossom.color.setScalar(night?1.16:.49);
+    blossom.color.setScalar(night?1.36:.39);
+    if(mats.panes)mats.panes.emissive.setHex(night?0x17272a:0);
+    if(mats.leaf)mats.leaf.emissive.setHex(night?0x141024:0);
     warm.color.setScalar(night ? .94 : .41);
     lamp.color.setScalar(night ? 1.22 : .72);
     solid.emissive.setHex(night ? 0x24212b : 0);

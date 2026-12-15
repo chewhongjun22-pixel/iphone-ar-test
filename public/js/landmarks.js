@@ -1,19 +1,15 @@
 // Hand-built landmark models placed at their OSM positions.
 
 import * as THREE from 'three';
+import { groveSites } from './gardens.js';
 import { merlionSculpture } from './merlion.js';
 import { signatureLandmarks, deckPoint, Faces } from './signature.js';
-import { toWorld, isGroveLayer } from './city.js';
+import { toWorld } from './city.js';
 
 const flatToPoints = (flat, y = 0) => {
   const out = [];
   for (let i = 0; i < flat.length; i += 2) out.push(toWorld(flat[i], flat[i + 1], y));
   return out;
-};
-
-const rand = (seed) => () => {
-  seed = (seed * 16807) % 2147483647;
-  return (seed - 1) / 2147483646;
 };
 
 export const buildLandmarks = (data, field) => {
@@ -23,8 +19,7 @@ export const buildLandmarks = (data, field) => {
   const anchors = {};
   const updaters = [];
   const nightHooks = [];
-  const trees = [];
-  const mappedTrees = [];
+  const mappedTrees = groveSites(data.buildings);
 
   // ---------- Singapore Flyer ----------
   if (L.flyer) {
@@ -154,37 +149,9 @@ export const buildLandmarks = (data, field) => {
     const ring = flatToPoints(L.supertreeGrove);
     const center = ring.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / ring.length);
     anchors.supertrees = center.clone().setY(40);
-    const r = rand(42);
-    // Place trees inside the grove polygon (rejection sampling)
-    const inside = (x, z) => {
-      let c = false;
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const a = ring[i], b = ring[j];
-        if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c;
-      }
-      return c;
-    };
-    let tries = 0;
-    while (trees.length < 12 && tries++ < 4000) {
-      const x = center.x + (r() - 0.5) * 220, z = center.z + (r() - 0.5) * 220;
-      if (!inside(x, z) || trees.some((t) => Math.hypot(t.x - x, t.z - z) < 24)) continue;
-      trees.push({ x, z, h: trees.length < 2 ? 50 : 25 + r() * 16 });
-    }
-    // Keep the established tree positions and collision footprints.
-    trees.sort((a, b) => Math.hypot(a.x - center.x, a.z - center.z) - Math.hypot(b.x - center.x, b.z - center.z));
-    trees.forEach((t, i) => { t.h = i < 1 ? 50 : 25 + ((i * 37) % 17); });
-    for(const t of trees)field.addDisc(t.x,-t.z,t.h*.36,t.h);
-    // Each tree surveyed by OSM is stored as a stack of tapered cylinders.
-    // Collapse each stack around its bounding centre for the visual model.
-    // Leave the original shapes and the game's additional tree discs intact.
-    for(const b of data.buildings.filter(isGroveLayer)){
-      const box=new THREE.Box3().setFromPoints(flatToPoints(b.p));
-      const {x,z}=box.getCenter(new THREE.Vector3());
-      const stack=mappedTrees.find(t=>Math.hypot(t.x-x,t.z-z)<3);
-      if(!stack)mappedTrees.push({x,z,h:b.h});
-      else if(b.h>stack.h)Object.assign(stack,{x,z,h:b.h});
-    }
-    group.userData.grovePlan={trees,mappedTrees};
+    // Keep the flight field and visible crowns at the same positions.
+    for(const t of mappedTrees)field.addDisc(t.x,-t.z,t.h*.36,t.h);
+    group.userData.grovePlan={mappedTrees};
   }
 
   // The architecture batch adds the curved bridge, museum, grove lattice and hotel.
@@ -252,7 +219,7 @@ export const buildLandmarks = (data, field) => {
     });
   }
 
-  signatureLandmarks(data, group, anchors, trees, nightHooks, updaters, mappedTrees);
+  signatureLandmarks(data, group, anchors, mappedTrees, nightHooks, updaters);
 
   // Other useful anchors for scenarios
   const label = (name) => data.labels.find((l) => l.n === name);

@@ -31,7 +31,8 @@ struct ModelPacket {
             return data.subdata(in: offset..<(offset + count))
         }
 
-        guard try word() == 0x32425053, try word() == 4 else { throw ReadError.badBundle }
+        guard try word() == 0x32425053 else { throw ReadError.badBundle }
+        let batchCount = Int(try word())
         let hubCount = Int(try word())
         guard hubCount == 0 || hubCount == 4 else { throw ReadError.badBundle }
         var centers = [SIMD3<Float>]()
@@ -43,9 +44,11 @@ struct ModelPacket {
             centers.append(SIMD3(x, y, z))
         }
 
-        var layout = hubCount == 0 ? [1: 7, 2: 9, 3: 5, 4: 5] : [16: 10, 17: 6, 18: 10, 19: 6]
+        var layout = hubCount == 0 ? [1: 7, 2: 9, 3: 5, 4: 5]
+            : [16: 10, 17: 6, 18: 10, 19: 6, 20: 10, 21: 6]
+        guard batchCount == layout.count else { throw ReadError.badBundle }
         var parts = [Batch]()
-        for _ in 0..<4 {
+        for _ in 0..<batchCount {
             let id = Int(try word())
             let stride = Int(try word())
             let count = Int(try word())
@@ -144,54 +147,34 @@ enum Models {
                 blue: CGFloat(hex & 255) / 255, alpha: 1)
     }
 
-    // A single batched silhouette for other pilots. The swept nose faces -Z.
-    // Rotor rings are the same spacing and diameter as the full airframe.
-    private static let peerShape: SCNGeometry = {
+    // Remote pilots have the same coloured shell as the web fleet. A
+    // swept rotor and its tip streak share a single draw per spinning hub.
+    private static func fleetRotor(radius: Float) -> SCNGeometry {
         var positions = [SCNVector3]()
         var indices = [Int32]()
-        func triangle(_ a: SCNVector3, _ b: SCNVector3, _ c: SCNVector3) {
-            let first = Int32(positions.count)
-            positions.append(contentsOf: [a, b, c])
-            indices.append(contentsOf: [first, first + 1, first + 2])
-        }
-        let nose = SCNVector3(0, 0, -10)
-        let left = SCNVector3(-3.4, 0, 5)
-        let right = SCNVector3(3.4, 0, 5)
-        for vertex in [SCNVector3(0, 3, -1), SCNVector3(0, -2, -1)] {
-            triangle(nose, left, vertex)
-            triangle(nose, right, vertex)
-            triangle(left, right, vertex)
-        }
-        for hub in airframe?.hubs ?? [] {
-            func ring(_ i: Int, _ r: Float) -> SCNVector3 {
-                let angle = Float(i) * .pi / 8
-                return SCNVector3(hub.x + r * cos(angle), hub.y, hub.z + r * sin(angle))
+        for i in 0..<24 {
+            let angle = Float(i) * .pi / 12
+            let inner = radius * (i % 12 < 4 ? 0.89 : 0.95)
+            for r in [radius, inner] {
+                positions.append(SCNVector3(r * cos(angle), 0, r * sin(angle)))
             }
-            for i in 0..<16 {
-                triangle(ring(i, 4.62), ring(i, 3.54), ring(i + 1, 4.62))
-                triangle(ring(i + 1, 4.62), ring(i + 1, 3.54), ring(i, 3.54))
-            }
-            triangle(SCNVector3(0, 1, -1.4), SCNVector3(0, 1, 1.4), SCNVector3(hub.x, hub.y, hub.z))
+            let a = Int32(i * 2), b = Int32(((i + 1) % 24) * 2)
+            indices += [a, a + 1, b, b, a + 1, b + 1]
+        }
+        for sign: Float in [-1, 1] {
+            let i = Int32(positions.count)
+            positions += [SCNVector3(0, 0, -0.29 * sign), SCNVector3(0, 0, 0.29 * sign),
+                          SCNVector3(0.93 * radius * sign, 0, 0.71 * sign),
+                          SCNVector3(0.92 * radius * sign, 0, 0.46 * sign)]
+            indices += [i, i + 1, i + 2, i, i + 2, i + 3]
         }
         return SCNGeometry(sources: [SCNGeometrySource(vertices: positions)],
                            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
-    }()
-
-    static func peer(hex: UInt32) -> SCNNode {
-        let mesh = SCNGeometry(sources: peerShape.sources, elements: peerShape.elements)
-        let material = SCNMaterial()
-        material.lightingModel = .constant
-        material.diffuse.contents = color(hex)
-        material.isDoubleSided = true
-        mesh.materials = [material]
-        let peer = SCNNode(geometry: mesh)
-        peer.name = "DL-01 peer"
-        return peer
     }
 
-    static func drone(hex: UInt32) -> SCNNode {
+    static func drone(hex: UInt32, fleet: Bool = false) -> SCNNode {
         let node = SCNNode()
-        node.name = "DL-01"
+        node.name = fleet ? "DL-01 peer" : "DL-01"
         guard let model = airframe else { return node }
         let accent = color(hex)
         let strip = SCNMaterial()
@@ -204,17 +187,28 @@ enum Models {
         shell.specular.contents = UIColor(white: 0.60, alpha: 1)
         shell.shininess = 0.32
         let rotor = SCNNode()
-        for b in model.batches {
+        for b in model.batches where (b.id >= 20) == fleet {
             let mesh = geometry(b)
             mesh.materials = [b.id.isMultiple(of: 2) ? shell : strip]
-            (b.id < 18 ? node : rotor).addChildNode(SCNNode(geometry: mesh))
+            (b.id == 18 || b.id == 19 ? rotor : node).addChildNode(SCNNode(geometry: mesh))
         }
-        // Light tracing the tips makes direction legible even at tabletop scale.
-        let rim = SCNTorus(ringRadius: 4.59, pipeRadius: 0.105)
-        rim.ringSegmentCount = 36
-        rim.pipeSegmentCount = 4
-        rim.materials = [strip]
-        rotor.addChildNode(SCNNode(geometry: rim))
+        if fleet, let hub = model.hubs.first {
+            let streak = fleetRotor(radius: 12 - abs(hub.x))
+            let tint = SCNMaterial()
+            tint.lightingModel = .constant
+            tint.diffuse.contents = accent
+            tint.isDoubleSided = true
+            tint.transparency = 0.58
+            tint.writesToDepthBuffer = false
+            streak.materials = [tint]
+            rotor.addChildNode(SCNNode(geometry: streak))
+        } else {
+            let rim = SCNTorus(ringRadius: 4.59, pipeRadius: 0.105)
+            rim.ringSegmentCount = 36
+            rim.pipeSegmentCount = 4
+            rim.materials = [strip]
+            rotor.addChildNode(SCNNode(geometry: rim))
+        }
         for (i, hub) in model.hubs.enumerated() {
             let prop = rotor.clone()
             prop.name = "Rotor " + String(i)
