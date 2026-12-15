@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -129,4 +130,38 @@ test('only a confirmed same-release tab can reuse its offline modules without a 
   assert.equal(await get('skyport/fly.js','upgrade'),'online');
   failCache=true;
   assert.equal(await get('skyport/fly.js','current'),'online','storage failure permits online play');
+});
+
+test('offline upgrades copy matching assets, refetch changes and keep the old release on failure',async()=>{
+  const old='bay-ar-0123456789abcdef',name=old+'-111111111111';
+  const paths=['index.html','match.bin','changed.js','unavailable.webp','missing.png','tiny.css'];
+  const hash=createHash('sha256').update('identical').digest('base64');
+  const fingerprints=Object.fromEntries([...paths.slice(0,5),'../other'].map(path=>[path,hash]));
+  const copied=[],fetched=[];
+  let install,waiting=false,fail=true;
+  const self={registration:{scope},skyportCache:{name,paths,fingerprints},crypto:webcrypto,
+    addEventListener(type,fn){if(type==='install')install=fn},
+    skipWaiting(){waiting=true}};
+  const before={async match(key){
+    assert.ok(key.startsWith(scope));
+    if(key.endsWith('.webp'))throw Error('Unreadable');
+    if(key.endsWith('.png'))return;
+    return new Response(key.endsWith('.js')?'different':'identical');
+  }};
+  const next={
+    async put(key,copy){copied.push([key,await copy.text()])},
+    async addAll(urls){if(fail)throw Error('Network interrupted');fetched.push(...urls)}
+  };
+  const caches={keys:async()=>[old,'portfolio',name],open:async key=>{
+    assert.ok(key===old||key===name);return key===old?before:next;
+  }};
+  vm.runInNewContext(read('sw.js'),{self,URL,caches,btoa,importScripts(){}});
+  const run=()=>{let pending;install({waitUntil:p=>pending=p});return pending};
+  await assert.rejects(run(),/Network interrupted/);
+  assert.equal(waiting,false,'a partial install cannot activate');
+  fail=false;copied.length=0;
+  await run();
+  assert.equal(waiting,true);
+  assert.deepEqual(copied,[[scope+'match.bin','identical']]);
+  assert.deepEqual(fetched,paths.filter(path=>path!=='match.bin').map(path=>scope+path));
 });

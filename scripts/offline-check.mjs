@@ -53,4 +53,41 @@ try{
   await page.waitForSelector('#practice:enabled',{timeout:45000,state:'attached'});
   console.log('Offline map tour and Baylight are ready',offline);
   assert.deepEqual(errors,[]);
+  await context.close();
+
+  // Simulate a previous release in a second fresh profile. Include one
+  // changed file and keep all browser requests local to the release server.
+  const upgrade=await browser.newContext();
+  const client=await upgrade.newPage(),traffic=[];
+  await client.goto(new URL('/c3/status',base).href);
+  upgrade.on('request',req=>{
+    if(req.serviceWorker())traffic.push(new URL(req.url()).pathname);
+  });
+  const reused=['/ar/vendor/three.module.js','/ar/baylight/marina-table.bin','/ar/baylight/reach.webp'];
+  const changed='/ar/skyport/fly.js';
+  const after=await client.evaluate(async({reused,changed,name})=>{
+    const old=await caches.open('bay-ar-0000000000000000');
+    await old.addAll(reused);
+    await old.put(changed,new Response('earlier version'));
+    const registration=await navigator.serviceWorker.register('/ar/sw.js',{updateViaCache:'none'});
+    const worker=registration.installing||registration.waiting||registration.active;
+    await new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error('Upgrade timed out')),45000);
+      function check(){
+        if(worker.state==='activated'){clearTimeout(timeout);resolve()}
+        if(worker.state==='redundant'){clearTimeout(timeout);reject(Error('Upgrade failed'))}
+      }
+      worker.addEventListener('statechange',check);
+      check();
+    });
+    const cache=await caches.open(name);
+    return {count:(await cache.keys()).length,keys:await caches.keys(),
+      sizes:await Promise.all(reused.map(async url=>(await (await cache.match(url)).arrayBuffer()).byteLength)),
+      changed:(await (await cache.match(changed)).text()).length};
+  },{reused,changed,name});
+  assert.equal(after.count,count);
+  assert.deepEqual(after.keys,[name]);
+  for(const url of reused)assert.ok(!traffic.includes(url),'unexpected refetch of '+url);
+  assert.ok(traffic.includes(changed)&&after.changed>1000,'changed script refetched');
+  console.log('Upgrade reused',after.sizes.reduce((a,b)=>a+b),'bytes and replaced stale code');
 }finally{await browser.close()}

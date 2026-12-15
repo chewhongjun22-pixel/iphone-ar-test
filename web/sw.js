@@ -18,8 +18,38 @@ async function cached(key) {
   catch { return undefined; }
 }
 
+async function installShell() {
+  const cache = await caches.open(CACHE);
+  const { fingerprints } = self.skyportCache;
+  const pending = new Set(local);
+  // A previous installation may be from before Cloudflare packaging.
+  // Only copy a complete, byte-identical response. Pages always refetch
+  // so an old document policy or release token can never be carried over.
+  if (fingerprints && self.crypto?.subtle) {
+    const previous = (await caches.keys()).reverse().find(k => k !== CACHE &&
+      /^bay-ar-[0-9a-f]{16}(-[0-9a-f]{12})?$/.test(k));
+    if (previous) {
+      const old = await caches.open(previous);
+      for (const [path, hash] of Object.entries(fingerprints)) {
+        const key = new URL(path, scope).href;
+        if (!pending.has(key) || key.endsWith('.html')) continue;
+        try {
+          const copy = await old.match(key);
+          if (copy?.status !== 200 || copy.redirected) continue;
+          const digest = await self.crypto.subtle.digest('SHA-256', await copy.clone().arrayBuffer());
+          if (btoa(String.fromCharCode(...new Uint8Array(digest))) !== hash) continue;
+          await cache.put(key, copy);
+          pending.delete(key);
+        } catch { /* Eviction or unreadable entry. Fetch this file normally. */ }
+      }
+    }
+  }
+  await cache.addAll([...pending]);
+  await self.skipWaiting();
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll([...local])).then(() => self.skipWaiting()));
+  event.waitUntil(installShell());
 });
 
 self.addEventListener('activate', event => {

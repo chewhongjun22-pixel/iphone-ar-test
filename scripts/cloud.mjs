@@ -96,7 +96,15 @@ if(!process.argv.includes('--terrain')){
   // Cloud pages and modules differ from the standalone web export. Give
   // this exact deployment a matching service worker and navigation token.
   const cacheScript=join(assets,'ar/skyport/precache.js');
-  writeFileSync(cacheScript,read(cacheScript).replace(manifest.name,release));
+  // Compare the final bytes, including the import aliases rewritten above.
+  // Only large files justify reading and hashing the previous offline copy.
+  const fingerprints={};
+  for(const path of manifest.paths){
+    if(path.endsWith('.html'))continue;
+    const contents=readFileSync(join(assets,'ar',path));
+    if(contents.length>=32768)fingerprints[path]=createHash('sha256').update(contents).digest('base64');
+  }
+  writeFileSync(cacheScript,'self.skyportCache = '+JSON.stringify({...manifest,name:release,fingerprints})+';\n');
   writeFileSync(join(out,'build.json'),JSON.stringify({hashes:[...hashes].join(' '),release}));
   console.log(files.size+' public assets · '+release);
 }
