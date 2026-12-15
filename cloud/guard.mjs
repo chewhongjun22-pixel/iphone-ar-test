@@ -20,8 +20,8 @@ export function clientKey(ip){
   return groups.slice(0,4).map(group=>group.replace(/^0+(?=.)/,'')).join(':')+'::/64';
 }
 
-// Room commands that edit shared lobby state. Each accepted one is broadcast
-// to the room and saved, so a socket gets a short burst and then a slow refill.
+// Allow a short burst of shared lobby changes. Readiness can be saved in
+// batches, but rapid toggles still require room updates and UI work.
 export const LOBBY=new Set(['ready','team','map','start','rematch','demo','end-demo']);
 export const BURST=8,REFILL=2000;
 export function allow(actor,now){

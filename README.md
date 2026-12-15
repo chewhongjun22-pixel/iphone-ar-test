@@ -152,9 +152,13 @@ node scripts/baylight-ride-check.mjs http://127.0.0.1:8796 smoke-out/ride
 node scripts/baylight-layout-check.mjs http://127.0.0.1:8796 smoke-out/layout webkit
 node scripts/baylight-ready-check.mjs http://127.0.0.1:8796 smoke-out/ready webkit
 node scripts/baylight-phone-check.mjs http://127.0.0.1:8796 smoke-out/phone 3
+node scripts/startup-check.mjs http://127.0.0.1:8796 - 5 chromium
+node scripts/offline-check.mjs http://127.0.0.1:8796
 ```
 
 Run the layout and ready checks with `chrome` as well as `webkit`. The phone check measures time to the first playable board and detailed 3D separately, with a fresh Chrome context on a simulated 8 Mbit/s connection and 45 ms of latency. Its pixel counts describe rendering work. Measure frame rate and battery use on hardware.
+
+The [performance report](docs/performance-pass.md) covers the pilot startup comparison, offline upgrades and five-player room costs. The startup check can alternate between two local releases and reports the time to play separately from pauses during loading.
 
 After validation, deploy from the same checkout with `npx wrangler@4 deploy` under the account that owns the zone. Check [the release and room capacity](https://chewhongjun.com/c3/status) and run the same two tests against `https://chewhongjun.com`. The server advances simulated flight with a fixed step, validates gate crossings and owns the results. The static Python server is useful for solo play and has no live rooms. C3 draws the live course over the bundled OpenStreetMap geometry first, then switches to the 3D city. It uses a rendering worker on supported browsers and a page renderer on other WebGL 2 browsers. The overhead course remains available when 3D is unavailable.
 
