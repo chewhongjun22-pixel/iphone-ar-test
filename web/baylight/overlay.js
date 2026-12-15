@@ -1,6 +1,8 @@
 import {clamp,lerp,tau,toRad,wrap,distance} from './reach.js';
-import {cards,names,progress} from './game.js';
-import {warm,cool,glyph} from './art.js';
+import {cards,names,fraction,pads,pace,reach,towerPad} from './game.js';
+import {warm,cool,piece,bonus} from './art.js';
+import {silhouette} from './pieces.js';
+import {dropTarget} from './gestures.js';
 
 const {min,max,cos,sin,atan2,round}=Math;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -107,7 +109,7 @@ export function overlay(canvas,land,flags,pad){
       path(points,'#ffffffbb',.9/scale);
       circle(...sites[i],3.5/scale,g.lanes[i].hp?cool:warm,'#11212d',1/scale);
     });
-    for(const d of g.drones)if(d.start<=t)circle(...at(d.lane,progress(d,t)),2/scale,warm);
+    for(const d of g.drones)if(d.start<=t)circle(...at(d.lane,fraction(g,d,t)),2/scale,warm);
     for(const q of players)if(q.view)circle(q.view[0]*.001,q.view[1]*.001,2/scale,'#fff');
     c.restore();
     path([[0,0],[-crop*.58,-crop*.75],[crop*.58,-crop*.75]],'',0,'#ffffff30');
@@ -185,53 +187,184 @@ export function overlay(canvas,land,flags,pad){
         path([[ax,ay],[bx,by]],i===focus?'#ffffffca':'#ffffff91',.9);
         circle(ax,ay,i===focus?3:2.3,color,'#132025aa',1.2);
       }
-      centers[i]={x:bx,y:by,ax,ay};
+      centers[i]={x:bx,y:by,ax,ay,width:size,height:boxHeight,visible:!a.edge};
     }
   }
-  function table(rig,{g,focus,phase},t){
+  const mobileSize=()=>clamp(Math.min(w,h*1.45)/430,.86,1.45);
+  function ring(x,y,r,frac,color,width=2){
+    c.beginPath();c.arc(x,y,r,-tau/4,tau*(clamp(frac,0,1)-.25));
+    c.strokeStyle=color;c.lineWidth=width;c.stroke();
+  }
+  function halo(x,y,s,tint,opacity='70'){
+    const glow=c.createRadialGradient(x,y,0,x,y,s);
+    glow.addColorStop(0,tint+opacity);glow.addColorStop(1,tint+'00');
+    circle(x,y,s,glow);
+  }
+  function sparks(x,y,color,age,r,n=9){
+    if(reduce.matches||age<=0||age>=1)return;
+    c.save();c.globalAlpha=1-age;
+    for(let j=0;j<n;j++){
+      const a=tau*j/n+age*.14,s=r*(.45+.2*(j%3))*Math.sqrt(age);
+      path([[x+cos(a)*s,y+sin(a)*s],[x+cos(a)*(s+4),y+sin(a)*(s+4)]],j%3?color:white,1.8);
+    }
+    c.restore();
+  }
+  // Tower poses live beside their pad in world space. A minimum offset on
+  // the table keeps a miniature clear of units passing in front of it.
+  function towerPoint(i,id,pad,ground){
+    const f=pads[pad],[x,z]=at(i,f),[a,b]=at(i,f+.035);
+    const angle=atan2(a-x,z-b),side=id===3?-1:1;
+    const offset=side*(land.marina?.043:.061);
+    const p=[x+offset*cos(angle),z+offset*sin(angle)];
+    const [u,v,visible]=project(...p,.016);
+    if(ground)return [u,v,visible,p];
+    const [cx,cy]=project(x,z,.003);
+    const d=atan2(v-cy,u-cx),r=Math.max(Math.hypot(u-cx,v-cy),20*mobileSize());
+    return [cx+r*cos(d),cy+r*sin(d),visible,p];
+  }
+  function towers(rig,g,t,ground){
+    for(const [i,b] of g.lanes.entries()){
+      if(!b.hp)continue;
+      for(const id of [3,4]){
+        const card=cards[id],tower=b[card.key];
+        if(!tower)continue;
+        const slot=tower.pad??1,[x,y,ok,p]=towerPoint(i,id,slot,ground);
+        const range=ground?Math.hypot(rig.walk.x-p[0],rig.walk.z-p[1]):0;
+        if(!ok||x<0||x>w||y<0||y>h||range>.75)continue;
+        const s=ground?clamp(.013*h*rig.camera.projectionMatrix.elements[5]/range,16,Math.min(w*.16,h*.19,104)):
+          mobileSize()*(tower.level===2?40:34);
+        const [fx,fy]=project(...at(i,pads[slot]),.003);
+        if(!ground){
+          path([[x,y],[fx,fy]],'#10222c',3);path([[x,y],[fx,fy]],cool,1.4);
+          circle(x,y,s*.44,'#092234d9','#caffff78',1);
+          ring(x,y,s*.44,(tower.until-t)/card.life,cool);
+        }else{
+          halo(x,y,s*.66,cool);
+          const [a,b,front]=project(...p,.001);
+          if(front&&b>y&&b-y<h*.4){
+            path([[x,y+s*.23],[a,b]],ink,Math.min(8,s*.12));
+            path([[x,y+s*.23],[a,b]],cool,2);
+          }
+        }
+        piece(c,id,x,y,s,0,ground);
+        if(tower.level===2){
+          for(const a of [-1,1])circle(x+a*3,y+s*.31,2.5,bonus,ink,.9);
+        }
+        const flash=g.effects.findLast(e=>e.lane===i&&e.kind===card.key);
+        const age=flash?(t-flash.t)/5:2;
+        if(age<1&&!reduce.matches){
+          const unit=g.drones.find(d=>d.id===flash.unit);
+          const hit=unit&&silhouette(land,unit,fraction(g,unit,t));
+          const [tx,ty,valid]=hit?project(...hit.pos,hit.up):project(...at(i,flash.pos),.011);
+          c.save();c.globalAlpha=clamp(1-age,0,1);
+          if(valid&&Math.abs(tx)<2*w&&Math.abs(ty)<2*h){
+            path([[x,y-s*.2],[tx,ty]],cool+'7e',5);path([[x,y-s*.2],[tx,ty]],white,1.5);
+            halo(tx,ty,15,cool,'ee');
+          }
+          if(id===4)circle(x,y,s*(.45+age),'',cool,1.6);
+          c.restore();
+        }
+      }
+    }
+  }
+  function table(rig,{g,focus,phase},t,aim){
     const play=phase==='playing';
     if(!land.marina)path(curve(coast),warm+'c9',1,'#ed54282c',[6,4]);
     for(const [i,points] of flight.entries()){
-      const selected=focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
-      const base=curve(points,.003);
-      const zone=curve(zones[i],.001);
+      const selected=aim?aim.lane===i:focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
+      const base=curve(points,.003),zone=curve(zones[i],.001);
       path(zone,rgb+(selected?'f4':'be'),selected?1.6:1,rgb+(selected?'4b':'2a'));
-      path(base,'#09202268',2.8);
-      path(base,selected?'#fffef0e8':'#fffef093',selected?1.45:1.15,'',[5,4]);
+      const active=!!b.hp&&(!!aim||play);
+      const paceNow=pace(b,t),frozen=paceNow===0,rush=paceNow===2;
+      const accent=aim?(selected&&!aim.valid?'#ff837e':aim.team?cool:warm):frozen?'#84e7ff':rush?bonus:'#ffedd3';
+      const focusPath=!!aim&&selected;
+      if(active&&(aim||frozen||rush)){
+        path(base,accent+(selected||!aim?'76':'42'),focusPath?20:11);
+        path(base,accent+(selected||!aim?'da':'74'),focusPath?7:4);
+      }
+      path(base,'#09162295',active?4:2.8);
+      path(base,!b.hp?'#ffffff50':selected?'#fffef0f2':'#fffef0ad',selected?1.65:1.2,'',[5,4]);
+      if(active){
+        // Moving chevrons show direction without another permanent label.
+        const n=compact?2:3;
+        for(let j=0;j<n;j++){
+          const k=round(5+70*((j+(frozen||reduce.matches?.33:(t*(rush?.067:.028))%1))/n));
+          const [px,py]=base[k],[ux,uy]=base[k+3],a=atan2(uy-py,ux-px);
+          const r=focusPath?6:3.8;
+          path([[px-r*cos(a-.68),py-r*sin(a-.68)],[px,py],[px-r*cos(a+.68),py-r*sin(a+.68)]],frozen?cool:white,focusPath?2.5:1.8);
+        }
+      }
       const [ox,oy]=base[0];
-      const high=compact?9:16;
-      path([[ox,oy],[ox,oy-high]],warm,1.25);
-      circle(ox,oy,3,'',warm);
-      path([[ox,oy-high-3],[ox+4,oy-high+3],[ox-4,oy-high+3]],null,0,warm);
+      if(active){
+        const s=mobileSize()*(focusPath?1.27:1),tint=b.frost?cool:aim?.team?cool:warm;
+        circle(ox,oy,9*s,ink,tint,1.4);
+        const a=atan2(base[6][1]-oy,base[6][0]-ox);
+        c.save();c.translate(ox,oy);c.rotate(a);c.scale(s,s);
+        path([[-3,-4],[3,0],[-3,4]],tint,2);c.restore();
+      }else if(b.hp){
+        const high=compact?9:16;
+        path([[ox,oy],[ox,oy-high]],warm,1.25);
+        circle(ox,oy,3,'',warm);
+        path([[ox,oy-high-3],[ox+4,oy-high+3],[ox-4,oy-high+3]],null,0,warm);
+      }
       if(b.shield){
-        const halo=zones[i].map(([x,z])=>[lerp(sites[i][0],x,1.26),lerp(sites[i][1],z,1.26)]);
-        path(curve(halo,.009),cool,2.1,'#58eaff1f',[5,1.5]);
+        const dome=zones[i].map(([x,z])=>[lerp(sites[i][0],x,1.26),lerp(sites[i][1],z,1.26)]);
+        path(curve(dome,.009),cool,2.1,'#58eaff4f',[5,1.5]);
       }
       const [x,z]=sites[i],p=project(x,z);
       if(selected){
         const radius=(compact?9:12)+(reduce.matches?0:2*Math.sin(t*.36));
-        circle(p[0],p[1],radius,'',white,1.15);
+        circle(p[0],p[1],radius,'',focusPath?accent:white,focusPath?3:1.15);
       }
-      for(const [j,k] of ['pulse','prism'].entries()){
-        if(!b[k])continue;
-        const [u,v]=project(...at(i,.35+.3*j),.004);
-        const px=u+(j?1:-1)*(compact?12:17),r=compact?9:12;
-        path([[px,v],[u,v]],cool,1.4);
-        circle(px,v,r+3,ink,cool);
-        glyph(c,3+j,px,v,r);
-        if(b[k].level===2)circle(px+r*.8,v-r*.8,2.6,white);
+      if(aim&&b.hp&&cards[aim.card].period){
+        for(const f of pads){
+          const [u,v]=project(...at(i,f),.003);
+          circle(u,v,selected?5:3,ink,cool,1.4);
+        }
+        if(focusPath){
+          const slot=towerPad(b,cards[aim.card],aim.pad),f=pads[slot];
+          path(base.slice(max(0,round(80*(f-reach(slot)))),1+round(80*(f+reach(slot)))),cool+'88',11);
+          path(base.slice(max(0,round(80*(f-reach(slot)))),1+round(80*(f+reach(slot)))),white,2.2);
+        }
       }
-      if(!play)continue;
-      // Aggregate successive arrivals so a swarm leaves a single caption.
-      const effects=g.effects.filter(e=>e.lane===i),last=effects.findLast(e=>['flip','hit','blocked','caught'].includes(e.kind));
-      if(last){
-        const age=clamp((t-last.t)/12,0,1),[u,v]=project(...at(i,last.pos),.01);
-        const n=effects.filter(e=>e.kind===last.kind).reduce((a,e)=>a+e.amount,0);
-        c.globalAlpha=min(1,(1-age)*3);
-        const color=last.kind==='hit'||last.kind==='flip'?warm:cool;
-        circle(u,v,reduce.matches?10:9+age*29,'',color,2);
-        text(({flip:'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'CAUGHT'})[last.kind],u,v+18,12);
-        c.globalAlpha=1;
+    }
+  }
+  function placement(rig,g,aim){
+    if(!aim||aim.lane===undefined||rig.blend>.69)return;
+    const {lane,card,team,valid,pad}=aim,cost=cards[card],b=g.lanes[lane];
+    const col=!valid?'#ff837e':team?cool:warm;
+    const [x,y]=cost.period?towerPoint(lane,card,towerPad(b,cost,pad),false):
+      project(...at(lane,team?card===5?1:.51:0),.003);
+    const size=46*mobileSize();
+    c.save();c.globalAlpha=valid?.98:.63;
+    circle(x,y,size*.48,ink,col,2);
+    piece(c,card,x,y,size);
+    if(!valid)path([[x-size*.32,y+size*.32],[x+size*.32,y-size*.32]],col,3);
+    c.restore();
+  }
+  function bursts(g,t){
+    for(let i=0;i<3;i++){
+      const effects=g.effects.filter(e=>e.lane===i);
+      const latest=effects.findLast(e=>['flip','hit','blocked','caught'].includes(e.kind));
+      for(const e of effects){
+        const age=clamp((t-e.t)/12,0,1);
+        if(age>=1||e.kind==='pulse'||e.kind==='prism')continue;
+        const [u,v,visible]=project(...at(i,e.pos),.009);
+        if(!visible)continue;
+        const big=['nova','crew','flip'].includes(e.kind),tint=big&&e.kind!=='flip'?bonus:
+          ['hit','flip','boost','launch'].includes(e.kind)?warm:cool;
+        c.save();c.globalAlpha=min(1,(1-age)*2.3);
+        circle(u,v,reduce.matches?12:7+age*(big?56:27),'',tint,big?2.6:1.7);
+        sparks(u,v,tint,age,big?65:30,big?17:9);
+        if(e===latest){
+          const n=effects.filter(p=>p.kind===e.kind).reduce((a,s)=>a+s.amount,0);
+          const word=({flip:'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'+'+n})[e.kind];
+          const half=word.length*3.7+5;
+          const y=v+24+(reduce.matches?0:age*9);
+          c.fillStyle=ink;c.fillRect(u-half,y-9,half*2,18);
+          text(word,u,y,12,tint);
+        }
+        c.restore();
       }
     }
   }
@@ -291,44 +424,17 @@ export function overlay(canvas,land,flags,pad){
         c.ellipse(bx,by,s,s*.066,0,0,Math.PI);c.strokeStyle=cool+'a8';c.lineWidth=1.3;
         c.fillStyle=glow;c.fill();c.stroke();
       }
-      const e=g.effects.findLast(e=>e.lane===i&&['hit','blocked','flip','shield','caught','launch','pulseUp','prismUp'].includes(e.kind));
+      const e=g.effects.findLast(e=>e.lane===i&&['hit','blocked','flip','shield','caught','launch','pulseUp','prismUp','frost','boost','crew','nova'].includes(e.kind));
       if(!e||r>.33)continue;
       const k=clamp((t-e.t)/12,0,1);
-      const tint=['hit','flip','launch'].includes(e.kind)?warm:cool;
-      const word=({hit:'−'+e.amount+' LIGHT',blocked:'SAVED',flip:'FLIPPED',caught:'CAUGHT',launch:'IN FLIGHT',
+      const tint=['hit','flip','launch','boost','crew'].includes(e.kind)?warm:cool;
+      const word=({hit:'−'+e.amount+' LIGHT',blocked:'SAVED',flip:'FLIPPED',caught:'CAUGHT',launch:'SENT',boost:'SPEED UP',crew:'CREW',nova:'NOVA',frost:'FROZEN',
         pulseUp:'PULSE',prismUp:'PRISM',shield:'SHIELD'})[e.kind];
       c.globalAlpha=min(1,3*(1-k));
       circle(cx,cy,radius*(reduce.matches?1.35:1+3*k),'',tint,1.5);
       text(word,cx,max(cy+26,by+13),compact?11:13,tint);
       c.globalAlpha=1;
     }
-  }
-  // A small light courier, projected from a local 3D frame. Its silhouette
-  // banks around bends. At distance the lane glyph takes over.
-  function courier(d,f,pos,up){
-    const next=at(d.lane,f+.01),heading=atan2(next[0]-pos[0],pos[1]-next[1]);
-    const ahead=at(d.lane,f+.045);
-    const bank=clamp(wrap(atan2(ahead[0]-next[0],next[1]-ahead[1])-heading),-.36,.36);
-    const scale=[.0027,.0018,.0037][d.card];
-    const altitude=land.height(...pos)+up;
-    const point=(x,z,h=0)=>{
-      const a=pos[0]+scale*(x*cos(heading)-z*sin(heading));
-      const b=pos[1]+scale*(x*sin(heading)+z*cos(heading));
-      return project(a,b,altitude-land.height(a,b)+scale*(h-x*bank));
-    };
-    const v=point(0,0),edge=point(1,0);
-    if(Math.hypot(v[0]-edge[0],v[1]-edge[1])<3)return false;
-    for(const x of [-1,1])for(const z of [-.72,.72]){
-      path([v,point(x,z)],'#253438',2.4);
-      const rotor=[];
-      for(let i=0;i<=14;i++)rotor.push(point(x+.48*cos(i*tau/14),z+.48*sin(i*tau/14),.09));
-      path(rotor,'#fff8',1,'#f5feff5b');
-      const [a,b]=point(x,z);
-      circle(a,b,1.75,warm);
-    }
-    path([point(-.52,-.4),point(0,-.91),point(.52,-.4),point(.45,.69),point(-.45,.69)],'#243044',1.1,'#ebe2d2');
-    path([point(-.35,.44),point(.35,.44)],warm,2.6);
-    return true;
   }
   function callout(rig,g,focus,t){
     if(h<285||w<300)return;
@@ -337,7 +443,7 @@ export function overlay(canvas,land,flags,pad){
     const {x,z,heading}=rig.walk,[a,b]=sites[focus];
     const angle=wrap(atan2(a-x,z-b)-heading),inset=compact?12:28;
     const width=compact?141:183,height=compact?44:52;
-    const y=land.marina?clamp(h*.14,38,h-110):clamp(h*.61,h*.54,h-110);
+    const y=land.marina?clamp(h*.14,compact?80:52,h-110):clamp(h*.61,h*.54,h-110);
     const u=angle<-.33?inset:w-width-inset;
     const tone=event.team?cool:warm;
     const life=clamp(1-(t-event.t)/29,0,1);
@@ -350,28 +456,62 @@ export function overlay(canvas,land,flags,pad){
     text(event.text,10,height-15,compact?11:13,white,'left');
     c.restore();
   }
+  let hits=[];
   function traffic(rig,g,t){
+    const ground=rig.blend>.69,scale=mobileSize();
+    const moving=[];
     for(const d of g.drones){
       if(t<d.start)continue;
-      const f=progress(d,t),pos=at(d.lane,f);
-      const up=.027+.013*Math.sin(f*Math.PI);
+      const f=fraction(g,d,t),id=d.card;
+      const {pos,air,yaw,wing,up,size}=silhouette(land,d,f);
+      const range=ground?Math.hypot(pos[0]-rig.walk.x,pos[1]-rig.walk.z):1;
       const [x,y,visible]=project(...pos,up);
-      if(!visible||x<0||y<0||x>w||y>h)continue;
-      if(rig.blend>.69&&courier(d,f,pos,up))continue;
-      const [u,v]=project(...at(d.lane,min(f+.016,1)),up);
-      const size=[8,5,11][d.card]*(compact?.92:1.13);
-      if(rig.blend<.65){
-        const foot=project(...pos);
-        path([[x,y],foot],'#ffb485ac');
-        circle(...foot.slice(0,2),2,warm);
-        const trail=[];
-        for(let k=9;k>=0;k--)trail.push(project(...at(d.lane,f-k*.012),up));
-        path(trail,'#ff9965ae',1.8);
+      if(!visible||x< -60||y< -60||x>w+60||y>h+60||ground&&range>1.15)continue;
+      const width=ground?clamp(.5*h*rig.camera.projectionMatrix.elements[5]*size/max(.015,range),14,min(w*.36,h*.52)):
+        scale*([34,23,42,0,0,0,36,0,26][id]);
+      const foot=project(...pos);
+      const frozen=!!g.lanes[d.lane].frost,rush=g.lanes[d.lane].boost>g.tick&&!frozen;
+      const hue=frozen?cool:id===8||rush?bonus:warm;
+      const stride=reduce.matches?0:[1,0,-1,0][Math.floor(f*(id===8?48:30))%4];
+      if(rig.solidRide===d.id)continue;
+      if(!ground||foot[2]&&Math.abs(foot[1]-y)<h*.5){
+        const [a,b]=foot;
+        c.fillStyle='#04121c64';c.beginPath();
+        c.ellipse(a,b,width*.34,width*(ground?.055:.12),0,0,tau);c.fill();
+        if(air&&!ground)path([[a,b],[x,y]],warm+'d7',1);
       }
-      circle(x,y,size+3,'#2c110fe0','#ff956c',1);
-      glyph(c,d.card,x,y,size,rig.blend>.65?0:atan2(u-x,y-v));
-      if(d.hp<cards[d.card].hp){
-        c.strokeStyle=white;c.lineWidth=2;c.beginPath();c.arc(x,y,size+4,-tau/4,tau*(d.hp/cards[d.card].hp-.25));c.stroke();
+      if(!reduce.matches&&(air||id===6||rush)&&f>.005){
+        const wake=[];
+        for(let k=9;k>=0;k--){
+          const [a,b]=at(d.lane,max(0,f-k*(rush?.021:.012)));
+          wake.push(project(a+wing*cos(yaw),b+wing*sin(yaw),air?up:.003));
+        }
+        if(!ground||range>.045){
+          path(wake,hue+'59',rush?7:4.5);
+          path(wake,id===6?'#fff9':hue+'bd',rush?2.3:1.25);
+        }
+      }
+      moving.push({d,f,id,x,y,width,range,hue,yaw,stride,frozen,rush});
+    }
+    moving.sort((a,b)=>ground?b.range-a.range:a.y-b.y);
+    hits=ground?[]:moving.map(({x,y,d,width})=>({x,y,d,r:Math.max(22,width*.55)}));
+    for(const {d,id,x,y,width:s,hue,yaw,stride,frozen,rush,range} of moving){
+      if(ground&&rig.walk.ride&&rig.walk.ride!==d.id&&range<.05)continue;
+      const r=s*.43;
+      if(!ground){
+        halo(x,y,r*1.4,'#000913','e6');
+        circle(x,y,r,'#2b150cc4',hue+'ed',id===1?1:1.4);
+      }
+      if(rush||frozen)halo(x,y,s*.7,hue);
+      piece(c,id,x,y,s,yaw-rig.heading,ground,stride);
+      if(frozen){
+        const points=[];
+        for(let j=0;j<=6;j++)points.push([x+s*.49*cos(tau*j/6),y+s*.49*sin(tau*j/6)]);
+        path(points,'#cffcff',1.4,'#70dbff61');
+      }
+      if(d.hp<cards[id].hp){
+        ring(x,y,r+1,1,'#041928ce',3.6);
+        ring(x,y,r+1,d.hp/cards[id].hp,white,2);
       }
     }
   }
@@ -427,24 +567,38 @@ export function overlay(canvas,land,flags,pad){
       text(name,clamp(q.x,half,w-half),min(q.y+18,h-8),11);
     }
   }
-  function render(rig,state,t,{marks,players,stick,spot,camera}){
+  function render(rig,state,t,{marks,players,stick,spot,camera},aim){
     project=rig.project;c.clearRect(0,0,w,h);
     const ground=rig.blend>.69;
-    if(!ground)table(rig,state,t);else field(rig,state,t);
+    if(!ground)table(rig,state,t,aim);else field(rig,state,t);
+    towers(rig,state.g,t,ground);
     annotations(rig,marks,players,spot,camera);
     traffic(rig,state.g,t);
+    if(!ground)bursts(state.g,t);
+    placement(rig,state.g,aim);
     if(!pad){
       if(ground&&w>=480)bearing(rig);
       return;
     }
     labels(rig,state);
     if(ground){
-      if(state.phase==='playing')callout(rig,state.g,state.focus,t);
-      bearing(rig);
+      if(state.phase==='playing'&&!aim&&!rig.walk.ride)callout(rig,state.g,state.focus,t);
+      if(!rig.walk.ride)bearing(rig);
       mini(rig,state.g,t,stick,marks,players);
     }
   }
-  return {resize,render,near(x,y){
+  return {resize,render,unitAt(x,y){
+    let best=Infinity,unit;
+    for(const p of hits){
+      const dist=Math.hypot(p.x-x,p.y-y);
+      if(dist<p.r&&dist<best){unit=p.d;best=dist}
+    }
+    return unit;
+  },target(x,y,id,ground,previous){
+    if(!project||x<0||y<0||x>w||y>h)return;
+    const routes=ground?[]:flight.map(points=>curve(points,.003));
+    return dropTarget(x,y,centers,routes,compact?42:55,previous,!!cards[id].period);
+  },near(x,y){
     const i=centers.findIndex(p=>Math.hypot(p.ax-x,p.ay-y)<23||Math.hypot(p.x-x,p.y-y)<32);
     return i<0?null:i;
   }};

@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.js';
 import {createSky} from '../skyport/atmosphere.js';
 import {sites,random,tau,clamp} from './reach.js';
+import {riders} from './pieces.js';
 import {stations} from './beacons.js';
 
 function mesh(parent,geometry,material){
@@ -253,6 +254,7 @@ export function landscape(renderer,land,display){
   const low=matchMedia('(pointer:coarse)').matches||innerWidth<760;
   const view=land.createScene?land.createScene(renderer,land,low,plinth):island(renderer,land,low);
   const {scene}=view;
+  const animate=riders(view.board||scene,land);
   return {
     prepare:view.prepare,
     dispose(){
@@ -286,6 +288,7 @@ export function landscape(renderer,land,display){
       renderer.setViewport(0,0,tile.width/ratio,tile.height/ratio);
       renderer.setScissorTest(!!inset);
       if(inset)renderer.setScissor(0,0,tile.width/ratio,tile.height/ratio);
+      animate(rig,game);
       const camera=view.camera(rig,game,tile.height,!!inset);
       renderer.render(scene,camera);
       if(inset){

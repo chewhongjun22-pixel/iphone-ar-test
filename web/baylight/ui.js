@@ -1,5 +1,5 @@
-import {drawCard} from './art.js';
-import {cards} from './game.js';
+import {drawCard,squad} from './art.js';
+import {cards,hands} from './game.js';
 
 export const el=id=>document.getElementById(id);
 export function show(id,on){
@@ -69,17 +69,17 @@ let audio,enabled=params.has('sound')?params.get('sound')==='1':matchMedia('(poi
 export function chime(key){
   if(!enabled||!audio||audio.state!=='running'||document.hidden)return;
   const notes={
-    select:[540],launch:[330,494],defend:[659,523],start:[392,523,784],count:[392],
+    lock:[690],bonus:[554,740,988],boost:[370,554,831],frost:[988,740,554],select:[540],launch:[330,494],defend:[659,523],start:[392,523,784],count:[392],
     hit:[330,220],catch:[740],flip:[440,554,659],wave:[523,698],win:[392,523,659,784,1046],end:[494,392,330]
   }[key];
   if(!notes)return;
-  const start=audio.currentTime,short=key==='select'||key==='catch';
+  const start=audio.currentTime,short=key==='select'||key==='catch'||key==='lock';
   notes.forEach((hz,j)=>{
     const t=start+j*.094,o=audio.createOscillator(),env=audio.createGain();
     o.type=key==='launch'||key==='hit'?'triangle':'sine';
     o.frequency.value=hz;
     env.gain.setValueAtTime(.0001,t);
-    env.gain.exponentialRampToValueAtTime(short?.027:.075,t+.012);
+    env.gain.exponentialRampToValueAtTime(key==='lock'?.013:short?.027:.075,t+.012);
     env.gain.exponentialRampToValueAtTime(.0001,t+(short?.115:.37));
     o.connect(env);env.connect(audio.destination);o.start(t);o.stop(t+.39);
   });
@@ -100,10 +100,17 @@ export function initUI(){
   for(const button of document.querySelectorAll('.close'))button.onclick=()=>button.closest('dialog').close();
   el('help').onclick=()=>el('rules').showModal();
   el('got').onclick=()=>el('rules').close();
-  cards.forEach((card,i)=>{
-    if(i%3===0)el('guide').append(tag('h3',i?'Defence · Keep two beacons blue':'Attack · Turn two beacons amber',i?'def':'atk'));
+  document.querySelectorAll('#roles canvas').forEach(squad);
+  for(const _ of hands[0]){
+    const button=tag('button',null,'card');
+    button.append(tag('canvas'),tag('b'),tag('span'),tag('em'),tag('i'));
+    el('hand').append(button);
+  }
+  hands.flat().forEach((i,order)=>{
+    const card=cards[i];
+    if(order%hands[0].length===0)el('guide').append(tag('h3',i?'Defence · Keep two beacons blue':'Attack · Turn two beacons amber',i?'def':'atk'));
     const row=tag('div'),img=tag('canvas'),p=tag('p');
-    drawCard(img,i);p.append(tag('b',card.name+' · '+card.cost+' charge. '),card.info);
+    drawCard(img,i);p.append(tag('b',card.name+' · '+(card.power?'Team bonus':card.cost+' charge')+'. '),card.info);
     row.append(img,p);el('guide').append(row);
   });
   updateSound();

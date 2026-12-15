@@ -10,23 +10,29 @@ For the Singapore view, open [Marina Bay on C3](https://chewhongjun.com/c3/bayli
 
 To change maps, return to **Table** and select the name in the upper left before a round. In a shared room the host chooses for everyone. In a phone-created room, the first connected player chooses. Switching between **Kestrel Reach** and **Marina Bay** keeps teams and the invite code. Players ready up again and start with a clean map.
 
-During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last drone lands. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop drones in flight.
+During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last unit arrives. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop units on their way.
 
-Start on the shared table. Drag to turn, pinch or scroll to zoom, and use the corner-bracket button to recenter. Tap a beacon, then choose **First person** to visit it. Tap other land and choose **Step in** to start there. Drag the scene to look and steer with the round map or the arrow keys. **Table** returns to your previous angle and zoom.
+Start on the shared table. Drag to turn the table. Pinch or scroll to zoom in, then drag to slide the board. Twist with two fingers or Shift-drag to turn a close-up. The corner brackets recenter the view. Tap a beacon, then choose **First person** to visit it. Tap other land and choose **Step in** to start there. Drag the scene to look and steer with the round map or the arrow keys. **Table** returns to your previous angle and zoom.
 
 Use the pencil to sketch or tap for a ring. In a room, each player and the C3 host can keep one mark on the map at a time. Undo clears yours. Guests can make private annotations. A fresh round clears shared marks. On smaller phones, tap the team count to show or hide the roster.
 
-Tap a beacon and then one card. Dots on a beacon show teammates’ selections. Players on a team share the same charge and each player has a one-second cooldown. A keyboard can use **A**, **S**, **D** to select lanes and **1**, **2**, **3** for cards.
+**Drag a card onto a path or beacon.** The glowing path and the name above your finger show where it will go. Pull back to the hand to cancel. For quick play, tap a beacon and then a card. The dots beside a beacon show teammates’ selections. **A**, **S** and **D** pick beacons, and **1** through **5** play cards. Each player waits one second between plays.
+
+**Try a combo.** Send Atlas towards Bloom. When you have three charge, send Skiff along the same path. Tap Atlas on the table to ride with it until it arrives or gets stopped. **Table** ends the ride early. As Defence, try freezing the group in reach of a Prism.
 
 | Attack | Charge | Defence | Charge |
 | --- | ---: | --- | ---: |
-| Dart arrives in 4 seconds and takes one light | 2 | Pulse tags one drone at a time for 8 seconds | 3 |
-| Swarm sends four small drones worth one light each | 4 | Prism sends a wave through a whole lane for 11 seconds | 4 |
-| Atlas has nine layers and can take three lights | 5 | Shield catches three points for 5.5 seconds and recharges in 11 seconds | 2 |
+| Dart, a fast quadcopter worth one light | 2 | Pulse tags one unit at a time for 8 seconds | 3 |
+| Swarm, four little drones worth one light each | 4 | Prism tags every unit in its reach for 11 seconds | 4 |
+| Atlas, a walking mech with nine layers worth three lights | 5 | Shield saves three lights for 5.5 seconds and recharges in 11 seconds | 2 |
+| Skiff, a hover racer worth two lights that doubles the speed of its path for 2 seconds | 3 | Frost pauses one path for 2.2 seconds while towers keep working. Recharges in 8.5 seconds | 2 |
+| Crew, three running robots worth one light each | Bonus | Nova takes three layers from every active unit on one path | Bonus |
 
-Play Pulse or Prism twice in a lane to upgrade that tower. The second play refreshes its timer. A level two tower can be renewed when 2.5 seconds remain. Shields protect the beacon at the end of the lane.
+Four paid plays unlock a shared bonus. Anyone on the team can spend it once, even with an empty charge bank. Use it before building up the next four plays.
 
-The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. On a wide display, **Projector view** puts the table and a first-person view side by side. Choose a player or the selected beacon from the name below the preview. Tap the preview to swap the views. **Follow** in Teams also opens a player's view. Drag to look away, or tap **Table** to go back. Each player controls their own view. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a lane to see incoming drones and active defences. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
+Drag Pulse or Prism onto a path to pick the entry, middle or finish. The middle covers a longer stretch. The outer pads pulse faster. Tap a tower card to build in the middle or upgrade in place. Dragging it to a new pad while upgrading moves the tower. An upgrade refreshes its timer. You can renew a level two tower with 2.5 seconds remaining.
+
+The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. On a wide display, **Projector view** puts the table and a first-person view side by side. Choose a player or the selected beacon from the name below the preview. Tap the preview to swap the views. **Follow** in Teams also opens a player's view. Drag to look away, or tap **Table** to go back. Each player controls their own view. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a path to see incoming units and active defences. Drag during a ride to orbit the piece. Release to ease back behind it. On C3, **Auto** shows a player’s view when available and follows a moving piece otherwise. Select a player or beacon to pin the view. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
 
 The host and first connected player can start a round and offer a rematch. A dropped connection holds its seat for 20 seconds. If everyone on one team drops during play, a CPU plays for them until someone returns. When a player leaves the countdown the room goes back to ready checks. Mid-round arrivals can watch on C3.
 

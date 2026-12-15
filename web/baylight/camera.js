@@ -1,8 +1,19 @@
+import {silhouette} from './pieces.js';
 import {PerspectiveCamera,Vector3} from '../vendor/three.module.js';
 import {sites as islandSites,overlooks,clamp,lerp,wrap,toRad} from './reach.js';
 
 const reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')||{matches:false};
 const vec=new Vector3();
+
+// Keep a shot until its subject leaves. Avoid cutting to a straggler
+// that's about to disappear. Prefer the selected path for the next shot.
+export function nextRide(g,focus,previous){
+  const active=g.drones.filter(d=>d.start<=g.tick);
+  const keep=active.find(d=>d.id===previous);
+  if(keep)return keep;
+  const fresh=active.filter(d=>d.end-g.tick>=15);
+  return fresh.find(d=>d.lane===focus)||fresh[0];
+}
 
 // One camera for both renderers. Orbit and walk have independent orientation
 // and zoom. Switching views never changes the game, selection or room clock.
@@ -11,16 +22,21 @@ export function cameraRig(land){
   const sites=land.sites||islandSites,eye=land.eye??.0032;
   const points=land.viewpoints||overlooks(land.height);
   const home=land.orbit||{heading:.085,pitch:-.845,zoom:1};
-  const orbit={...home};
+  const orbit={...home,x:0,z:0};
   const walk={x:0,z:0,heading:0,pitch:0};
   let ground=false,blend=0,from=0,start=-1,site=-1,w=1,h=1;
+  let mount;
   let moving=false,eyeHeight=0,focused,playing=false,manualZoom=false;
-  function frameGame(on){playing=on}
+  function frameGame(on){
+    if(playing&&!on&&!manualZoom)orbit.x=orbit.z=0;
+    playing=on;
+  }
   function tableZoom(){
     // The three routes share a small basin. Frame them tightly during
     // phone play, unless the player already chose their own zoom.
-    if(!land.marina||manualZoom||!playing)return orbit.zoom;
-    return orbit.zoom*clamp(640/Math.min(w,h*.9),1,2.05);
+    if(manualZoom||!playing)return orbit.zoom;
+    if(!land.marina)return orbit.zoom*(land.frame||1);
+    return orbit.zoom*clamp(1.94+Math.max(0,h/w-.92)*.94+Math.min(340,h-275)*.0006,1.92,2.4);
   }
   function resize(width,height){w=width;h=height}
   function visit(i){
@@ -45,7 +61,37 @@ export function cameraRig(land){
     if(snap)eyeHeight=land.height(walk.x,walk.z);
     return Math.abs(walk.x-x/1000)+Math.abs(walk.z-z/1000)+Math.abs(wrap(heading*toRad-walk.heading))+Math.abs(walk.pitch-pitch*toRad)>.00008;
   }
+  // A short, optional ride on a game piece. Aim along a chord of the
+  // curved path, so tight bends do not whip the horizon back and forth.
+  // It never mutates the saved first-person position or the table angle.
+  function ride(unit,f,shared,dt=0){
+    if(!unit){mount=null;return}
+    const {card,lane,id}=unit,pose=silhouette(land,unit,f);
+    const [x,z]=pose.pos;
+    const [a,b]=land.at(lane,Math.max(0,f-.24));
+    const [u,v]=land.at(lane,Math.min(1,f+.28));
+    const course=Math.atan2(u-a,b-v);
+    const [endX,endZ]=land.sites[lane];
+    const toward=Math.atan2(endX-a,b-endZ);
+    // The orbit belongs to this piece only. Keep the boom length constant
+    // while looking down. On release, ease behind it again. C3 interpolates
+    // the player's relative angle against its own copy of the moving path.
+    const previous=mount?.id===id?mount:null;
+    const decay=!previous?0:shared?(reduce.matches?0:Math.exp(-13*dt)):Math.exp(-4*dt);
+    const turn=(previous?.turn||0)*decay+(shared?.[5]||0)*toRad*(1-decay);
+    const lift=(previous?.lift||0)*decay+(shared?.[6]||0)*toRad*(1-decay);
+    const heading=wrap(course+wrap(toward-course)*.36+turn);
+    const span=card===2?.061:card===1||card===8?.041:.048;
+    const pitch=Math.atan(pose.air?.43:.28);
+    const arm=span/Math.cos(pitch);
+    const dist=arm*Math.cos(pitch+lift);
+    const px=x-dist*Math.sin(heading),pz=z+dist*Math.cos(heading);
+    const height=land.height(x,z)+pose.up;
+    const y=Math.max(height+arm*Math.sin(pitch+lift),land.height(px,pz)+.012);
+    mount={...pose,x:px,z:pz,y,heading,turn,lift,pitch:Math.max(-1.1,Math.atan2(height-y,dist)+.148),id,card,lane,f};
+  }
   function toggle(on,i,instant=false){
+    if(on||instant)mount=null;
     if(on&&(site<0||site!==i))visit(i);
     if(instant){ground=on;blend=+on;start=-1;return}
     if(on===ground)return;
@@ -54,20 +100,49 @@ export function cameraRig(land){
   }
   function reset(i){
     if(ground)visit(i);
-    else{Object.assign(orbit,home);manualZoom=false}
+    else{Object.assign(orbit,home,{x:0,z:0});manualZoom=false}
   }
   function look(dx,dy){
-    if(ground){
-      walk.heading=wrap(walk.heading+dx*1.17/Math.min(h,w));
-      walk.pitch=clamp(walk.pitch-dy*1.14/Math.min(h,w),-1.23,1.15);
+    if(ground&&mount){
+      mount.turn=clamp(mount.turn-dx*4.5/w,-150*toRad,150*toRad);
+      mount.lift=clamp(mount.lift-dy*1.5/h,-6*toRad,34*toRad);
+    }else if(ground){
+      // Grab the panorama. A point under the finger follows the swipe.
+      const units=2/(h*camera.projectionMatrix.elements[5]);
+      walk.heading=wrap(walk.heading-dx*units);
+      walk.pitch=clamp(walk.pitch+dy*units,-1.23,1.15);
     }else{
-      orbit.heading=wrap(orbit.heading+dx*3.6/w);
-      orbit.pitch=clamp(orbit.pitch+dy*2.45/h,-1.52,-.34);
+      orbit.heading=wrap(orbit.heading+dx*2.92/w);
+      orbit.pitch=clamp(orbit.pitch+dy*1.65/h,-1.52,-.34);
     }
   }
   function zoom(factor){
     if(ground)return;
-    orbit.zoom=clamp(tableZoom()*factor,.67,2.55);manualZoom=true;
+    orbit.zoom=clamp(tableZoom()*factor,.73,3.4);manualZoom=true;
+  }
+  // Keep the point between both fingers stationary while pinching or
+  // twisting. In a close-up the same transform lets one finger slide the
+  // board. Use a plane so passing over a roof never catches the camera.
+  function plane([x,y]){
+    const p=camera.position;
+    vec.set(2*x/w-1,1-2*y/h,.5).unproject(camera).sub(p);
+    if(vec.y>=-1e-6)return;
+    const t=-p.y/vec.y;
+    return [p.x+t*vec.x,p.z+t*vec.z];
+  }
+  function grab(from,to,factor=1,turn=0){
+    if(ground||start>=0)return;
+    const anchor=plane(from);
+    if(factor!==1)zoom(factor);
+    orbit.heading=wrap(orbit.heading-turn);
+    update(0,0);
+    const under=plane(to),limit=clamp(tableZoom()-.92,0,.79);
+    if(anchor&&under){
+      const x=orbit.x+anchor[0]-under[0],z=orbit.z+anchor[1]-under[1];
+      const ease=Math.min(1,limit/Math.max(.00001,Math.hypot(x,z)));
+      orbit.x=x*ease;orbit.z=z*ease;
+    }
+    update(0,0);
   }
   function move(x,y,dt){
     moving=ground&&!!(x||y);
@@ -84,24 +159,25 @@ export function cameraRig(land){
   }
   function update(now,dt){
     if(start>=0){
-      const t=reduce.matches?1:clamp((now-start)/1080,0,1);
+      const t=reduce.matches?1:clamp((now-start)/(mount?(ground?760:540):1080),0,1);
       blend=lerp(from,+ground,t*t*(3-2*t));
-      if(t===1)start=-1;
+      if(t===1){start=-1;if(!ground)mount=null}
     }
     const aspect=w/h,vertical=Math.min(aspect*.916,Math.max(.825,1.018-65/h));
     const d=1/Math.sin(Math.atan(Math.tan(16*toRad)*vertical));
-    const heading=orbit.heading,pitch=clamp(orbit.pitch+clamp((427-h)*.00145,0,.21),-1.52,-.34);
+    const stage=playing&&land.marina,margin=stage?clamp((h-215)*.00076,0,.16):playing&&land.frame?-.084:0;
+    const heading=orbit.heading,pitch=clamp(orbit.pitch+(stage?-.135:clamp((427-h)*.00145,0,.21)),-1.52,-.34);
     const cos=Math.cos(pitch),sin=Math.sin(pitch);
-    const wx=walk.x,wz=walk.z;
-    const groundY=land.height(wx,wz);
+    const subject=mount||walk,wx=subject.x,wz=subject.z;
+    const groundY=land.height(walk.x,walk.z);
     eyeHeight=Math.max(groundY-.0006,lerp(eyeHeight,groundY,1-Math.exp(-30*dt)));
     // Ease the last part of the descent to human height. Move the look
     // direction toward the horizon only after clearing the near ridge.
     const t=blend,drop=(1-t)**(land.marina?1.28:2);
-    const px=lerp(-Math.sin(heading)*cos*d,wx,t),pz=lerp(Math.cos(heading)*cos*d,wz,t);
-    const py=Math.max(land.marina?eye:land.height(px,pz)+eye,lerp(eyeHeight+eye,-sin*d-.065,drop));
-    const horizon=lerp(pitch,walk.pitch,t*t);
-    const yaw=heading+wrap(walk.heading-heading)*t;
+    const px=lerp(orbit.x-Math.sin(heading)*(cos*d-margin),wx,t),pz=lerp(orbit.z+Math.cos(heading)*(cos*d-margin),wz,t);
+    const py=Math.max(land.marina?eye:land.height(px,pz)+eye,lerp(mount?.y??eyeHeight+eye,-sin*d-.065,drop));
+    const horizon=lerp(pitch,subject.pitch,t*t);
+    const yaw=heading+wrap(subject.heading-heading)*t;
     camera.position.set(px,py,pz);
     camera.rotation.set(horizon,-yaw,0,'YXZ');
     const fov=land.marina?clamp(62/Math.sqrt(aspect),46,75):clamp(77/Math.sqrt(aspect),57,84);
@@ -110,7 +186,7 @@ export function cameraRig(land){
     camera.near=lerp(.0003,.05,drop);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
-    focused={x:wx,z:wz,heading:walk.heading,pitch:walk.pitch};
+    focused={x:wx,z:wz,heading:subject.heading,pitch:subject.pitch,ride:mount?.id,turn:mount?.turn,lift:mount?.lift};
   }
   function project(x,z,up=0){
     vec.set(x,land.height(x,z)+up,z).project(camera);
@@ -139,5 +215,6 @@ export function cameraRig(land){
   return {camera,resize,frameGame,toggle,reset,look,zoom,move,visit,place,follow,update,project,hit,
     get ground(){return ground},get transition(){return start>=0},
     get blend(){return blend},get walk(){return focused},get moving(){return moving},
-    get heading(){return ground?walk.heading:orbit.heading}};
+    get heading(){return ground?(mount||walk).heading:orbit.heading},grab,ride,
+    get mount(){return mount},get close(){return !ground&&tableZoom()>1.15}};
 }

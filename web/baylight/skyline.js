@@ -163,7 +163,7 @@ export function skyline(renderer,land,low,plinth){
   // must never replace the cached sky and shoreline seen in the preview.
   const releaseMirror=city.installReflections(renderer,scene,eye);
   let stamp=0;
-  return {scene,textures,dispose:releaseMirror,async prepare(signal){
+  return {scene,board,textures,dispose:releaseMirror,async prepare(signal){
     // Link the colour and reflection passes while the navigator is playable.
     // compileAsync reads the active target synchronously before polling.
     await renderer.compileAsync(scene,orbit);

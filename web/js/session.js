@@ -19,10 +19,10 @@ export async function copy(text){
   try{await navigator.clipboard.writeText(text);return true}catch{return false}
 }
 export class Session {
-  constructor({code,role,create=false,name,gentle=false,mode='race',team,map,onState,onLink,onError}){
+  constructor({code,role,create=false,name,gentle=false,mode='race',v=1,team,map,onState,onLink,onError}){
     if(!validCode(code))throw Error('A six-character room code is required.');
     this.code=code;this.key=(mode==='baylight'?'baylight.':'')+role+'.'+code;this.resume=create?'':stored.get(this.key);
-    this.join={type:'join',v:1,role,create,name,gentle,mode,team};
+    this.join={type:'join',v,role,create,name,gentle,mode,team};
     if(mode==='baylight'&&create)this.join.map=map;
     this.onState=onState;this.onLink=onLink;this.onError=onError;
     this.status='';this.attempt=0;this.offset=0;this.rtt=null;this.id='';this.host=false;

@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { RaceRoom, ROOM_TTL } from './room.mjs';
+import { PROTOCOL as BAYLIGHT } from '../web/baylight/game.js';
 import { BaylightRoom } from './baylight.mjs';
 import { decodeField } from './terrain.mjs';
 import terrain from './generated/field.json';
@@ -35,7 +36,7 @@ export default {
       if(!(await env.CONNECT_LIMIT.limit({key:ip})).success)return deny(429,'Please wait before reconnecting.');
       return env.RACES.get(env.RACES.idFromName(live[1])).fetch(req);
     }
-    if(path==='/c3/status')return Response.json({ok:true,release:build.release,protocol:1,capacity:5},
+    if(path==='/c3/status')return Response.json({ok:true,release:build.release,protocol:1,baylightProtocol:BAYLIGHT,capacity:5},
       {headers:{'Cache-Control':'no-store'}});
     if(!/^\/(?:ar|c3)(?:\/|$)/.test(path))return deny(404,'Not found');
     if(path==='/ar'||path==='/c3'){url.pathname+='/';return Response.redirect(url.href,308)}
@@ -46,6 +47,7 @@ export default {
   }
 };
 
+const refresh='Baylight has new cards. Reload the page to rejoin.';
 const say=(ws,data)=>{try{ws.send(JSON.stringify(data))}catch{}};
 const close=(ws,code,reason)=>{try{ws.close(code,reason)}catch{}};
 const validCode=code=>code===1000||code>=3000&&code<=4999?code:1000;
@@ -74,6 +76,11 @@ export class RaceHub extends DurableObject {
       const now=Date.now();
       for(const ws of ctx.getWebSockets()){
         const actor=ws.deserializeAttachment();
+        // A Durable Object may restore sockets from the previous release.
+        if(this.game?.mode==='baylight'&&actor?.id&&actor.v!==BAYLIGHT){
+          say(ws,{type:'error',message:refresh,fatal:true});
+          ws.serializeAttachment(null);close(ws,4003,'Reload Baylight');continue;
+        }
         if(actor)this.clients.set(ws,actor);
       }
       if(this.game){
@@ -115,7 +122,8 @@ export class RaceHub extends DurableObject {
     if(!m||typeof m.type!=='string')return this.reject(ws,'Invalid message.');
     a.last=now;
     if(!a.id){
-      if(m.type!=='join'||m.v!==1)return this.reject(ws,'Refresh to use the latest version of Skyport.');
+      if(m.type!=='join'||m.v!==(m.mode==='baylight'?BAYLIGHT:1))
+        return this.reject(ws,m.mode==='baylight'?refresh:'Refresh to use the latest version of Skyport.');
       if(!this.game&&m.create!==true)return this.reject(ws,'Room not found. Check the six-character code.');
       if(this.game&&m.create===true)return this.reject(ws,'That room code is already in use.');
       const mode=m.mode??'race';
@@ -135,7 +143,7 @@ export class RaceHub extends DurableObject {
       const result=game.join(m,now,token);
       if(result.error)return this.reject(ws,result.error);
       this.game=game;
-      Object.assign(a,result);
+      Object.assign(a,result,{v:m.v});
       if(a.id!=='watch'){
         for(const [old,other] of this.clients)if(old!==ws&&other.id===a.id){
           this.clients.delete(old);old.serializeAttachment(null);close(old,4001,'Seat resumed elsewhere');

@@ -9,6 +9,7 @@
   <link rel="icon" href="icons/icon.svg">
   <link rel="preload" as="font" type="font/woff2" href="baylight/fonts/Geist-SemiBold.woff2" crossorigin>
   <link rel="stylesheet" href="baylight/style.css">
+  <link rel="preload" as="image" href="baylight/pieces.webp">
   <link rel="modulepreload" href="baylight/game.js">
   <link rel="modulepreload" href="baylight/arena.js">
   <script type="importmap">
@@ -86,10 +87,10 @@
       <section id="intro" class="stack">
         <div class="heading"><h2>Choose a side</h2><span class="tag">Tower defence</span></div>
         <div class="seg" id="roles" role="group" aria-label="Choose a side">
-          <button id="attack" data-icon="dart" aria-pressed="true">Attack</button>
-          <button id="defend" data-icon="shield" aria-pressed="false">Defence</button>
+          <button id="attack" aria-pressed="true"><canvas aria-hidden="true"></canvas>Attack</button>
+          <button id="defend" aria-pressed="false"><canvas aria-hidden="true"></canvas>Defence</button>
         </div>
-        <p id="mission">Send light drones to turn two beacons amber.</p>
+        <p id="mission">Send a squad to turn two beacons amber.</p>
         <div class="row">
           <button class="primary" id="practice">Play vs CPU</button>
           <button id="friends" data-icon="people">Play together</button>
@@ -117,12 +118,8 @@
           <span class="tag" id="mySide"></span>
           <div class="energy"><b id="bank"></b><div class="meter"><i></i></div></div>
         </div>
-        <div id="hand" role="group" aria-label="Play a card in the selected lane">
-          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
-          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
-          <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
-        </div>
-        <p id="coach">Tap a beacon, then a card.</p>
+        <div id="hand" role="group" aria-label="Drag to a path or tap to play on the selected beacon"></div>
+        <p id="coach">Drag a card to a path, or tap to play.</p>
       </section>
 
       <section id="watching" class="stack" hidden>
@@ -130,8 +127,8 @@
           <button id="stopDemo" hidden>End demo</button>
         </div>
         <div id="banks">
-          <div class="energy atk"><span>Attack</span><div class="meter"><i></i></div><b></b></div>
-          <div class="energy def"><span>Defence</span><div class="meter"><i></i></div><b></b></div>
+          <div class="energy atk"><span>Attack</span><div class="meter"><i></i></div><b></b><small></small></div>
+          <div class="energy def"><span>Defence</span><div class="meter"><i></i></div><b></b><small></small></div>
         </div>
         <div id="laneInfo"></div>
       </section>
@@ -219,13 +216,16 @@
   </dialog>
   <dialog id="rules" aria-labelledby="ruleTitle">
     <div class="heading"><h2 id="ruleTitle">How to play</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
-    <p>Three waves. 72 seconds. Drones in flight get to land after time runs out. Each beacon starts with five blue lights.</p>
-    <p><b>Tap a beacon, then a card.</b> Your team shares ten charge. It refills faster each wave. You can play once a second. Dots show your teammates’ choices.</p>
-    <p><b>Explore together.</b> Choose the map by tapping its name before a round. Drag to turn and pinch or scroll to zoom. Step onto the island or glide over Marina Bay. Use the pencil to draw a line. Each new mark replaces your last one.</p>
+    <p><b>Win two beacons.</b> Each has five lights. Attack turns them amber. Defence keeps them blue. Three waves last 72 seconds, then the last units finish moving.</p>
+    <p><b>Drag a card onto a path or beacon.</b> Release when it lights up. Drag back to cancel. For quick play, tap a beacon, then tap a card.</p>
+    <p><b>Build on a path.</b> Place Pulse or Prism near the entry or finish for quicker pulses, or in the middle for more reach. Tap a card to build in the middle or upgrade in place.</p>
+    <p><b>Four plays earn a bonus.</b> Use Crew or Nova for free. You share charge and the bonus with your team. Charge refills faster each wave. Dots mark teammates’ choices.</p>
+    <p><b>Explore together.</b> Choose the map by tapping its name before a round. Drag to turn. Pinch or scroll to zoom, then drag to slide. Twist with two fingers or Shift-drag to turn while zoomed in. Step onto the island or glide over Marina Bay. Use the pencil to draw a line. Each new mark replaces your last one.</p>
+    <p><b>Ride along.</b> Tap a moving piece, then drag to look around it. Release to follow from behind. Tap again to return to the table.</p>
     <p><b>First person.</b> Drag to look around and steer with the round map or arrow keys. Tap another beacon to visit it. Table brings you back.</p>
-    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Marks and viewpoints are live only.</p>
+    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Auto follows a player or a moving piece. Pick a beacon for a steady view. Marks and viewpoints are live only.</p>
     <div id="guide"></div>
-    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play cards.</p>
+    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> play cards.</p>
     <button id="got" class="primary">Got it</button>
   </dialog>
   <dialog id="confirm" aria-labelledby="leaveTitle">
@@ -233,6 +233,8 @@
     <p id="leaving"></p>
     <div class="row"><button class="close">Stay</button><button id="leave" class="primary">Leave</button></div>
   </dialog>
+  <div id="dragPiece" hidden aria-hidden="true"><canvas></canvas><span></span></div>
+  <div id="played" role="status" class="sr-only"></div>
   <noscript>Enable JavaScript to play Baylight.</noscript>
 </body>
 </html>

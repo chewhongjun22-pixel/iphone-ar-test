@@ -1,4 +1,4 @@
-import {HEALTH,STEP,LAST,CAP,names,sides,bots,cards,wave,waves,denied,highlights} from './game.js';
+import {HEALTH,STEP,LAST,CAP,POWER,hands,names,padNames,sides,bots,cards,wave,waves,denied,highlights} from './game.js';
 import {el,txt,show,tag,label,teamBadge} from './ui.js';
 import {drawCard} from './art.js';
 
@@ -17,7 +17,7 @@ export function scoreboard(g,playing,reviewing,results){
   txt('flipped',g.score.claimed);
   txt('held',3-g.score.claimed);
   txt('clock',stamp(results?g.tick:Math.ceil((LAST-g.tick)/10)*10));
-  txt('wave',reviewing?'Replay':results?'Round time':playing&&g.tick>=LAST?'Last flight':'Wave '+(wave(g.tick)+1)+' / 3');
+  txt('wave',reviewing?'Replay':results?'Round time':playing&&g.tick>=LAST?'Final rush':'Wave '+(wave(g.tick)+1)+' / 3');
   const frac=Math.min(100,g.tick*100/LAST);
   el('elapsed').firstElementChild.style.width=frac+'%';
 }
@@ -97,7 +97,7 @@ export function showHighlights(s,onJump){
     row.append(button);
     return row;
   }));
-  if(!list.length)target.append(tag('li','No drones reached a beacon or tower.'));
+  if(!list.length)target.append(tag('li','No units reached a beacon or tower.'));
 }
 export function feed(s,g){
   txt('feedTitle','Match log');
@@ -120,6 +120,7 @@ export function feed(s,g){
       event.text[0].toLowerCase()+event.text.slice(1):event.text;
     if(speaker&&text===event.text)line.firstChild.append('· ');
     line.append(text+(event.count>1?' × '+event.count:'')+(event.lane>=0?' · '+names[event.lane]:''));
+    if(event.pad!==undefined)line.append(' · '+padNames[event.pad]);
     row.append(line,tag('time',stamp(event.t)));
     return row;
   }));
@@ -130,21 +131,28 @@ function status(g,focus){
   const lane=g.lanes[focus];
   if(!lane.hp)return 'Flipped';
   const parts=[];
-  for(const key of ['pulse','prism','shield']){
+  for(const key of ['pulse','prism','shield','frost']){
     const tower=lane[key];
-    if(tower)parts.push((key==='shield'?'Shield ×'+tower.left:key==='pulse'?'Pulse L'+tower.level:'Prism L'+tower.level)+
+    if(tower)parts.push((key==='shield'?'Shield ×'+tower.left:key==='pulse'?'Pulse L'+tower.level:key==='prism'?'Prism L'+tower.level:'Frozen')+
       ' · '+Math.ceil((tower.until-g.tick)/10)+'s');
   }
   return parts.join('   ');
 }
 export function overview(s,g,focus){
-  txt('monitor',g.tick>=LAST?'Last flight':waves[wave(g.tick)]);
+  txt('monitor',g.tick>=LAST?'Final rush':waves[wave(g.tick)]);
   txt('heat',s.demo?'Demo':'Round '+(s.round??s.heat));
   const banks=el('banks').children;
-  [0,1].forEach(team=>unit(banks[team],g.charge[team]));
+  for(const team of [0,1]){
+    unit(banks[team],g.charge[team]);
+    const bonus=banks[team].querySelector('small'),value=g.power?.[team]||0;
+    const name=team?'Nova':'Crew';
+    txt(bonus,'★ '+(value===POWER?name:value+'/'+POWER));
+    bonus.classList.toggle('charged',value===POWER);
+    bonus.title=name+(value===POWER?' ready':' · '+value+' of '+POWER+' plays');
+  }
   const a=g.lanes[focus];
   const air=g.drones.filter(d=>d.lane===focus&&d.start<=g.tick).length;
-  const info=[names[focus],a.hp?a.hp+'/'+HEALTH+' lights':'',air?air+' in flight':'',status(g,focus)].filter(Boolean);
+  const info=[names[focus],a.hp?a.hp+'/'+HEALTH+' lights':'',air?air+' moving':'',status(g,focus)].filter(Boolean);
   txt('laneInfo',info.join(' · '));
 }
 export function hand(g,focus,me,pending){
@@ -156,9 +164,10 @@ export function hand(g,focus,me,pending){
     el('mySide').className='tag '+role;
     tray.querySelector('.energy').className='energy '+role;
     [...el('hand').children].forEach((button,i)=>{
-      const id=side*3+i,card=cards[id];
+      const id=hands[side][i],card=cards[id];
       drawCard(button.querySelector('canvas'),id);
-      txt(button.querySelector('em'),card.cost);
+      txt(button.querySelector('em'),card.power?'★':card.cost);
+      button.classList.toggle('power',!!card.power);
       button.title=card.info;
     });
   }
@@ -166,33 +175,49 @@ export function hand(g,focus,me,pending){
   unit(tray,g.charge[side]);
   const load=Math.max(0,(g.next[me.id]||0)-g.tick);
   [...el('hand').children].forEach((button,i)=>{
-    const id=side*3+i,c=cards[id],tower=b[c.key];
+    const id=hands[side][i],c=cards[id],tower=b[c.key];
     const why=denied(g,me.id,side,id,focus);
-    const shieldWait=id===5?Math.max(0,b.shieldAt-g.tick):0;
-    const title=c.period&&tower?(tower.level===1?c.name+' II':tower.until-g.tick<=25?'Renew':c.name+' II'):c.name;
-    const hint=shieldWait?'Ready in '+Math.ceil(shieldWait/10)+'s':
-      c.period&&tower?(tower.level===1?'Upgrade':'Level 2')+' · '+Math.ceil((tower.until-g.tick)/10)+'s':c.hint;
+    const wait=c.wait?Math.max(0,b[c.key+'At']-g.tick):0;
+    const power=g.power?.[side]||0;
+    const title=c.period&&tower?(tower.level===1?c.name+' +':c.name+' II'):c.name;
+    const hint=c.power?(power===POWER?'Free':power+' / '+POWER):
+      wait?Math.ceil(wait/10)+'s':c.period&&tower?(tower.level===1?'Up ':'Lv 2 · ')+Math.ceil((tower.until-g.tick)/10)+'s':c.hint;
     txt(button.querySelector('b'),title);txt(button.querySelector('span'),hint);
     const blocked=!!(why||pending);
-    const key=[title,hint,blocked,focus].join('/');
+    // A shield on cooldown in one path can still be dragged to another.
+    const usable=!pending&&(!why||g.lanes.some((_,j)=>!denied(g,me.id,side,id,j)));
+    button.classList.toggle('usable',usable);
+    button.classList.toggle('charged',!!c.power&&power===POWER);
+    const key=[title,hint,blocked,focus,why].join('/');
     if(key!==button.dataset.label){
       button.dataset.label=key;
       button.setAttribute('aria-disabled',String(blocked));
-      button.setAttribute('aria-label',title+' on '+names[focus]+', '+c.cost+' charge, '+hint);
+      button.setAttribute('aria-label',title+' on '+names[focus]+', '+(c.power?'Team bonus':c.cost+' charge')+', '+hint+(why?'. '+why:''));
     }
-    button.querySelector('i').style.width=load?load*10+'%':'0';
+    button.querySelector('i').style.width=c.power?power*100/POWER+'%':load?load*10+'%':'0';
   });
   const arriving=g.drones.filter(d=>d.lane===focus&&d.start<=g.tick);
-  const urgent=arriving.length?' · '+arriving.length+(side?' incoming':' in flight'):'';
+  const urgent=arriving.length?' · '+arriving.length+(side?' incoming':' moving'):'';
   const first=!g.stats[me.id]?.plays;
+  const ride=el('field').classList.contains('riding');
+  const tryRide=arriving.length&&!document.body.classList.contains('inside');
   const ally=g.events.find(e=>e.team===side&&e.actor!==me.id&&e.key==='play'&&e.t>g.tick-19);
   const teamNote=ally&&el('coach').clientWidth>=260?ally.text+' · '+names[ally.lane]:'';
-  const hint=!b.hp?'Beacon flipped. Select another beacon.':g.tick>=LAST&&side===0?'Last drones in flight…':
-    first?(side?'Tap a beacon, then build a tower.':'Tap a beacon, then send a drone.'):
-    teamNote?'Ally · '+teamNote:side&&b.shield?'Shield · '+b.shield.left+' left'+urgent:
+  const mine=g.events.find(e=>e.actor===me.id&&e.key==='play'&&e.t>g.tick-14);
+  const hint=!b.hp?'Flipped · Choose another beacon':g.tick>=LAST&&side===0?'Final rush…':
+    mine?mine.text+' · '+names[mine.lane]:
+    ride?'Drag to orbit · Tap to return':
+    first?'Drag a card to a path, or tap to play.':
+    tryRide&&g.tick<118?'Tap a moving unit to ride along':
+    g.power?.[side]===POWER?(side?'Nova ready · Burst a group':'Crew ready · Send three free bots'):
+    teamNote?'Ally · '+teamNote:
+    b.frost?'Frozen · '+Math.ceil((b.frost.until-g.tick)/10)+'s'+urgent:
+    side&&b.shield?'Shield · '+b.shield.left+' left'+urgent:
+    !side&&arriving.some(d=>d.card===2)&&g.charge[0]>=300&&b.boost<=g.tick?'Skiff can speed up Atlas':
     !side&&status(g,focus)?status(g,focus):
-    names[focus]+' · '+b.hp+' lights'+urgent+(urgent?'':' · Tap a beacon');
-  txt('coach',hint);
+    tryRide?'Tap a moving unit to ride along':
+    names[focus]+' · '+b.hp+' lights'+urgent;
+  if(!el('coach').hasAttribute('data-hint'))txt('coach',hint);
 }
 export function outcome(s,host,solo){
   const g=s.game,w=g.winner;

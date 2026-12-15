@@ -24,6 +24,7 @@ export function relief(canvas,land,map=readImage(land.map,1024)){
       }
       return detail.render(rig,game);
     }
+    rig.solidRide=0;
     const {camera,blend}=rig,eye=camera.position;
     const f=h/(2*Math.tan(camera.fov*Math.PI/360));
     const sin=Math.sin(-camera.rotation.y),cos=Math.cos(-camera.rotation.y);

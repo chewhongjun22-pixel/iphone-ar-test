@@ -3,17 +3,20 @@
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {newCode} from '../web/js/session.js';
-import {replay} from '../web/baylight/game.js';
+import {PROTOCOL,replay} from '../web/baylight/game.js';
 import {open,until} from './race-check.mjs';
 
 export async function checkBaylight(origin,map='reach'){
   const code=newCode(),all=[],players=[];
   async function connect(options,room=code){
-    const c=await open(origin,room,{mode:'baylight',...options});
+    const c=await open(origin,room,{mode:'baylight',v:options.mode==='race'?1:PROTOCOL,...options});
     all.push(c);
     return c;
   }
   try{
+    const old=await connect({role:'watch',create:true,map,v:1});
+    assert.match(old.errors[0],/Reload/);
+    assert.equal(old.state,null);
     const host=await connect({role:'watch',create:true,map});
     assert.equal(host.host,true,host.errors.join(', '));
     const viewer=await connect({role:'watch'});

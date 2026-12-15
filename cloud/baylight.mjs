@@ -15,8 +15,13 @@ function validLine(line){
   return true;
 }
 function validView(v){
-  return v===null||Array.isArray(v)&&v.length===4&&point(v[0],v[1])&&
-    Number.isInteger(v[2])&&Math.abs(v[2])<=180&&Number.isInteger(v[3])&&Math.abs(v[3])<=75;
+  if(v===null)return true;
+  if(!Array.isArray(v)||!point(v[0],v[1])||!Number.isInteger(v[2])||Math.abs(v[2])>180||
+     !Number.isInteger(v[3])||Math.abs(v[3])>75)return false;
+  if(v.length===4)return true;
+  if(!Number.isSafeInteger(v[4])||v[4]<=0)return false;
+  return v.length===5||v.length===7&&Number.isInteger(v[5])&&Math.abs(v[5])<=150&&
+    Number.isInteger(v[6])&&v[6]>=-6&&v[6]<=34;
 }
 const fresh=()=>({ready:false,seq:-1,focus:-1,lastFocus:0,view:null,lastView:0,mark:null});
 const reset=()=>({phase:'lobby',hostMark:null,startAt:0,endAt:0,demo:false,orders:[],game:state(),auto:[false,false],seed:1});
@@ -145,6 +150,9 @@ export class BaylightRoom {
       }
       case 'view':
         if(!p||m.heat!==this.heat||this.phase==='results'||!validView(m.view))return;
+        // A ride carries a game piece ID. The observer derives its pose
+        // from the synchronized match, never from client-provided altitude.
+        if(m.view?.length>=5&&!this.game.drones.some(d=>d.id===m.view[4]&&d.start<=this.game.tick))return;
         if(m.view===null&&!p.view||m.view&&now-(p.lastView||0)<140)return;
         p.view=m.view;p.lastView=now;
         // Live viewpoints are disposable. The worker can fan them out in a
@@ -156,7 +164,7 @@ export class BaylightRoom {
       case 'play':{
         if(!p||this.phase!=='playing'||m.heat!==this.heat||!Number.isSafeInteger(m.seq)||m.seq<=p.seq)return;
         p.seq=m.seq;
-        const error=dispatch(this.game,this.orders,p.id,p.team,m.card,m.lane);
+        const error=dispatch(this.game,this.orders,p.id,p.team,m.card,m.lane,m.pad);
         if(error)return error;
         p.focus=m.lane;this.revision++;return;
       }
@@ -173,7 +181,7 @@ export class BaylightRoom {
     if(!this.active||now<this.startAt)return;
     if(this.phase==='countdown'){this.phase='playing';this.revision++}
     const g=this.game,goal=Math.floor((now-this.startAt)/STEP);
-    // The last launch lands within eight seconds after the third wave.
+    // Resolve units already moving after the final launch, even if frozen.
     while(g.tick<goal&&g.winner===null){
       step(g);
       for(const t of [0,1])if(this.auto[t])cpu(g,this.orders,t,this.seed);

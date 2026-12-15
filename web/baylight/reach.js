@@ -51,7 +51,7 @@ export async function loadReach(){
     const i=Math.floor(u),k=Math.floor(v),j=i+n*k;
     return lerp(lerp(h[j],h[j+1],u-i),lerp(h[j+n],h[j+n+1],u-i),v-k);
   }
-  return {map,height,cover,floor,canopy,tufts,sites,at};
+  return {map,height,cover,floor,canopy,tufts,sites,at,frame:1.13};
 }
 
 // Pick a low overlook with an unobstructed view of a beacon. Terrain is

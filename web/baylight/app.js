@@ -1,6 +1,7 @@
 import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js';
 import {inviteQR} from '../skyport/invite.js';
-import {STEP,LAST,names,sides,state,denied,dispatch,step,cpu,replay} from './game.js';
+import {deployment} from './deploy.js';
+import {PROTOCOL,STEP,LAST,names,sides,hands,state,denied,dispatch,step,cpu,replay} from './game.js';
 import {arena} from './arena.js';
 import {maps,isMap,defaultMap} from './maps.js';
 import {initUI,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
@@ -22,12 +23,12 @@ function mapLink(path,code){
 const pilotURL=code=>mapLink('baylight.html',code);
 const boardURL=code=>mapLink('/c3/baylight',code);
 const lesson=[
-  'Send light drones to turn two beacons amber.',
-  'Build towers to keep at least two beacons blue.'
+  'Send a squad to turn two beacons amber.',
+  'Build towers to keep two beacons blue.'
 ];
 const sections=['intro','waiting','controls','watching','result','playback','participants','checks','feed','stopDemo','recover'];
 let game=state(),phase='setup',snapshot,session,me,solo=false,team=0,focus=1,seq=0,pending=false;
-let code=validCode(initialCode)?initialCode:'',connection='',simTimer,requested,alarm,focusTimer;
+let code=validCode(initialCode)?initialCode:'',simTimer,requested,alarm,focusTimer;
 let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
 initUI();
 document.body.classList.toggle('watch',watch);
@@ -36,6 +37,7 @@ show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch)
 
 el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
 const draw=arena(el('field'),choose,send);
+const deploy=deployment(draw,play);
 const mapChoices=[...document.querySelectorAll('#mapPicker [data-map]')];
 function canChooseMap(){
   return phase==='setup'&&!code||phase==='lobby'&&(session?.host||!snapshot?.hosted&&me&&me.id===snapshot.captain);
@@ -120,7 +122,7 @@ function clearSession(leave=true){
   clearTimeout(focusTimer);clearInterval(simTimer);clearTimeout(requested);clearTimeout(alarm);
   stopReview();
   session?.stop(leave);session=null;
-  snapshot=me=undefined;panelPhase=connection='';observed=lastCount=lastStart=seq=0;
+  snapshot=me=undefined;panelPhase='';observed=lastCount=lastStart=seq=0;
   pending=solo=false;show('room',false);show('connection',false);
   hidePop();notice('');
   projector(false);focus=1;game=state();
@@ -135,7 +137,6 @@ function setup(invite=''){
   if(code)el('roomInput').value=code;
 }
 function linkState(status){
-  connection=status;
   show('connection',!!status&&!solo);
   txt('connection',status==='live'?'Live':status==='connecting'?'Connecting':'Reconnecting…');
   el('connection').classList.toggle('retry',status!=='live');
@@ -149,7 +150,7 @@ function join(value,create=false){
   el('nickname').value=el('nickname').value.trim();
   stored.set('baylight.alias',el('nickname').value);
   render();
-  session=new Session({mode:'baylight',team,map,name:el('nickname').value,role:watch?'watch':'pilot',code,create,
+  session=new Session({mode:'baylight',v:PROTOCOL,team,map,name:el('nickname').value,role:watch?'watch':'pilot',code,create,
     onLink:linkState,
     onState:(s,live)=>{
       if(live!==session)return;
@@ -211,17 +212,19 @@ function localMatch(t){
 function host(){
   return solo||session?.host||!!me&&snapshot?.captain===me.id;
 }
-function play(slot){
+function play(slot,lane=focus,pad){
   if(!me||phase!=='playing'||recap||pending)return;
   if(!solo&&!session?.connected)return notice('Waiting for a connection.');
-  const card=me.team*3+slot;
-  const why=denied(game,me.id,me.team,card,focus);
+  const card=hands[me.team][slot];
+  const why=denied(game,me.id,me.team,card,lane,pad);
   if(why){if(why!=='Recharging…')notice(why);return}
-  notice('');
+  notice('');clearTimeout(focusTimer);
   if(solo){
-    dispatch(game,snapshot.orders,me.id,team,card,focus);
+    dispatch(game,snapshot.orders,me.id,team,card,lane,pad);
+    focus=lane;
     me.focus=focus;receive(snapshot,me.id);
-  }else if(send('play',{seq:++seq,card,lane:focus})){
+  }else if(send('play',{seq:++seq,card,lane,pad})){
+    focus=lane;
     pending=true;clearTimeout(requested);
     requested=setTimeout(()=>{pending=false;render()},1600);
     render();
@@ -260,7 +263,11 @@ function receive(s,id){
   if(phase==='playing'){
     const changes=game.events.filter(e=>e.id>observed);
     const mine=changes.find(e=>e.key==='play'&&e.actor===me?.id);
-    if(mine){pending=false;clearTimeout(requested);chime(mine.team?'defend':'launch')}
+    if(mine){
+      pending=false;clearTimeout(requested);
+      txt('played',mine.text+' · '+names[mine.lane]);
+      chime(mine.card===6?'boost':mine.card===7?'frost':mine.card>=8?'bonus':mine.team?'defend':'launch');
+    }
     const flip=changes.find(e=>e.key==='flip'),wave=changes.find(e=>e.key==='wave');
     if(flip){
       pop(names[flip.lane]+' flipped',game.score.claimed+' of 2 for Attack',1150);chime('flip');
@@ -354,7 +361,9 @@ function render(){
   }
   if(waiting)lobby(snapshot,me,owner);
   if(!el('score').hidden)scoreboard(game,playing,!!recap,results);
-  if(!el('controls').hidden)hand(game,focus,me,pending||countdown||(!solo&&!session?.connected));
+  const canPlay=playing&&me&&!pending&&(solo||session?.connected);
+  if(!el('controls').hidden)hand(game,focus,me,!canPlay);
+  deploy.update(canPlay?{game,me}:null);
   if(!el('participants').hidden)teamList(snapshot,game,me?.id,!!recap);
   if(!el('watching').hidden)overview(snapshot,game,focus);
   if(!el('feed').hidden){
@@ -506,14 +515,13 @@ el('back').onclick=()=>{
   el('confirm').showModal();
 };
 el('leave').onclick=()=>{el('confirm').close();setup()};
-[...el('hand').children].forEach((card,i)=>card.onclick=()=>play(i));
 document.addEventListener('keydown',e=>{
-  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
+  if(deploy.active||e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
   const key=e.key.toLowerCase();
   if(key==='escape'&&document.body.classList.contains('projector'))projector(false);
   const lane=['a','s','d'].indexOf(key);
   if(lane!==-1)choose(lane);
-  const slot=['1','2','3'].indexOf(key);
+  const slot=['1','2','3','4','5'].indexOf(key);
   if(slot!==-1)play(slot);
 });
 document.addEventListener('visibilitychange',()=>{

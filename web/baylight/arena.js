@@ -1,7 +1,7 @@
 import {loadReach,distance,clamp,toRad} from './reach.js';
-import {STEP,HEALTH,names} from './game.js';
-import {warm,cool} from './art.js';
-import {cameraRig} from './camera.js';
+import {STEP,HEALTH,names,cards,fraction} from './game.js';
+import {warm,cool,artReady} from './art.js';
+import {cameraRig,nextRide} from './camera.js';
 import {landscape,device} from './landscape.js';
 import {maps} from './maps.js';
 import {relief} from './relief.js';
@@ -10,8 +10,15 @@ import {gestures,decode} from './gestures.js';
 import {el,show,pressed,txt} from './ui.js';
 
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
-const pack=pose=>[Math.round(pose.x*1000),Math.round(pose.z*1000),
-  Math.round(pose.heading/toRad),Math.round(pose.pitch/toRad)];
+function pack(pose){
+  const value=[Math.round(pose.x*1000),Math.round(pose.z*1000),Math.round(pose.heading/toRad),Math.round(pose.pitch/toRad)];
+  if(pose.ride){
+    value.push(pose.ride);
+    const turn=Math.round(pose.turn/toRad),lift=Math.round(pose.lift/toRad);
+    if(turn||lift)value.push(turn,lift);
+  }
+  return value;
+}
 
 // Gameplay stays on the shared 100ms clock. Static views redraw only when
 // something changes. Camera input and interpolated light paths use RAF.
@@ -24,24 +31,27 @@ export function arena(container,pick,share){
   const watching=document.body.classList.contains('watch');
   let detail,lensHUD,lastLens='',lensActor,pinned='',choices='';
   const flags=[...container.querySelectorAll('.beacon')];
-  let state,land,rig,hud,scene,input,width,height,changed=true;
+  let state,land,rig,hud,scene,input,width,height,aim,changed=true;
   let renderer,mapId='',aborted;
   const buffer=document.createElement('canvas');
   let coached=false,spot,stroke=[],drawing=false,personal=[],following='',lastView='',sentAt=-Infinity;
+  let rider=0,featured=0,lastShot=0;
   let frame=0,last=-Infinity,arrived=0,lastLamp='',prompt,dirty=true;
   const request=()=>{if(!frame&&!document.hidden)frame=requestAnimationFrame(tick)};
   function refresh(){dirty=changed=true;request()}
+  artReady.then(refresh);
   function hint(message,timeout=4200){
     clearTimeout(prompt);txt('tip',message);show('tip',!!message);
     if(message&&timeout)prompt=setTimeout(()=>show('tip',false),timeout);
   }
   function closeSpot(){spot=null;show('spot',false);dirty=true;request()}
   function stopFollowing(){
+    if(following&&rig?.walk?.ride){rig.ride(null);rig.visit(state.focus);refresh()}
     following='';el('roster').dataset.following='';show('unfollow',false);
     for(const button of document.querySelectorAll('.follow'))button.setAttribute('aria-pressed','false');
     request();
   }
-  function touch(){closeSpot();stopFollowing();if(!drawing)hint('')}
+  function touch(){if(rider)return;closeSpot();stopFollowing();if(!drawing)hint('')}
   function tool(on){
     drawing=on;pressed('draw',on);container.classList.toggle('drawing',on);
     closeSpot();stroke=[];
@@ -54,6 +64,7 @@ export function arena(container,pick,share){
     tool(false);dirty=true;request();
   }
   function view(on,point){
+    rider=0;container.classList.remove('riding');
     tool(false);stopFollowing();input.clear();
     if(point)rig.place(point,state.focus);
     rig.toggle(on,state.focus);
@@ -77,11 +88,25 @@ export function arena(container,pick,share){
     refresh();
   }
   function choose(i){
+    if(rider)view(false);
     touch();pick(i);
     if(rig?.ground)rig.visit(i);
     if(rig)refresh();
   }
-  function tap(x,y){
+  function rideUnit(unit){
+    pick(unit.lane);view(true);hint('');rider=unit.id;
+    container.classList.add('riding');
+    show('walkPad',false);
+    txt('unfollow','Riding '+cards[unit.card].name+'  ×');show('unfollow',true);
+    el('unfollow').setAttribute('aria-label','Stop riding and return to table');
+  }
+  function tap(x,y,unit){
+    if(rider){view(false);return}
+    if(unit){
+      const current=state.phase==='playing'&&state.g.drones.find(d=>d.id===unit.id);
+      if(current)return rideUnit(current);
+      return;
+    }
     const i=hud.near(x,y);
     if(i!==null)return choose(i);
     if(rig.ground)return;
@@ -115,15 +140,21 @@ export function arena(container,pick,share){
     const active=players.filter(p=>p.online&&p.view);
     if(!active.some(p=>p.id===pinned)&&pinned!=='beacon')pinned='';
     const current=pinned==='beacon'?null:active.find(p=>p.id===pinned)||active[0];
-    const key=JSON.stringify([focus,...active.map(p=>[p.id,p.name])]);
+    const auto=state.phase==='playing'&&!reduce.matches;
+    const unit=auto&&!pinned&&!current&&nextRide(state.g,focus,featured);
+    featured=unit?.id||0;
+    const key=JSON.stringify([focus,auto,...active.map(p=>[p.id,p.name])]);
     if(key!==choices){
       choices=key;
-      source.replaceChildren(new Option(names[focus]+' · Beacon','beacon'),
+      source.replaceChildren(new Option('Auto',''),new Option(names[focus]+' · Beacon','beacon'),
         ...active.map(p=>new Option(p.name,p.id)));
     }
-    const id=current?.id||'beacon';
-    if(source.value!==id)source.value=id;
-    show('source',active.length);
+    if(!pinned){
+      const label=current?.name||(unit?cards[unit.card].name+' · '+names[unit.lane]:names[focus]);
+      txt(source.options[0],'Auto · '+label);
+    }else txt(source.options[0],'Auto');
+    if(source.value!==pinned)source.value=pinned;
+    show('source',active.length||auto);
     return current;
   }
   function picture(now,time,annotations){
@@ -135,7 +166,7 @@ export function arena(container,pick,share){
     if(!active)return;
     const table=rig.ground;
     const player=watching&&!table?selectSource(room?.players||[],focus):null;
-    if(table)show('source',false);
+    if(table){show('source',false);featured=0}
     if(!detail){
       detail=cameraRig(land);
       lensHUD=overlay(el('insetOverlay'),land);
@@ -149,20 +180,24 @@ export function arena(container,pick,share){
       inset.width=w;inset.height=h;
       detail.resize(w,h);lensHUD.resize(w,h);
     }
-    const key=[table,w,h,focus,lastLamp,player?.id,player?.name,player?.view].join('/');
+    const subject=player?.view?.[4]||featured;
+    const ride=subject&&g.drones.find(d=>d.id===subject);
+    const key=[table,w,h,focus,lastLamp,player?.id,player?.name,player?.view,subject,ride?Math.floor(time*3):''].join('/');
     if(key!==lastLens){
       lastLens=key;lensActor=player?.id;
-      detail.toggle(!table,focus,true);
+      if(!ride||!detail.ground||detail.mount?.id!==ride.id)detail.toggle(!table,focus,true);
       if(!table){
-        if(player)detail.follow(player.view,1);else detail.visit(focus);
+        if(ride)detail.ride(ride,fraction(g,ride,time),player?.view,(now-lastShot)/1000);
+        else if(player)detail.follow(player.view,1);
+        else detail.visit(focus);
       }
-      detail.update(now,1);
+      lastShot=now;detail.update(now,1);
       scene.render(detail,g,inset);
       const vista=land.vista?names[focus]+' · '+land.vista[focus]:names[focus];
-      const name=table?maps[mapId].name:player?.name||vista;
-      txt('lensKind',table?'Shared table':'First person');
+      const name=table?maps[mapId].name:player?.name||(ride?cards[ride.card].name+' · '+names[ride.lane]:vista);
+      txt('lensKind',table?'Shared table':featured?'Ride along':'First person');
       txt('lensTitle',name);
-      lens.setAttribute('aria-label',table?'Return to table':player?'Follow '+name+' in first person':'Step into '+name);
+      lens.setAttribute('aria-label',table?'Return to table':player?'Follow '+name+' in first person':featured?'Ride '+name:'Step into '+name);
     }
     const visible=annotations.players.filter(p=>p.id!==lensActor);
     if(table){
@@ -183,17 +218,24 @@ export function arena(container,pick,share){
     if(!changed&&!dirty&&live&&now-last<(reduce.matches?89:29)){request();return}
     last=now;
     const {room,g}=state;
+    const time=g.tick+(live&&!reduce.matches?clamp((now-arrived)/STEP,0,1):0);
     const players=room?.players||[],marks=room?.marks||[];
     const who=following&&players.find(p=>p.id===following&&p.online&&p.view);
     if(following&&!who)stopFollowing();
     let tracking=false;
-    if(who){
+    const keyId=rider||who?.view?.[4];
+    const unit=keyId&&state.phase==='playing'&&g.drones.find(d=>d.id===keyId&&d.start<=time);
+    if(rider&&!unit)view(false);
+    if(unit){
+      rig.ride(unit,fraction(g,unit,time),who?.view,input.busy?0:dt);changed=true;
+    }else if(who){
+      rig.ride(null);
       const key=who.view.join('/');
       if(key!==rig.followKey||rig.tracking){
         rig.followKey=key;tracking=rig.tracking=rig.follow(who.view,dt);changed=true;
       }
     }
-    const moving=!who&&input.step(dt);
+    const moving=!who&&!rider&&input.step(dt);
     const update=changed||rig.transition||moving;
     if(update){
       rig.frameGame(!watching&&(state.phase==='countdown'||state.phase==='playing'));
@@ -225,13 +267,12 @@ export function arena(container,pick,share){
     if(stroke.length)lines.push({points:stroke,color:'#ffffff'});
     const mine=room?.write?marks.some(m=>m.id===room.id):!!personal.length;
     show('clearMark',mine&&!rig.ground);
-    const time=g.tick+(live&&!reduce.matches?clamp((now-arrived)/STEP,0,1):0);
     if(!el('loading').hidden){
       show('loading',false);show('navView',true);container.classList.add('presented');
     }
     const annotations={marks:lines,players:players.filter(p=>p.online&&p.id!==room.id&&p.id!==following),
       stick:input.stick,spot};
-    picture(now,time,annotations);hud.render(rig,state,time,annotations);
+    picture(now,time,annotations);hud.render(rig,state,time,annotations,aim);
     dirty=false;
     if(rig.transition||moving||live||tracking)request();
   }
@@ -260,7 +301,7 @@ export function arena(container,pick,share){
   async function load(id){
     aborted?.abort();aborted=new AbortController();
     const {signal}=aborted;
-    mapId=id;
+    mapId=id;rider=featured=0;container.classList.remove('riding');
     personal=[];lastView='';sentAt=-Infinity;pinned='';lastLens='';choices='';
     lensActor=detail=lensHUD=null;
     stopFollowing();tool(false);input?.dispose();scene?.dispose?.();
@@ -284,7 +325,7 @@ export function arena(container,pick,share){
       rig=cameraRig(land);
       hud=overlay(canvas,land,flags,pad);
       input=gestures(canvas,pad,rig,{
-        tap,changed:refresh,drawing:()=>drawing,touch,submit:mark,
+        tap,choose,unitAt:hud.unitAt,changed:refresh,drawing:()=>drawing,touch,submit:mark,
         preview:line=>{stroke=line;dirty=true;request()}
       });
       if(marina||!getDevice())fallback();
@@ -328,6 +369,8 @@ export function arena(container,pick,share){
     source.onchange=()=>{pinned=source.value;dirty=true;request()};
     lens.onclick=()=>{
       if(lensActor)return follow(lensActor);
+      const unit=featured&&state.g.drones.find(d=>d.id===featured);
+      if(unit)return rideUnit(unit);
       if(!rig.ground)rig.visit(state.focus);
       view(!rig.ground);
     };
@@ -337,26 +380,27 @@ export function arena(container,pick,share){
     el('table').onclick=()=>rig.ground?view(false):el('resetView').click();
     el('draw').onclick=()=>tool(!drawing);
     el('clearMark').onclick=()=>mark([]);
-    el('resetView').onclick=()=>{touch();tool(false);rig.reset(state.focus);refresh()};
-    el('unfollow').onclick=stopFollowing;
+    el('resetView').onclick=()=>{if(rider)view(false);else{touch();tool(false);rig.reset(state.focus);refresh()}};
+    el('unfollow').onclick=()=>rider?view(false):stopFollowing();
     el('placePin').onclick=()=>{if(spot)mark(spot.map(v=>Math.round(v*999)))};
     el('enterHere').onclick=()=>{
       if(!spot)return;
       const p=spot,dist=land.sites.map(site=>distance(site,p));
       pick(dist.indexOf(Math.min(...dist)));view(true,p);
     };
-    flags.forEach((flag,i)=>flag.onclick=()=>choose(i));
+    flags.forEach((flag,i)=>flag.onclick=e=>{if(e.detail===0)choose(i)});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastView='';measure()}});
     document.addEventListener('keydown',e=>{
       if(document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
-      if(e.key==='Escape'){tool(false);stopFollowing();closeSpot()}
+      if(e.key==='Escape'){if(rider)view(false);else{tool(false);stopFollowing();closeSpot()}}
     });
   }
   controls();
   function draw(g,phase,focus,side,paused=false,room){
     if(g.tick!==state?.g.tick||phase!==state?.phase||state?.lastTick!==g.tick)arrived=performance.now();
     if(room?.key!==state?.room?.key){
-      personal=[];stopFollowing();lastView='';pinned='';
+      if(rider&&rig)view(false);
+      personal=[];stopFollowing();lastView='';pinned='';featured=0;
       if(rig)tool(false);
     }
     if(phase!==state?.phase)changed=true;
@@ -380,6 +424,31 @@ export function arena(container,pick,share){
     });
     dirty=true;request();
   }
+  // Keep cards tappable throughout entry and exit. A held card can also
+  // start moving before a camera transition ends.
+  draw.busy=()=>!!input?.busy;
+  draw.target=(x,y,card,previous)=>{
+    if(!hud||!rig||draw.busy())return;
+    const hit=document.elementFromPoint(x,y);
+    if(!hit||!container.contains(hit)||hit.closest('#navView,#walkPad,#mapCredit,#spot,#unfollow'))return;
+    if(rider)return {lane:state.focus};
+    // While the view is travelling, only a labelled beacon is unambiguous.
+    if(rig.transition){
+      const lane=flags.indexOf(hit.closest('.beacon'));
+      return lane<0?undefined:{lane};
+    }
+    const rect=canvas.getBoundingClientRect();
+    return hud.target(x-rect.left,y-rect.top,card,rig.ground,previous);
+  };
+  draw.preview=value=>{
+    if(value&&!aim){if(drawing)tool(false);else touch()}
+    aim=value;
+    flags.forEach((flag,i)=>{
+      flag.classList.toggle('dropTarget',aim?.lane===i&&aim.valid);
+      flag.classList.toggle('dropBlocked',aim?.lane===i&&!aim.valid);
+    });
+    dirty=true;request();
+  };
   draw.follow=follow;
   draw.refresh=refresh;
   draw.reconnected=()=>{lastView='';sentAt=-Infinity;request()};

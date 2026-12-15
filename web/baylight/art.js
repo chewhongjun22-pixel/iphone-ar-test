@@ -1,22 +1,59 @@
-// One line-weight and silhouette for a point on the table and its action.
-export const warm='#ff986d',cool='#67ebfa';
-const outlines=[
-  'M0 -15 11 12 0 6 -11 12Z M0 6V-3',
-  'M0 -17 5 -4 0 -6 -5 -4Z M-9 -6 -4 7 -9 5 -14 7Z M9 -6 14 7 9 5 4 7Z M0 4 5 17 0 15 -5 17Z',
-  'M0 -17 15 -2 11 13 0 7 -11 13 -15 -2Z M-13 3 0 -8 13 3 M0 -8V7',
-  'M-14 12H14 M-5 12 0 -4 5 12 M-6 0Q-11 -4 -6 -9 M6 0Q11 -4 6 -9 M-10 4Q-19 -4 -10 -13 M10 4Q19 -4 10 -13',
-  'M0 -16 14 -7V7L0 16 -14 7V-7Z M-14 -7 0 2 14 -7 M0 2V16 M0 -16V-7L-7 -3M0 -7 7 -3',
-  'M0 -15 13 -10 Q13 10 0 16 Q-13 10 -13 -10 Z M-6 0 -1 5 7 -5'
-].map(d=>new Path2D(d));
-
-export function glyph(ctx,id,x,y,r,angle=0){
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(r/16,r/16);
-  ctx.lineCap=ctx.lineJoin='round';
-  ctx.fillStyle=id<3?'#682b1c':'#0a3e48';ctx.fill(outlines[id]);
-  ctx.strokeStyle=id<3?warm:cool;ctx.lineWidth=Math.max(2.15,24/r);
-  ctx.stroke(outlines[id]);ctx.restore();
+// The card and both camera angles use the same baked set of models.
+// See scripts/baylight-pieces.mjs. Keep the UI usable during image decode.
+import {cards} from './game.js';
+export const warm='#ff986d',cool='#67ebfa',bonus='#ffd46e';
+const sheet=new Image(),tile=112,turns=12;
+sheet.src=new URL('./pieces.webp',import.meta.url);
+let loaded=false;
+export const artReady=sheet.decode().then(()=>loaded=true,()=>false);
+const motion={0:1,1:3,2:5,6:7,8:9};
+export function piece(c,id,x,y,size,angle=null,field=false,stride=0){
+  let col=id,row=0;
+  if(angle!==null){
+    if(motion[id]){
+      const offset=id===2?11:15;
+      row=(stride&&(id===2||id===8)?offset+(stride>0?0:2):motion[id])+Number(field);
+      col=(Math.round(angle*turns/(2*Math.PI))%turns+turns)%turns;
+    }else if(!field)row=19;
+  }
+  const half=size*.5;
+  if(loaded){
+    c.drawImage(sheet,tile*col,tile*row,tile,tile,x-half,y-half,size,size);
+    return;
+  }
+  const card=cards[id];
+  c.save();c.translate(x,y);
+  c.fillStyle='#12202b';c.strokeStyle=card.power?bonus:card.team?cool:warm;
+  c.beginPath();c.arc(0,0,size*.32,0,Math.PI*2);c.fill();c.stroke();
+  c.fillStyle=c.strokeStyle;c.textAlign='center';c.textBaseline='middle';
+  c.font='bold '+Math.round(size*.4)+'px sans-serif';c.fillText(card.name[0],0,0);
+  c.restore();
 }
 export function drawCard(canvas,id){
-  canvas.width=152;canvas.height=108;
-  glyph(canvas.getContext('2d'),id,76,54,38);
+  canvas.width=144;canvas.height=116;
+  const c=canvas.getContext('2d');
+  const paint=()=>{
+    if(canvas.dataset.piece!==String(id))return;
+    c.clearRect(0,0,144,116);
+    c.shadowColor='#0009';c.shadowOffsetY=5;c.shadowBlur=10;
+    piece(c,id,72,60,id===1||id===0?143:127);
+  };
+  canvas.dataset.piece=id;paint();
+  if(!loaded)artReady.then(paint);
+}
+
+// Use the same silhouettes in the team picker, even before a round starts.
+export function squad(canvas,team){
+  canvas.width=200;canvas.height=128;
+  const c=canvas.getContext('2d');
+  const draw=()=>{
+    c.clearRect(0,0,200,128);
+    c.shadowColor='#000a';c.shadowOffsetY=5;c.shadowBlur=8;
+    if(team){
+      piece(c,4,136,63,115);piece(c,3,69,69,125);
+    }else{
+      piece(c,2,120,61,129);piece(c,0,54,88,110);
+    }
+  };
+  draw();if(!loaded)artReady.then(draw);
 }

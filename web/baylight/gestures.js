@@ -21,6 +21,36 @@ export function decode(line){
   return points;
 }
 
+// Choose a visible path in screen pixels, including after rotation and
+// pinch zoom. A label is always unambiguous. A small amount of hysteresis
+// near the boundary avoids alternating lanes under a stationary thumb.
+export function dropTarget(x,y,centers,routes,radius,previous,build=false){
+  let best=radius,lane,pad;
+  for(let i=0;i<centers.length;i++){
+    const p=centers[i];
+    if(!p)continue;
+    if(Math.abs(x-p.x)<=p.width/2&&Math.abs(y-p.y)<=p.height/2)return {lane:i};
+    const d=Math.min(Math.hypot(x-p.x,y-p.y),p.visible?Math.hypot(x-p.ax,y-p.ay):Infinity);
+    if(d<best){best=d;lane=i}
+  }
+  if(best<=12)return {lane};
+  for(let i=0;i<routes.length;i++){
+    const path=routes[i];
+    for(let j=0;j<path.length;j++){
+      const [px,py]=path[j];
+      const d=Math.hypot(x-px,y-py)-(previous?.lane===i?4:0);
+      if(d>=best)continue;
+      best=d;lane=i;
+      if(!build)continue;
+      const f=j/(path.length-1);
+      const hold=previous?.lane===i?previous.pad:undefined;
+      pad=f<.39+(hold===0?.045:hold===1?-.045:0)?0:
+        f>.67+(hold===2?-.045:hold===1?.045:0)?2:1;
+    }
+  }
+  if(lane!==undefined)return {lane,pad};
+}
+
 export function gestures(canvas,pad,rig,actions){
   const pointers=new Map(),keys=new Set();
   const controller=new AbortController(),{signal}=controller;
@@ -30,63 +60,106 @@ export function gestures(canvas,pad,rig,actions){
     const rect=canvas.getBoundingClientRect();
     return [e.clientX-rect.left,e.clientY-rect.top];
   };
-  const gap=()=>distance(...pointers.values());
+  const flags=[...canvas.parentElement.querySelectorAll('.beacon')];
+  let threshold=0,pressed=-1,unit;
   function sample(p){
     const pos=rig.hit(...p);
     if(!pos||stroke.length&&distance(stroke.at(-1),pos)<.009)return;
     if(stroke.length>=96)stroke=decode(encode(stroke));
     stroke.push(pos);actions.preview(stroke);
   }
-  canvas.onpointerdown=e=>{
-    if(e.button||rig.transition)return;
-    canvas.setPointerCapture(e.pointerId);
+  function begin(e){
+    if((e.button!==0&&e.button!==2)||rig.transition||document.body.classList.contains('deploying'))return;
     const p=local(e);
+    canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,p);actions.touch();
     if(pointers.size>1){
       mode='pinch';stroke=[];actions.preview(stroke);dragging=true;return;
     }
     origin=p;dragging=false;
-    mode=actions.drawing()?'ink':'pan';
+    threshold=e.pointerType==='touch'?9:4;
+    pressed=flags.indexOf(e.currentTarget);
+    // The selected piece can move a thumb's width before the tap ends.
+    // Remember it on contact, but never activate a drag or an old piece.
+    unit=pressed<0&&!rig.ground&&!actions.drawing()?actions.unitAt(...p):null;
+    mode=actions.drawing()?'ink':rig.close&&!e.shiftKey&&!e.button?'slide':'pan';
     if(mode==='ink')sample(p);
-  };
-  canvas.onpointermove=e=>{
+  }
+  canvas.onpointerdown=begin;
+  for(const flag of flags)flag.addEventListener('pointerdown',begin,{signal});
+  function pair(){
+    const [[x,y],[u,v]]=pointers.values();
+    return {mid:[(x+u)/2,(y+v)/2],dist:Math.hypot(x-u,y-v),angle:Math.atan2(y-v,x-u)};
+  }
+  function move(e){
     const prev=pointers.get(e.pointerId);if(!prev)return;
-    const p=local(e),old=pointers.size===2?gap():0;
+    const p=local(e),old=pointers.size===2?pair():null;
     pointers.set(e.pointerId,p);
     if(mode==='pinch'){
-      if(old>0&&pointers.size===2){rig.zoom(gap()/old);actions.changed()}
+      if(old&&old.dist>14&&!rig.ground){
+        const next=pair();
+        if(next.dist>14){
+          rig.grab(old.mid,next.mid,next.dist/old.dist,next.angle-old.angle);
+          actions.changed();
+        }
+      }
       return;
     }
     if(mode==='ink'){sample(p);return}
-    if(!dragging&&distance(p,origin)<4)return;
-    dragging=true;rig.look(p[0]-prev[0],p[1]-prev[1]);actions.changed();
+    let from=prev;
+    if(!dragging){
+      const d=distance(p,origin);
+      if(d<threshold)return;
+      from=origin.map((a,j)=>a+(p[j]-a)*threshold/d);
+      dragging=true;
+    }
+    if(mode==='slide')rig.grab(from,p);
+    else rig.look(p[0]-from[0],p[1]-from[1]);
+    actions.changed();
   };
   function finish(e){
-    if(!pointers.delete(e.pointerId)||pointers.size)return;
+    if(!pointers.delete(e.pointerId))return;
+    if(pointers.size){
+      if(pointers.size===1)mode=rig.close?'slide':'pan';
+      return;
+    }
     if(e.type==='pointerup'){
       if(mode==='ink'){
         sample(local(e));
         if(stroke.length)actions.submit(encode(stroke));
-      }else if(!dragging&&mode==='pan')actions.tap(...local(e));
+      }else if(!dragging&&distance(local(e),origin)<threshold){
+        if(pressed>=0)actions.choose(pressed);
+        else actions.tap(...local(e),unit);
+      }
     }
     mode='idle';stroke=[];actions.preview([]);
   }
-  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=finish;
+  // WebKit can deliver a tap's pointerup to a label inside the button
+  // even after reporting capture on the canvas. Observe the common path.
+  addEventListener('pointermove',move,{signal,capture:true});
+  for(const type of ['pointerup','pointercancel'])addEventListener(type,finish,{signal,capture:true});
+  canvas.onlostpointercapture=finish;
   canvas.addEventListener('wheel',e=>{
-    if(rig.ground)return;
+    if(rig.ground||rig.transition||pointers.size||document.body.classList.contains('deploying'))return;
     e.preventDefault();actions.touch();
-    rig.zoom(Math.exp(-clamp(e.deltaY,-200,200)*.0018));actions.changed();
+    const p=local(e),delta=clamp(e.deltaY*(e.deltaMode?20:1),-175,175);
+    rig.grab(p,p,Math.exp(-delta*.0017));actions.changed();
   },{passive:false,signal});
   canvas.oncontextmenu=e=>e.preventDefault();
   let padId=-1;
   function steer(e){
     if(e.pointerId!==padId)return;
     const r=pad.getBoundingClientRect();
-    stick.x=clamp((e.clientX-r.left-r.width*.5)/(.32*r.width),-1,1);
-    stick.y=clamp((r.top+r.height*.5-e.clientY)/(.32*r.height),-1,1);
+    const x=(e.clientX-r.left-r.width*.5)/(.37*r.width),y=(r.top+r.height*.5-e.clientY)/(.37*r.height);
+    const d=Math.hypot(x,y);
+    const scale=clamp((d-.12)/.88,0,1)**1.45/Math.max(.0001,d);
+    stick.x=x*scale;stick.y=y*scale;
     actions.changed();
   }
   function clear(){
+    if(pointers.size){
+      pointers.clear();mode='idle';stroke=[];actions.preview([]);
+    }
     keys.clear();stick.x=stick.y=0;stick.active=false;padId=-1;actions.changed();
   }
   pad.onpointerdown=e=>{
@@ -94,7 +167,10 @@ export function gestures(canvas,pad,rig,actions){
     actions.touch();pad.setPointerCapture(padId=e.pointerId);stick.active=true;steer(e);
   };
   pad.onpointermove=steer;
-  pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{if(e.pointerId===padId)clear()};
+  pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=e=>{
+    if(e.pointerId!==padId)return;
+    stick.x=stick.y=0;stick.active=false;padId=-1;actions.changed();
+  };
   addEventListener('keydown',e=>{
     if(!rig.ground||!e.key.startsWith('Arrow')||e.target.tagName==='INPUT'||document.querySelector('dialog[open]'))return;
     e.preventDefault();keys.add(e.key);actions.touch();actions.changed();
@@ -110,7 +186,7 @@ export function gestures(canvas,pad,rig,actions){
     canvas.oncontextmenu=null;
     pointers.clear();clear();
   }
-  return {stick,clear,dispose,step(dt){
+  return {stick,clear,dispose,get busy(){return !!pointers.size||stick.active},step(dt){
     if(!rig.ground)return false;
     const x=stick.x+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
     const y=stick.y+Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));
