@@ -1,15 +1,10 @@
-import {at,sites,clamp,lerp,tau,toRad,wrap,distance} from './reach.js';
+import {clamp,lerp,tau,toRad,wrap,distance} from './reach.js';
 import {cards,names,progress} from './game.js';
 import {warm,cool,glyph} from './art.js';
 
 const {min,max,cos,sin,atan2,round}=Math;
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const white='#f3f8f5',ink='#07161cd9';
-const flight=Array.from({length:3},(_,i)=>Array.from({length:81},(_,j)=>at(i,j/80)));
-const zones=sites.map(([x,z],i)=>Array.from({length:61},(_,j)=>{
-  const a=tau*j/60,r=.075+.007*cos(3*a+i)+.012*sin(a*4+i);
-  return [x+cos(a)*r,z+sin(a)*r*.84];
-}));
 const shore=[[-.795,.34],[-.567,.47],[-.295,.56],[-.15,.559],[.117,.57],[.35,.48],[.465,.56],
   [.347,.729],[.065,.806],[-.258,.805],[-.566,.674],[-.752,.51],[-.795,.34]];
 
@@ -24,6 +19,12 @@ function densify(points){
 const coast=densify(shore);
 
 export function overlay(canvas,land,flags,pad){
+  const {sites,at}=land;
+  const flight=Array.from({length:3},(_,i)=>Array.from({length:81},(_,j)=>at(i,j/80)));
+  const zones=sites.map(([x,z],i)=>Array.from({length:61},(_,j)=>{
+    const a=tau*j/60,r=land.marina?.049+.005*cos(6*a):.075+.007*cos(3*a+i)+.012*sin(a*4+i);
+    return [x+cos(a)*r,z+sin(a)*r*.84];
+  }));
   let w=1,h=1,compact=false,centers=[],dial={},project;
   const c=canvas.getContext('2d');
   function resize(width,height){
@@ -64,7 +65,7 @@ export function overlay(canvas,land,flags,pad){
   }
   const curve=(points,up=0)=>points.map(([x,z])=>project(x,z,up));
   function bearing(rig){
-    const heading=rig.walk.heading/toRad;
+    const heading=wrap(rig.walk.heading+(land.headingOffset||0))/toRad;
     const center=w*.5,span=min(w*.43,344),y=compact?23:32;
     const step=span/43;
     c.save();
@@ -111,19 +112,29 @@ export function overlay(canvas,land,flags,pad){
     c.restore();
     path([[0,0],[-crop*.58,-crop*.75],[crop*.58,-crop*.75]],'',0,'#ffffff30');
     path([[0,-9],[6,6],[0,3],[-6,6],[0,-9]],ink,1.4,'white');
-    text('N',-sin(a)*(r-6),-cos(a)*(r-6),11);
+    const north=a+(land.headingOffset||0);
+    text('N',-sin(north)*(r-6),-cos(north)*(r-6),11);
     if(stick.active)circle(stick.x*r*.64,-stick.y*r*.64,14,'#ffffff68','white',1.2);
     c.restore();
   }
-  function labels(rig,{g,focus}){
+  function labels(rig,{g,focus,phase}){
     const ground=rig.blend>.69;
     const size=flags[0].offsetWidth||74,boxHeight=flags[0].offsetHeight||44;
     const lower=max(boxHeight/2+3,h-(ground?76:63)-boxHeight/2);
     const upper=min(lower,boxHeight/2+(ground?45:6));
+    // On a short phone the active garden fits between the two bottom
+    // controls. Reserve a clear strip for the camera pad and Table button.
+    const lowLabel=(x,edge)=>ground&&land.marina&&!edge&&w<=650&&h<380&&
+      x-size/2>dial.x+dial.r+4&&x+size/2<w-122;
+    const floor=(x,edge)=>lowLabel(x,edge)?max(lower,h-24-boxHeight/2):lower;
     const entries=sites.map(([x,z],i)=>{
-      const [ax,ay,front]=project(x,z,[.033,.042,.037][i]);
+      // At water level keep the labels on the water and leave the skyline clear.
+      const below=ground&&land.marina;
+      const [ax,ay,front]=project(x,z,below?.0006:[.033,.042,.037][i]);
       const edge=!front||ax<0||ax>w||ay>h||ay<0;
-      let dx=ax,dy=ay-(ground?35:compact?30:43);
+      const resting=phase==='lobby'||phase==='setup';
+      const lift=ground?35:land.marina&&compact&&resting?22:compact?30:43;
+      let dx=ax,dy=below?ay+boxHeight*.5+20:ay-lift;
       // On a narrow or low table, pull side labels away from the flight paths.
       // The connecting line, not the centre of the text, locates each light.
       if(!ground&&compact&&!edge&&Math.abs(ax-w*.5)>10){
@@ -131,9 +142,9 @@ export function overlay(canvas,land,flags,pad){
       }
       if(edge&&ground){
         const dir=wrap(atan2(x-rig.walk.x,rig.walk.z-z)-rig.walk.heading);
-        dx=dir<0?0:w;dy=h*.48;
+        dx=dir<0?0:w;dy=h*(below?.65:.48);
       }
-      return {i,edge,ax,ay,range:ground?distance([x,z],[rig.walk.x,rig.walk.z]):0,x:clamp(dx,size/2+5,w-size/2-5),y:clamp(dy,upper,lower)};
+      return {i,edge,ax,ay,range:ground?distance([x,z],[rig.walk.x,rig.walk.z]):0,x:clamp(dx,size/2+5,w-size/2-5),y:clamp(dy,upper,floor(dx,edge))};
     });
     // Keep a distant label clear of a nearby beacon on the same sightline.
     if(ground)for(const a of entries){
@@ -156,7 +167,7 @@ export function overlay(canvas,land,flags,pad){
       }));
       for(const y of [a.y,a.y+boxHeight+4,a.y-boxHeight-4,upper,lower]){
         for(const x of [a.x,a.x+size+4,a.x-size-4,size/2+5,w-size/2-5,w/2]){
-          const u=clamp(x,size/2+4,w-size/2-4),v=clamp(y,upper,lower);
+          const u=clamp(x,size/2+4,w-size/2-4),v=clamp(y,upper,floor(u,a.edge));
           const overlap=centers.some(b=>b&&Math.abs(b.x-u)<size+2&&Math.abs(b.y-v)<boxHeight+2);
           const d=Math.hypot(u-a.x,v-a.y)+(overlap?5000:0)+
             (!ground&&v>a.ay-7?110:0)+(avoid&&Math.abs(v-a.y)<20&&Math.abs(u-a.x)<size*.5?90:0);
@@ -179,7 +190,7 @@ export function overlay(canvas,land,flags,pad){
   }
   function table(rig,{g,focus,phase},t){
     const play=phase==='playing';
-    path(curve(coast),warm+'c9',1,'#ed54282c',[6,4]);
+    if(!land.marina)path(curve(coast),warm+'c9',1,'#ed54282c',[6,4]);
     for(const [i,points] of flight.entries()){
       const selected=focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
       const base=curve(points,.003);
@@ -210,7 +221,7 @@ export function overlay(canvas,land,flags,pad){
         glyph(c,3+j,px,v,r);
         if(b[k].level===2)circle(px+r*.8,v-r*.8,2.6,white);
       }
-      if(!play||!b.hp)continue;
+      if(!play)continue;
       // Aggregate successive arrivals so a swarm leaves a single caption.
       const effects=g.effects.filter(e=>e.lane===i),last=effects.findLast(e=>['flip','hit','blocked','caught'].includes(e.kind));
       if(last){
@@ -222,6 +233,34 @@ export function overlay(canvas,land,flags,pad){
         text(({flip:'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'CAUGHT'})[last.kind],u,v+18,12);
         c.globalAlpha=1;
       }
+    }
+  }
+  // A fan of water follows each garden's activity. Use match time, so
+  // C3, the player and a scrubbed replay see the same arc and colour.
+  function fountain(i,g,t,range){
+    if(reduce.matches||range<.075||range>.56)return;
+    const event=g.effects.findLast(e=>e.lane===i&&['hit','flip','caught','blocked','shield'].includes(e.kind));
+    const age=event?clamp((t-event.t)/12,0,1):1;
+    const pulse=sin(age*Math.PI);
+    const [x,z]=sites[i],on=g.lanes[i].hp;
+    const amber=!on||event?.kind==='hit',color=amber?warm:cool;
+    const size=clamp(h*.00084/range,.6,2.4);
+    const streams=compact?12:18;
+    for(let j=0;j<streams;j++){
+      const angle=j*tau/streams;
+      const dx=sin(angle),dz=cos(angle);
+      const amplitude=.011+.006*cos(3*angle+t*.17)+.021*pulse;
+      const arc=[];
+      for(let k=0;k<=10;k++){
+        const u=k*.1,d=.018+.029*u;
+        arc.push(project(x+dx*d,z+dz*d,4*amplitude*u*(1-u)));
+      }
+      const [a,b]=arc[10];
+      path(arc,color+'58',size*2.6);
+      path(arc,amber?'#ffe1b8e0':'#cbfaffcd',size);
+      const drop=(j*7+Math.floor(t*1.5))%9+1;
+      circle(arc[drop][0],arc[drop][1],size*1.15,'#fff9');
+      path([[a-size*2,b],[a+size*2,b]],color+'ad',size);
     }
   }
   function field(rig,{g,focus,phase},t){
@@ -241,6 +280,7 @@ export function overlay(canvas,land,flags,pad){
       }
       if(!play)continue;
       const [bx,by]=project(x,z);
+      if(land.marina)fountain(i,g,t,r);
       // The lantern glows at the same world point from every viewing angle.
       // Shield and arrival rings follow it as the player walks past.
       if(lane.shield){
@@ -297,7 +337,7 @@ export function overlay(canvas,land,flags,pad){
     const {x,z,heading}=rig.walk,[a,b]=sites[focus];
     const angle=wrap(atan2(a-x,z-b)-heading),inset=compact?12:28;
     const width=compact?141:183,height=compact?44:52;
-    const y=clamp(h*.61,h*.54,h-110);
+    const y=land.marina?clamp(h*.14,38,h-110):clamp(h*.61,h*.54,h-110);
     const u=angle<-.33?inset:w-width-inset;
     const tone=event.team?cool:warm;
     const life=clamp(1-(t-event.t)/29,0,1);

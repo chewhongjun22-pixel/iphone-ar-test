@@ -1,8 +1,9 @@
-import {loadReach,sites,distance,clamp,toRad} from './reach.js';
+import {loadReach,distance,clamp,toRad} from './reach.js';
 import {STEP,HEALTH,names} from './game.js';
 import {warm,cool} from './art.js';
 import {cameraRig} from './camera.js';
-import {landscape} from './landscape.js';
+import {landscape,device} from './landscape.js';
+import {maps} from './maps.js';
 import {relief} from './relief.js';
 import {overlay} from './overlay.js';
 import {gestures,decode} from './gestures.js';
@@ -24,6 +25,8 @@ export function arena(container,pick,share){
   let detail,lensHUD,lastLens='',lensActor,pinned='',choices='';
   const flags=[...container.querySelectorAll('.beacon')];
   let state,land,rig,hud,scene,input,width,height,changed=true;
+  let renderer,mapId='',aborted;
+  const buffer=document.createElement('canvas');
   let coached=false,spot,stroke=[],drawing=false,personal=[],following='',lastView='',sentAt=-Infinity;
   let frame=0,last=-Infinity,arrived=0,lastLamp='',prompt,dirty=true;
   const request=()=>{if(!frame&&!document.hidden)frame=requestAnimationFrame(tick)};
@@ -87,8 +90,8 @@ export function arena(container,pick,share){
     spot=point;
     const box=el('spot');
     show('spot',true);
-    el('enterHere').disabled=land.height(...point)<.0004||Math.hypot(...point)>.963;
-    if(el('enterHere').disabled)hint('Step in on land, inside the table rim.');
+    el('enterHere').disabled=land.openWater?!land.openWater(...point):land.height(...point)<.0004||Math.hypot(...point)>.963;
+    if(el('enterHere').disabled)hint(land.marina?'Step in on the open water between the lanterns.':'Step in on land, inside the table rim.');
     const half=box.offsetWidth/2+4;
     box.style.left=clamp(x,half,width-half)+'px';
     box.style.top=(y<90?Math.min(y+50,height-83):y-49)+'px';
@@ -120,7 +123,7 @@ export function arena(container,pick,share){
     }
     const id=current?.id||'beacon';
     if(source.value!==id)source.value=id;
-    source.hidden=!active.length;
+    show('source',active.length);
     return current;
   }
   function picture(now,time,annotations){
@@ -132,7 +135,7 @@ export function arena(container,pick,share){
     if(!active)return;
     const table=rig.ground;
     const player=watching&&!table?selectSource(room?.players||[],focus):null;
-    if(table)source.hidden=true;
+    if(table)show('source',false);
     if(!detail){
       detail=cameraRig(land);
       lensHUD=overlay(el('insetOverlay'),land);
@@ -149,13 +152,14 @@ export function arena(container,pick,share){
     const key=[table,w,h,focus,lastLamp,player?.id,player?.name,player?.view].join('/');
     if(key!==lastLens){
       lastLens=key;lensActor=player?.id;
-      detail.toggle(!table,focus);
+      detail.toggle(!table,focus,true);
       if(!table){
         if(player)detail.follow(player.view,1);else detail.visit(focus);
       }
-      detail.update(now+1500,1);
+      detail.update(now,1);
       scene.render(detail,g,inset);
-      const name=table?'Kestrel Reach':player?.name||names[focus];
+      const vista=land.vista?names[focus]+' · '+land.vista[focus]:names[focus];
+      const name=table?maps[mapId].name:player?.name||vista;
       txt('lensKind',table?'Shared table':'First person');
       txt('lensTitle',name);
       lens.setAttribute('aria-label',table?'Return to table':player?'Follow '+name+' in first person':'Step into '+name);
@@ -192,7 +196,16 @@ export function arena(container,pick,share){
     const moving=!who&&input.step(dt);
     const update=changed||rig.transition||moving;
     if(update){
+      rig.frameGame(!watching&&(state.phase==='countdown'||state.phase==='playing'));
       rig.update(now,dt);
+      if(land.marina){
+        // Edge arrows and floor labels trade places at the horizon.
+        // Fade over that change instead of jumping across the skyline.
+        if(rig.transition){
+          const strength=clamp((Math.abs(rig.blend-.69)-.04)*6.5,0,1);
+          container.style.setProperty('--markers',strength.toFixed(2));
+        }else if(container.style.getPropertyValue('--markers'))container.style.removeProperty('--markers');
+      }
       scene.render(rig,g);
       changed=false;
     }
@@ -223,32 +236,95 @@ export function arena(container,pick,share){
     if(rig.transition||moving||live||tracking)request();
   }
   function fallback(){
+    if(!land||!rig)return;
+    scene?.dispose?.();
     lastLens='';scene=relief(front,land);container.dataset.render='relief';measure();
   }
-  async function load(){
-    land=await loadReach();
-    rig=cameraRig(land);
-    hud=overlay(canvas,land,flags,pad);
-    input=gestures(canvas,pad,rig,{
-      tap,changed:refresh,drawing:()=>drawing,touch,submit:mark,
-      preview:line=>{stroke=line;dirty=true;request()}
-    });
-    // WebKit can stop compositing a resized WebGL layer while independently
-    // composited labels keep updating. Present a completed frame to the
-    // ordinary canvas only when the camera or scene changes.
-    const buffer=document.createElement('canvas');
-    let ctx;
-    try{ctx=buffer.getContext('webgl2',{alpha:true,antialias:true})}catch{}
-    if(ctx){
-      buffer.addEventListener('webglcontextlost',fallback,{once:true});
+  // One WebGL context across map changes. Copy finished frames into a 2D
+  // presentation canvas so resizing in WebKit cannot detach the scene.
+  function getDevice(){
+    if(renderer!==undefined)return renderer;
+    try{
+      const ctx=buffer.getContext('webgl2',{alpha:true,antialias:true});
+      renderer=ctx?device(buffer,ctx):null;
+    }catch{renderer=null}
+    return renderer;
+  }
+  // Let the browser paint the playable navigator before asking the GPU to
+  // build the city. Keep handling room updates throughout shader compilation.
+  const afterPaint=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  buffer.addEventListener('webglcontextlost',()=>{
+    renderer=null;fallback();
+  },{once:true});
+  new ResizeObserver(measure).observe(container);
+  async function load(id){
+    aborted?.abort();aborted=new AbortController();
+    const {signal}=aborted;
+    mapId=id;
+    personal=[];lastView='';sentAt=-Infinity;pinned='';lastLens='';choices='';
+    lensActor=detail=lensHUD=null;
+    stopFollowing();tool(false);input?.dispose();scene?.dispose?.();
+    land=scene=rig=input=hud=null;
+    container.style.removeProperty('--markers');
+    container.classList.remove('presented','ground');
+    document.body.classList.remove('inside');
+    pressed('table',true);pressed('fieldView',false);
+    for(const key of ['navView','feedView','walkPad','clearMark'])show(key,false);
+    show('draw',true);show('mapCredit',id==='marina');
+    container.dataset.map=id;container.dataset.render='loading';
+    const loading=el('loading');
+    show('retryMap',false);show('loading',true);
+    txt(loading.querySelector('b'),maps[id].name);
+    txt(loading.querySelector('span'),id==='marina'?'Preparing the skyline…':'Preparing terrain…');
+    try{
+      const marina=id==='marina';
+      const next=marina?await import('./marina.js').then(m=>m.loadMarina()):await loadReach();
+      if(signal.aborted)return;
+      land=next;
+      rig=cameraRig(land);
+      hud=overlay(canvas,land,flags,pad);
+      input=gestures(canvas,pad,rig,{
+        tap,changed:refresh,drawing:()=>drawing,touch,submit:mark,
+        preview:line=>{stroke=line;dirty=true;request()}
+      });
+      if(marina||!getDevice())fallback();
+      if(state?.phase==='setup'||state?.phase==='lobby')hint(maps[id].action,4800);
+      let model;
       try{
-        scene=landscape(buffer,land,ctx,el('sea'));container.dataset.render='gl';
-      }catch{
-        fallback();
+        if(marina){
+          await afterPaint();
+          if(signal.aborted||!getDevice())return;
+          const [module,data]=await Promise.all([
+            import('./skyline.js'),
+            fetch(new URL('../data/marina.json',import.meta.url),{signal}).then(r=>{
+              if(!r.ok)throw Error('City unavailable');return r.json();
+            })
+          ]);
+          if(signal.aborted||!renderer)return;
+          next.createScene=module.skyline;next.data=data;
+        }
+        if(!renderer)return;
+        model=landscape(renderer,next,front);
+        if(model.prepare){
+          await model.prepare(signal);
+          if(signal.aborted||!renderer){model.dispose();return}
+        }
+        scene=model;lastLens='';container.dataset.render='gl';measure();
+      }catch(error){
+        if(model&&scene!==model)model.dispose();
+        if(signal.aborted)return;
+        console.warn('Using the lighter renderer',error);
+        if(!scene||scene===model)fallback();
       }
-    }else fallback();
-    new ResizeObserver(measure).observe(container);
-    measure();
+    }catch(error){
+      if(signal.aborted)return;
+      console.warn('Terrain could not load',error);
+      txt(loading.querySelector('span'),'Map unavailable. Check your connection.');
+      show('retryMap',true);
+    }
+  }
+  function controls(){
+    el('retryMap').onclick=()=>load(mapId);
     source.onchange=()=>{pinned=source.value;dirty=true;request()};
     lens.onclick=()=>{
       if(lensActor)return follow(lensActor);
@@ -266,7 +342,7 @@ export function arena(container,pick,share){
     el('placePin').onclick=()=>{if(spot)mark(spot.map(v=>Math.round(v*999)))};
     el('enterHere').onclick=()=>{
       if(!spot)return;
-      const p=spot,dist=sites.map(site=>distance(site,p));
+      const p=spot,dist=land.sites.map(site=>distance(site,p));
       pick(dist.indexOf(Math.min(...dist)));view(true,p);
     };
     flags.forEach((flag,i)=>flag.onclick=()=>choose(i));
@@ -275,23 +351,20 @@ export function arena(container,pick,share){
       if(document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
       if(e.key==='Escape'){tool(false);stopFollowing();closeSpot()}
     });
-    if(state?.phase==='setup'||state?.phase==='lobby')hint('Drag to turn · Tap the land to step in',4800);
   }
-  load().catch(error=>{
-    console.warn('Terrain could not load',error);
-    txt(el('loading').querySelector('span'),'Terrain unavailable. Tap to reload.');
-    el('loading').onclick=()=>location.reload();
-  });
+  controls();
   function draw(g,phase,focus,side,paused=false,room){
     if(g.tick!==state?.g.tick||phase!==state?.phase||state?.lastTick!==g.tick)arrived=performance.now();
     if(room?.key!==state?.room?.key){
       personal=[];stopFollowing();lastView='';pinned='';
       if(rig)tool(false);
     }
+    if(phase!==state?.phase)changed=true;
     if(phase!==state?.phase&&phase==='countdown')hint('');
     if(rig?.ground&&focus!==state?.focus&&!following){rig.visit(focus);changed=true}
     if(room?.publish&&lastView&&!room.players.find(p=>p.id===room.id)?.view&&performance.now()-sentAt>900)lastView='';
     state={g,phase,focus,side,paused,room,lastTick:g.tick};
+    if(room.map!==mapId&&phase!=='connecting')load(room.map);
     const key=g.lanes.map(b=>Number(!!b.hp)).join('');
     if(key!==lastLamp){changed=true;lastLamp=key}
     flags.forEach((flag,i)=>{

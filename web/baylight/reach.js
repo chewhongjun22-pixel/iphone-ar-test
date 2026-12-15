@@ -15,8 +15,8 @@ export const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 
 // Catmull-Rom through the landmarks, so the player and replay use the same
 // position at every tick, even when sampled at different frame rates.
-export function at(lane,fraction){
-  const p=paths[lane],last=p.length-1,f=clamp(fraction,0,1)*last;
+export function at(lane,fraction,routeSet=paths){
+  const p=routeSet[lane],last=p.length-1,f=clamp(fraction,0,1)*last;
   const i=Math.min(Math.floor(f),last-1),t=f-i;
   const a=p[Math.max(0,i-1)],b=p[i],c=p[i+1],d=p[Math.min(last,i+2)];
   return b.map((v,j)=>v+t*.5*((c[j]-a[j])+t*((2*a[j]-5*v+4*c[j]-d[j])+t*(3*(v-c[j])-a[j]+d[j]))));
@@ -51,7 +51,7 @@ export async function loadReach(){
     const i=Math.floor(u),k=Math.floor(v),j=i+n*k;
     return lerp(lerp(h[j],h[j+1],u-i),lerp(h[j+n],h[j+n+1],u-i),v-k);
   }
-  return {map,height,cover,floor,canopy,tufts};
+  return {map,height,cover,floor,canopy,tufts,sites,at};
 }
 
 // Pick a low overlook with an unobstructed view of a beacon. Terrain is

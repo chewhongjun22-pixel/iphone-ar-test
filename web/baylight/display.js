@@ -139,7 +139,7 @@ function status(g,focus){
 }
 export function overview(s,g,focus){
   txt('monitor',g.tick>=LAST?'Last flight':waves[wave(g.tick)]);
-  txt('heat',s.demo?'Demo':'Round '+s.heat);
+  txt('heat',s.demo?'Demo':'Round '+(s.round??s.heat));
   const banks=el('banks').children;
   [0,1].forEach(team=>unit(banks[team],g.charge[team]));
   const a=g.lanes[focus];

@@ -6,6 +6,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {until} from './race-check.mjs';
 import {replay} from '../web/baylight/game.js';
+const marina=process.argv[4]==='marina';
 const origin=process.argv[2]||'http://127.0.0.1:8796';
 const dir=process.argv[3]||'smoke-out/baylight';
 await mkdir(dir,{recursive:true});
@@ -27,7 +28,7 @@ const shot=async(p,n)=>{
 };
 let latest;
 function listen(p,who){
-  p.setDefaultTimeout(13000);
+  p.setDefaultTimeout(marina?30000:13000);
   p.on('pageerror',e=>{console.error(who,e);errors.push([who,e.message])});
   p.on('console',m=>{if(m.type()==='error')errors.push([who,m.text().slice(0,140)])});
   p.on('response',r=>{if(r.status()>=400)errors.push([who,r.status(),new URL(r.url()).pathname])});
@@ -70,8 +71,24 @@ try{
   await board.goto(origin+'/c3/baylight');
   await board.waitForSelector('#demo:visible');
   code=await board.textContent('#code');
+  if(marina){
+    await board.waitForSelector('#navView');
+    await board.click('#mapTitle');
+    await shot(board,'00-picker');
+    await board.click('.mapOptions [data-map=marina]');
+    await board.waitForSelector('#field[data-map=marina][data-render=gl]');
+    assert.equal(await board.textContent('#mapName'),'Marina Bay');
+    const report=await board.evaluate(async()=>{
+      const {loadMarina}=await import(new URL('baylight/marina.js',document.baseURI));
+      const land=await loadMarina();
+      const routes=land.sites.flatMap((_,i)=>Array.from({length:201},(_,j)=>land.at(i,j/200)));
+      const wet=routes.filter(p=>land.height(...p)<.0004).length;
+      return [wet,land.viewpoints.filter(p=>land.openWater(...p)).length,land.sites.some(p=>land.openWater(...p))];
+    });
+    assert.deepEqual(report,[603,3,false]);
+  }
   const link=await board.getAttribute('.joinLink','href');
-  assert.equal(link,origin+'/ar/baylight.html?room='+code);
+  assert.equal(link,origin+'/ar/baylight.html?room='+code+(marina?'&map=marina':''));
   await board.waitForSelector('#navView');
   await board.waitForSelector('#lens');
   await shot(board,'01-invite');
@@ -80,6 +97,14 @@ try{
   await Promise.all(sizes.map((_,i)=>phone(i,link)));
   await until(()=>latest.canStart,'ready for everyone');
   assert.equal(latest.players.length,5);
+  const match=latest.heat;
+  assert.equal(latest.map,marina?'marina':'reach');
+  await Promise.all([board,...pages].map(async p=>{
+    await p.waitForSelector('#field[data-map='+latest.map+'][data-render=gl]',{timeout:60000});
+    assert.equal(await p.isDisabled('#mapTitle'),p!==board);
+    assert.equal(await p.isVisible('#mapCredit'),marina);
+  }));
+  console.log('Five independent clients and C3 loaded',latest.map);
   // Verify the visible terrain, not just the overlaid labels. A resized
   // WebKit canvas once lost the map while the DOM and socket kept working.
   async function visibleMap(p){
@@ -120,7 +145,9 @@ try{
   await board.click('#lens');
   await board.waitForSelector('#unfollow:visible');
   assert.match(await board.textContent('#unfollow'),new RegExp(names[1]));
-  assert.equal(await board.textContent('#lensKind'),'Shared table');
+  // Follow changes the control immediately. The opposite perspective
+  // and its caption arrive together on the next rendered frame.
+  await board.waitForFunction(()=>document.getElementById('lensKind').textContent==='Shared table');
   await pause(1250);await shot(board,'02-reverse');
   await board.click('#lens');
   await pages[1].tap('#table');
@@ -147,6 +174,7 @@ try{
   await Promise.all([play(2,0,1),play(3,0,1)]);
   await tick(13);
   await Promise.all([board,...pages].map(visibleMap));
+  assert.equal(await board.textContent('#heat'),'Round 1');
   await shot(board,'04-playing');
   await shot(pages[3],'05-compact-defence');
   await shot(pages[2],'06-widescreen');
@@ -189,12 +217,26 @@ try{
   await board.click('#moment');await pause(1000);await board.click('#exitReplay');
   await pages[4].tap('#review');await pages[4].waitForSelector('#playback');
   await board.click('#swapAgain');
-  await until(()=>latest.phase==='lobby'&&latest.heat===2,'rematch');
+  await until(()=>latest.phase==='lobby'&&latest.heat===match+1,'rematch');
   for(const [i,p] of pages.entries()){
     await p.waitForSelector('#ready[aria-pressed=false]');
     assert.equal(await p.textContent('#waitingTitle'),(i%2?'Attack':'Defence')+' team');
   }
+  assert.equal(latest.map,marina?'marina':'reach');
   await shot(board,'13-rematch');
+  if(marina){
+    await pages[1].tap('#ready');
+    await pages[1].waitForSelector('#ready[aria-pressed=true]');
+    await board.click('#mapTitle');
+    await board.waitForSelector('#mapNote');
+    await board.click('.mapOptions [data-map=reach]');
+    await until(()=>latest.map==='reach'&&latest.players.every(p=>!p.ready),'new map');
+    await Promise.all([board,...pages].map(p=>p.waitForSelector('#field[data-map=reach].presented')));
+    assert.equal(latest.players.length,5);
+    assert.equal(await board.getAttribute('.joinLink','href'),origin+'/ar/baylight.html?room='+code);
+    await shot(board,'14-kestrel');
+    console.log('Switched all seats back to Kestrel Reach under the same invite code.');
+  }
   console.log('All results agreed, replay seek and rematch passed, teams reversed.');
   for(const page of pages){await page.tap('#back');await page.tap('#leave')}
   await until(()=>latest.players.length===0,'empty');

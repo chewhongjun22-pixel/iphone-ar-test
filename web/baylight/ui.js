@@ -2,7 +2,10 @@ import {drawCard} from './art.js';
 import {cards} from './game.js';
 
 export const el=id=>document.getElementById(id);
-export const show=(id,on)=>{el(id).hidden=!on};
+export function show(id,on){
+  const node=el(id),hidden=!on;
+  if(node.hidden!==hidden)node.hidden=hidden;
+}
 export function txt(element,value){
   const node=typeof element==='string'?el(element):element;
   if(node.textContent!==String(value))node.textContent=value;

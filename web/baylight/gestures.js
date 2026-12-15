@@ -23,6 +23,7 @@ export function decode(line){
 
 export function gestures(canvas,pad,rig,actions){
   const pointers=new Map(),keys=new Set();
+  const controller=new AbortController(),{signal}=controller;
   const stick={active:false,x:0,y:0};
   let mode='idle',origin,stroke=[],dragging=false;
   const local=e=>{
@@ -75,7 +76,7 @@ export function gestures(canvas,pad,rig,actions){
     if(rig.ground)return;
     e.preventDefault();actions.touch();
     rig.zoom(Math.exp(-clamp(e.deltaY,-200,200)*.0018));actions.changed();
-  },{passive:false});
+  },{passive:false,signal});
   canvas.oncontextmenu=e=>e.preventDefault();
   let padId=-1;
   function steer(e){
@@ -97,11 +98,19 @@ export function gestures(canvas,pad,rig,actions){
   addEventListener('keydown',e=>{
     if(!rig.ground||!e.key.startsWith('Arrow')||e.target.tagName==='INPUT'||document.querySelector('dialog[open]'))return;
     e.preventDefault();keys.add(e.key);actions.touch();actions.changed();
-  });
-  addEventListener('keyup',e=>keys.delete(e.key));
-  addEventListener('blur',clear);
-  document.addEventListener('visibilitychange',clear);
-  return {stick,clear,step(dt){
+  },{signal});
+  addEventListener('keyup',e=>keys.delete(e.key),{signal});
+  addEventListener('blur',clear,{signal});
+  document.addEventListener('visibilitychange',clear,{signal});
+  function dispose(){
+    controller.abort();
+    for(const node of [canvas,pad]){
+      node.onpointerdown=node.onpointermove=node.onpointerup=node.onpointercancel=node.onlostpointercapture=null;
+    }
+    canvas.oncontextmenu=null;
+    pointers.clear();clear();
+  }
+  return {stick,clear,dispose,step(dt){
     if(!rig.ground)return false;
     const x=stick.x+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
     const y=stick.y+Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));

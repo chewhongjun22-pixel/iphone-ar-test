@@ -1,5 +1,6 @@
 import {callsign,GRACE,CAPACITY} from './room.mjs';
 import {STEP,state,step,cpu,dispatch} from '../web/baylight/game.js';
+import {defaultMap,isMap} from '../web/baylight/maps.js';
 
 const team=n=>n===0||n===1;
 const lane=n=>Number.isInteger(n)&&n>=0&&n<3;
@@ -24,7 +25,7 @@ const reset=()=>({phase:'lobby',hostMark:null,startAt:0,endAt:0,demo:false,order
 // accepted move. The two spectator roles never occupy a playable seat.
 export class BaylightRoom {
   constructor(saved){
-    Object.assign(this,{mode:'baylight',host:null,pilots:[],revision:0,heat:1,...reset()},saved);
+    Object.assign(this,{mode:'baylight',map:defaultMap,host:null,pilots:[],revision:0,heat:1,round:saved?.heat??1,...reset()},saved);
   }
   save(){return structuredClone({...this})}
   get active(){return this.phase==='countdown'||this.phase==='playing'}
@@ -35,7 +36,7 @@ export class BaylightRoom {
   }
   reset(next=false,swap=false){
     if(next){
-      this.heat++;
+      this.heat++;this.round++;
       this.pilots=this.pilots.filter(p=>p.online);
     }
     Object.assign(this,reset());
@@ -48,9 +49,10 @@ export class BaylightRoom {
   join(m,now,token){
     this.advance(now);
     if(m.create!==undefined&&typeof m.create!=='boolean')return {error:'Invalid room request.'};
+    if(m.create&&m.map!==undefined&&!isMap(m.map))return {error:'Unknown map.'};
     if(m.role==='watch'){
       if(m.create&&this.host)return {error:'Room code already in use.'};
-      if(m.create)this.host=token;
+      if(m.create){this.host=token;this.map=m.map??defaultMap}
       return {id:'watch',host:!!this.host&&(this.host===m.resume||m.create===true)};
     }
     if(m.role!=='pilot')return {error:'Choose a team or spectate.'};
@@ -70,6 +72,7 @@ export class BaylightRoom {
     if(reopen||this.demo)this.reset(reopen&&!this.demo);
     if(this.pilots.length>=CAPACITY)return {error:'All five seats are taken. Watch on C3.'};
     if(this.pilots.some(p=>p.name.toLowerCase()===name.toLowerCase()))return {error:'Name in use. Choose another.'};
+    if(m.create&&!this.host&&!this.pilots.length)this.map=m.map??defaultMap;
     const p={id:crypto.randomUUID().slice(0,12),token,name,team:m.team,online:true,until:0,...fresh()};
     this.pilots.push(p);this.revision++;
     return {id:p.id};
@@ -96,7 +99,21 @@ export class BaylightRoom {
     this.advance(now);
     const p=this.pilots.find(u=>u.id===actor.id&&u.online);
     const host=actor.host||p&&p.id===this.captain;
+    // Old clients may omit the round on lobby controls. A tagged command
+    // from a previous map must never ready a seat or start the new match.
+    if(m.heat!==undefined&&m.heat!==this.heat&&m.type!=='map')return;
     switch(m.type){
+      case 'map':
+        if(!(actor.host||!this.host&&p?.id===this.captain))return 'Only the room host can change maps.';
+        if(this.phase!=='lobby'||m.heat!==this.heat)return 'Change maps between rounds.';
+        if(!isMap(m.map))return 'Unknown map.';
+        if(this.map===m.map)return;
+        this.map=m.map;
+        // Invalidate in-flight annotations and old camera packets. An
+        // interrupted player's seat remains reserved through this change.
+        this.heat++;
+        this.reset();
+        return;
       case 'team':
         if(!p||this.phase!=='lobby'||!team(m.team)||m.team===p.team)return;
         p.team=m.team;p.ready=false;this.revision++;return;
@@ -172,7 +189,7 @@ export class BaylightRoom {
     const marks=[];
     if(this.hostMark)marks.push({id:'watch',line:this.hostMark.line});
     for(const p of this.pilots)if(p.online&&p.mark)marks.push({id:p.id,line:p.mark.line});
-    return {type:'state',mode:this.mode,phase:this.phase,heat:this.heat,revision:this.revision,
+    return {type:'state',mode:this.mode,map:this.map,hosted:!!this.host,phase:this.phase,heat:this.heat,round:this.round,revision:this.revision,
       startAt:this.startAt,endAt:this.endAt,now,captain:this.captain,canStart:this.canStart,
       players,marks,auto:this.auto,demo:this.demo,game:this.game,
       orders:this.phase==='results'?this.orders:undefined};

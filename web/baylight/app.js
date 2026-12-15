@@ -2,6 +2,7 @@ import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js'
 import {inviteQR} from '../skyport/invite.js';
 import {STEP,LAST,names,sides,state,denied,dispatch,step,cpu,replay} from './game.js';
 import {arena} from './arena.js';
+import {maps,isMap,defaultMap} from './maps.js';
 import {initUI,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
 import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,stamp} from './display.js';
 
@@ -9,9 +10,17 @@ const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(ma
 const watch=location.pathname.startsWith('/c3/');
 const params=new URLSearchParams(location.search);
 const native=params.get('app')==='ios';
-const pilotURL=code=>new URL('baylight.html'+(code?'?room='+code:''),document.baseURI).href;
-const boardURL=code=>new URL('/c3/baylight'+(code?'?room='+code:''),location.origin).href;
 const initialCode=(params.get('room')||'').toUpperCase();
+const preference=params.get('map')||(!initialCode&&stored.get('baylight.map'));
+let map=isMap(preference)?preference:defaultMap;
+function mapLink(path,code){
+  const url=new URL(path,document.baseURI);
+  if(code)url.searchParams.set('room',code);
+  if(map!==defaultMap||!code)url.searchParams.set('map',map);
+  return url.href;
+}
+const pilotURL=code=>mapLink('baylight.html',code);
+const boardURL=code=>mapLink('/c3/baylight',code);
 const lesson=[
   'Send light drones to turn two beacons amber.',
   'Build towers to keep at least two beacons blue.'
@@ -27,6 +36,39 @@ show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch)
 
 el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
 const draw=arena(el('field'),choose,send);
+const mapChoices=[...document.querySelectorAll('#mapPicker [data-map]')];
+function canChooseMap(){
+  return phase==='setup'&&!code||phase==='lobby'&&(session?.host||!snapshot?.hosted&&me&&me.id===snapshot.captain);
+}
+let previousTitle='';
+function mapTitle(){
+  const enabled=!!canChooseMap();
+  const key=map+'/'+enabled;
+  if(previousTitle===key)return;
+  previousTitle=key;
+  el('stage').setAttribute('aria-label',maps[map].name+', shared 3D map');
+  el('motion').setAttribute('aria-label',maps[map].action+'. Pinch or scroll to zoom.');
+  const button=el('mapTitle');
+  button.disabled=!enabled;
+  button.title=enabled?'Change map':'Room map';
+  button.setAttribute('aria-label',(enabled?'Change map, ':'Room map, ')+maps[map].name);
+  txt('mapName',maps[map].name);txt('mapRegion',maps[map].region);
+  if(!enabled&&el('mapPicker').open)el('mapPicker').close();
+}
+el('mapTitle').onclick=()=>{
+  if(!canChooseMap())return;
+  for(const b of mapChoices)b.setAttribute('aria-pressed',String(b.dataset.map===map));
+  show('mapNote',phase==='lobby'&&!!(snapshot?.players.length||snapshot?.marks?.length));
+  el('mapPicker').showModal();
+};
+for(const b of mapChoices)b.onclick=()=>{
+  el('mapPicker').close();
+  const selected=b.dataset.map;
+  if(!canChooseMap()||selected===map)return;
+  if(phase==='lobby')send('map',{map:selected});
+  else{map=selected;focus=1;urlRoom('');render()}
+  stored.set('baylight.map',selected);
+};
 el('roster').addEventListener('click',event=>{
   const button=event.target.closest('.follow');
   if(button)draw.follow(button.dataset.id);
@@ -46,12 +88,13 @@ function chooseTeam(t){
   team=t;
   pressed('attack',!t);pressed('defend',!!t);
   txt('mission',lesson[t]);
-  if(phase==='setup')draw(game,phase,focus,team);
+  if(phase==='setup')render();
 }
 function urlRoom(value){
   code=value;
   const next=new URL(location.href);
   if(code)next.searchParams.set('room',code);else next.searchParams.delete('room');
+  if(map!==defaultMap||next.searchParams.has('map'))next.searchParams.set('map',map);
   if(location.href!==next.href)history.replaceState(null,'',next.href);
   txt('code',code);
   show('room',!!code&&(watch||phase!=='setup'));
@@ -90,7 +133,6 @@ function setup(invite=''){
   el('friends').classList.toggle('primary',!!code);
   el('practice').classList.toggle('primary',!code);
   if(code)el('roomInput').value=code;
-  render();
 }
 function linkState(status){
   connection=status;
@@ -107,7 +149,7 @@ function join(value,create=false){
   el('nickname').value=el('nickname').value.trim();
   stored.set('baylight.alias',el('nickname').value);
   render();
-  session=new Session({mode:'baylight',team,name:el('nickname').value,role:watch?'watch':'pilot',code,create,
+  session=new Session({mode:'baylight',team,map,name:el('nickname').value,role:watch?'watch':'pilot',code,create,
     onLink:linkState,
     onState:(s,live)=>{
       if(live!==session)return;
@@ -186,6 +228,13 @@ function play(slot){
   }
 }
 function receive(s,id){
+  if(!solo){
+    const selected=isMap(s.map)?s.map:defaultMap;
+    if(selected!==map){
+      map=selected;focus=1;urlRoom(code);
+      if(snapshot)notice('Map changed to '+maps[map].name);
+    }
+  }
   if(recap&&(s.phase!=='results'||s.heat!==snapshot?.heat))stopReview();
   const previous=phase;
   snapshot=s;me=s.players.find(p=>p.id===id);
@@ -240,10 +289,18 @@ function receive(s,id){
   }
   render();
 }
-function hidePop(){clearTimeout(alarm);show('announce',false)}
+function hidePop(){
+  clearTimeout(alarm);
+  const round=el('round');
+  if(round.hasAttribute('data-count'))round.removeAttribute('data-count');
+  show('announce',false);
+}
 function pop(title,desc,ms){
   hidePop();
   const box=el('announce');
+  const count=phase==='countdown'||title==='Go!';
+  box.classList.toggle('count',count);
+  if(count)el('round').dataset.count=title;
   txt(box.firstElementChild,title);txt(box.lastElementChild,desc);
   show('announce',true);
   if(ms)alarm=setTimeout(hidePop,ms);
@@ -260,6 +317,7 @@ function projector(enabled){
   show('ticker',enabled&&(phase==='playing'||!!recap));
 }
 function render(){
+  mapTitle();
   const view=recap?'replay':phase;
   const playing=view==='playing',spectating=playing&&watch||!!recap;
   const results=view==='results',waiting=view==='lobby',countdown=view==='countdown';
@@ -322,6 +380,7 @@ function render(){
   });
   const shared=!recap&&!solo&&!!snapshot&&phase!=='results';
   draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,!!recap&&!recap.running,{
+    map,
     key:shared?code+'/'+snapshot.heat:recap?'review':solo?'practice':phase,
     id:me?.id||'watch',write:shared&&(!!me||!!session?.host),publish:shared&&!!me&&session?.connected,
     players:shared?snapshot.players:[],marks:shared?snapshot.marks||[]:[]

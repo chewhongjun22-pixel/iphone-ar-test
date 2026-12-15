@@ -39,6 +39,8 @@ function surface(parent,{map,height,floor},renderer,low){
   detail.wrapS=detail.wrapT=T.RepeatWrapping;
   detail.anisotropy=color.anisotropy;
   const material=new T.MeshBasicMaterial({map:color});
+  // The floor grain is a shader uniform, not a material map.
+  material.addEventListener('dispose',()=>detail.dispose());
   material.onBeforeCompile=shader=>{
     shader.uniforms.grain={value:detail};
     shader.fragmentShader='uniform sampler2D grain;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
@@ -220,10 +222,7 @@ function skyDome(scene){
   };
 }
 
-export function landscape(canvas,land,context,display){
-  const front=display.getContext('2d');
-  const low=matchMedia('(pointer:coarse)').matches||innerWidth<760;
-  const renderer=new T.WebGLRenderer({canvas,context,alpha:true,antialias:true});
+function island(renderer,land,low){
   const scene=new T.Scene(),stand=new T.Group();
   scene.add(stand,new T.HemisphereLight(0xfffdf5,0x97abb8,1.8));
   const sun=new T.DirectionalLight(0xffefd2,2.08);sun.position.set(-.74,.66,-.26);scene.add(sun);
@@ -234,7 +233,45 @@ export function landscape(canvas,land,context,display){
   const lamps=stations(scene,land);
   const haze=new T.FogExp2(0xadbfc9,0);
   scene.fog=haze;
+  return {scene,camera(rig,game){
+    const {camera,blend}=rig;
+    stand.visible=blend<.75;
+    haze.density=1.89*clamp((blend-.78)/.22,0,1)**3;
+    forest(camera);grass(camera,blend>.983);sky(camera,blend);
+    lamps.forEach((m,i)=>m.color.setHex(game.lanes[i].hp?0x90ffff:0xff7452));
+    return camera;
+  }};
+}
+
+// Both maps draw into the same WebGL context. The room can change maps
+// repeatedly on an iPhone without accumulating active WebGL canvases.
+export function device(canvas,context){
+  return new T.WebGLRenderer({canvas,context,alpha:true,antialias:true});
+}
+export function landscape(renderer,land,display){
+  const canvas=renderer.domElement,front=display.getContext('2d');
+  const low=matchMedia('(pointer:coarse)').matches||innerWidth<760;
+  const view=land.createScene?land.createScene(renderer,land,low,plinth):island(renderer,land,low);
+  const {scene}=view;
   return {
+    prepare:view.prepare,
+    dispose(){
+      view.dispose?.();
+      const materials=new Set(),textures=view.textures||new Set(),geometry=new Set();
+      scene.traverse(o=>{
+        if(o.geometry)geometry.add(o.geometry);
+        if(o.isInstancedMesh)o.dispose();
+        if(o.material)for(const m of [o.material].flat())materials.add(m);
+      });
+      for(const m of materials){
+        for(const v of Object.values(m))if(v?.isTexture)textures.add(v);
+        for(const v of Object.values(m.uniforms||{}))if(v.value?.isTexture)textures.add(v.value);
+        m.dispose();
+      }
+      for(const g of geometry)g.dispose();
+      for(const t of textures)t.dispose();
+      renderer.renderLists.dispose();
+    },
     resize(w,h){
       renderer.setPixelRatio(Math.min(devicePixelRatio,low?1.75:1.6,Math.sqrt(2160000/(w*h))));
       renderer.setSize(w,h,false);
@@ -249,14 +286,12 @@ export function landscape(canvas,land,context,display){
       renderer.setViewport(0,0,tile.width/ratio,tile.height/ratio);
       renderer.setScissorTest(!!inset);
       if(inset)renderer.setScissor(0,0,tile.width/ratio,tile.height/ratio);
-      const {camera,blend}=rig;
-      stand.visible=blend<.75;
-      haze.density=1.89*clamp((blend-.78)/.22,0,1)**3;
-      forest(camera);grass(camera,blend>.983);sky(camera,blend);
-      lamps.forEach((m,i)=>m.color.setHex(game.lanes[i].hp?0x90ffff:0xff7452));
+      const camera=view.camera(rig,game,tile.height,!!inset);
       renderer.render(scene,camera);
       if(inset){
-        inset.getContext('2d').drawImage(canvas,0,canvas.height-inset.height,inset.width,inset.height,0,0,inset.width,inset.height);
+        const window2d=inset.getContext('2d');
+        window2d.globalCompositeOperation='copy';
+        window2d.drawImage(canvas,0,canvas.height-inset.height,inset.width,inset.height,0,0,inset.width,inset.height);
       }else{
         front.globalCompositeOperation='copy';front.drawImage(canvas,0,0);
       }

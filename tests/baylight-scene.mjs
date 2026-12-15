@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {sites,paths,at,distance,overlooks} from '../web/baylight/reach.js';
 import {encode,decode} from '../web/baylight/gestures.js';
 import {cameraRig} from '../web/baylight/camera.js';
+import {festival,ribbons} from '../web/baylight/marina.js';
 
 test('routes stay on the shared table and arrive at the same three beacons',()=>{
   for(let i=0;i<3;i++){
@@ -52,4 +53,58 @@ test('a field visit, walk and return preserve the table camera and stay inside t
   assert.ok(distance([rig.walk.x,rig.walk.z],[-.5,.1])<1e-9);
   rig.toggle(false,1);rig.update(performance.now()+4050,.04);
   assert.equal(rig.blend,0);assert.deepEqual(rig.project(...sites[0]),start);
+});
+
+test('Marina routes remain inside the basin, end at their own light gardens and leave Kestrel unchanged',()=>{
+  for(let i=0;i<3;i++){
+    assert.deepEqual(festival.at(i,0),ribbons[i][0]);
+    assert.ok(distance(festival.at(i,1),festival.sites[i])<1e-8);
+    for(let j=0;j<=200;j++){
+      const [x,z]=festival.at(i,j/200);
+      assert.ok(x>-.45&&x<.51&&z>-.21&&z<.26);
+    }
+    assert.ok(distance(at(i,1),sites[i])<1e-8);
+  }
+});
+test('Table, touch and the live preview use the same coordinates even after a slow first render',()=>{
+  const height=()=>.00038;
+  const rig=cameraRig({...festival,height,openWater:()=>false});
+  for(const [w,h] of [[320,294],[390,610],[720,320],[1440,810]]){
+    rig.resize(w,h);
+    for(const [i,p] of festival.sites.entries()){
+      rig.toggle(false,i,true);rig.update(0,1);
+      const [x,y,on]=rig.project(...p);
+      assert.ok(on&&x>=0&&x<w&&y>=0&&y<h);
+      assert.ok(distance(rig.hit(x,y),p)<.0002);
+      rig.toggle(true,i,true);rig.visit(i);rig.update(0,1);
+      assert.equal(rig.blend,1);
+      assert.equal(rig.transition,false);
+      const [u,v,front]=rig.project(...p);
+      assert.ok(front&&Math.abs(u-w*.5)<.01&&v>0&&v<h);
+      rig.move(0,1,.5);rig.update(1,.5);
+      assert.deepEqual([rig.walk.x,rig.walk.z],festival.viewpoints[i]);
+    }
+  }
+});
+
+test('Small screens frame the festival when playing and preserve the pilot’s pinch zoom',()=>{
+  const lens=land=>cameraRig({...land,height:()=>.00038});
+  const rig=lens(festival);
+  rig.resize(320,275);rig.update(0,.1);
+  const lobby=rig.camera.fov;
+  rig.frameGame(true);rig.update(0,.1);
+  assert.ok(rig.camera.fov<lobby*.7);
+  for(const points of ribbons)for(const p of points){
+    const [x,y,visible]=rig.project(...p);
+    assert.ok(visible&&x>10&&x<310&&y>0&&y<220);
+  }
+  rig.zoom(.8);rig.update(0,.1);
+  const chosen=rig.camera.fov;
+  rig.frameGame(false);rig.update(0,.1);
+  assert.equal(rig.camera.fov,chosen);
+  rig.reset(1);rig.update(0,.1);
+  assert.equal(rig.camera.fov,lobby);
+  const island=lens({viewpoints:festival.viewpoints});
+  island.resize(320,275);island.frameGame(true);island.update(0,.1);
+  assert.equal(island.camera.fov,32);
 });

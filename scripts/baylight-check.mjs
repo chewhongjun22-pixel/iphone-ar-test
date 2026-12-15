@@ -6,7 +6,7 @@ import {newCode} from '../web/js/session.js';
 import {replay} from '../web/baylight/game.js';
 import {open,until} from './race-check.mjs';
 
-export async function checkBaylight(origin){
+export async function checkBaylight(origin,map='reach'){
   const code=newCode(),all=[],players=[];
   async function connect(options,room=code){
     const c=await open(origin,room,{mode:'baylight',...options});
@@ -14,9 +14,10 @@ export async function checkBaylight(origin){
     return c;
   }
   try{
-    const host=await connect({role:'watch',create:true});
+    const host=await connect({role:'watch',create:true,map});
     assert.equal(host.host,true,host.errors.join(', '));
     const viewer=await connect({role:'watch'});
+    assert.equal(viewer.state.map,map);
     assert.equal(viewer.host,false);assert.equal(viewer.resume,undefined);
     const other=await connect({role:'watch',create:true},newCode());
     const wrong=await connect({role:'watch',mode:'race'});
@@ -118,11 +119,13 @@ export async function checkBaylight(origin){
     assert.equal(viewer.state.phase,'results');
     host.send({type:'rematch',swap:true});
     await until(()=>players.every((p,i)=>p.state.heat===2&&p.state.phase==='lobby'&&p.me.team!==i%2&&!p.me.ready),'swapped rematch');
+    assert.ok([host,viewer,...players].every(p=>p.state.map===map));
+    assert.equal(other.state.map,'reach');
     assert.equal(other.state.heat,1);
     console.log(JSON.stringify({origin,winner:game.winner,tick:game.tick,actions:orders.length,snapshots:viewer.count,...game.score}));
     console.log('All five players, C3, observer and late replay agree. Side swap reset the board.');
   }finally{for(const p of all)p.close()}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  await checkBaylight(process.argv[2]||'http://127.0.0.1:8796');
+  await checkBaylight(process.argv[2]||'http://127.0.0.1:8796',process.argv[3]);
 }

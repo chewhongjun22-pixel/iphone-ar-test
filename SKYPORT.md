@@ -6,6 +6,10 @@ Tour Marina Bay or race through seven gates with up to four friends. The browser
 
 ## Baylight
 
+For the Singapore view, open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Choose **Bloom** for the Marina Bay Sands skyline, **Pearl** for the Flyer or **Crown** for the downtown view. Try **Run demo** and **Projector view** to see the action on both the table and the water. On a phone, pinch to zoom and tap open water to step in. The gardens, light effects and routes are fictional.
+
+To change maps, return to **Table** and select the name in the upper left before a round. In a shared room the host chooses for everyone. In a phone-created room, the first connected player chooses. Switching between **Kestrel Reach** and **Marina Bay** keeps teams and the invite code. Players ready up again and start with a clean map.
+
 During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last drone lands. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop drones in flight.
 
 Start on the shared table. Drag to turn, pinch or scroll to zoom, and use the corner-bracket button to recenter. Tap a beacon, then choose **First person** to visit it. Tap other land and choose **Step in** to start there. Drag the scene to look and steer with the round map or the arrow keys. **Table** returns to your previous angle and zoom.

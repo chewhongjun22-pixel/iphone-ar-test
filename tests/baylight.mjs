@@ -248,3 +248,80 @@ test('A resumed seat starts with no stale viewpoint and empty updates do not adv
   assert.equal(room.join({role:'pilot',resume},then+1,'new').id,seat.id);
   assert.ok(!room.snapshot(then+1).players[0].view);
 });
+
+test('Map choice belongs to the room. A saved game without a map still opens Kestrel Reach',()=>{
+  const game=new BaylightRoom();
+  const saved=game.save();delete saved.map;delete saved.round;saved.heat=3;
+  assert.equal(new BaylightRoom(saved).round,3);
+  assert.equal(new BaylightRoom(saved).map,'reach');
+  for(const bad of ['constructor','__proto__','',true,['marina'],null,9]){
+    assert.match(game.join({role:'watch',create:true,map:bad},then,'guest').error,/map/);
+  }
+  const owner=game.join({role:'watch',create:true,map:'marina'},then,'host');
+  assert.equal(owner.host,true);
+  game.join({role:'pilot',team:0,name:'Sky',map:'reach'},then,'guest');
+  assert.equal(game.snapshot(then).map,'marina');
+  assert.equal(game.snapshot(then).hosted,true);
+  const back=new BaylightRoom(JSON.parse(JSON.stringify(game.save())));
+  assert.equal(back.snapshot(then).map,'marina');
+  assert.equal(back.join({role:'watch',resume:'host'},then,'new').host,true);
+});
+
+test('Changing maps preserves all five seats, drops old views and marks, and invalidates in-flight lobby commands',()=>{
+  const {room,players,watch,host}=group();
+  const switchTo=(actor,map,heat=room.heat)=>room.command(actor,{type:'map',heat,map},then);
+  ready(room,players);
+  const first=players[0],heat=room.heat;
+  room.command(first,{type:'view',view:[10,-30,40,0],heat},then);
+  for(const actor of [first,host])room.command(actor,{type:'mark',heat,line:[33,27]},then);
+  const before=room.snapshot(then);
+  assert.equal(before.marks.length,2);
+  assert.ok(before.players[0].view);
+  for(const actor of [watch,...players])assert.match(switchTo(actor,'marina'),/host/);
+  assert.match(switchTo(host,'bad'),/map/);
+  switchTo(host,'reach');
+  assert.deepEqual(room.snapshot(then),before);
+  room.disconnect(players[4].id,then);
+  assert.equal(switchTo(host,'marina'),undefined);
+  assert.match(switchTo(host,'reach',heat),/round/);
+  assert.equal(room.heat,heat+1);
+  const resumed=room.join({role:'pilot',resume:'private-4'},then+1,'new');
+  assert.equal(resumed.id,players[4].id);
+  room.command(first,{type:'ready',ready:true,heat},then+1);
+  room.command(first,{type:'view',view:[10,-30,40,0],heat},then+1);
+  room.command(host,{type:'mark',heat,line:[33,27]},then+1);
+  const next=room.snapshot(then+1);
+  assert.equal(next.map,'marina');assert.equal(next.round,1);
+  assert.deepEqual(next.marks,[]);
+  assert.ok(next.players.every(p=>p.online&&!p.ready&&!p.view));
+  const seats=s=>s.players.map(p=>[p.id,p.name,p.team]);
+  assert.deepEqual(seats(next),seats(before));
+  ready(room,players,then+2);
+  room.command(host,{type:'start',heat},then+2);
+  assert.equal(room.phase,'lobby');
+  room.command(host,{type:'start',heat:room.heat},then+2);
+  assert.equal(room.phase,'countdown');
+  assert.match(room.command(host,{type:'map',heat:room.heat,map:'reach'},then+5200),/round/);
+  assert.equal(room.phase,'playing');
+  assert.equal(room.map,'marina');
+  room.advance(then+90000);
+  const done=room.snapshot(then+90000);
+  assert.equal(done.phase,'results');
+  assert.deepEqual(replay(done.orders,done.game.tick),done.game);
+  room.command(host,{type:'rematch',heat:room.heat,swap:true},then+92000);
+  assert.equal(room.phase,'lobby');assert.equal(room.map,'marina');assert.equal(room.round,2);
+  assert.deepEqual(room.pilots.map(p=>p.team),before.players.map(p=>1-p.team));
+});
+
+test('In a phone-created room only the current captain chooses the map',()=>{
+  const room=new BaylightRoom();
+  const first=room.join({role:'pilot',team:0,name:'Blue',map:'marina',create:true},then,'phone');
+  const second=add(room,1);
+  assert.equal(room.snapshot(then).hosted,false);
+  assert.equal(room.map,'marina');
+  const change={type:'map',heat:1,map:'reach'};
+  assert.match(room.command(second,change,then),/host/);
+  room.disconnect(first.id,then,true);
+  assert.equal(room.command(second,change,then+1),undefined);
+  assert.equal(room.map,'reach');
+});
