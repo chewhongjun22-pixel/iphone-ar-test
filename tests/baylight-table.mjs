@@ -37,7 +37,7 @@ test('the shipped Marina model fits the mobile download and geometry budgets',()
   assert.ok(sands>175&&sands<211,'hotel glazing in metres');
 });
 
-test('every section of all three playable routes lies on the rendered water',()=>{
+test('the whole Singapore run, including its passing width, lies on rendered water',()=>{
   const {position,index,eye}=model;
   const wet=[];
   const point=i=>[position[3*i]/(8*radius),position[3*i+2]/(8*radius)];
@@ -47,9 +47,9 @@ test('every section of all three playable routes lies on the rendered water',()=
     const sign=Math.sign(cross(a,b,c));
     if(sign)wet.push(p=>sign*cross(a,b,p)>=0&&sign*cross(b,c,p)>=0&&sign*cross(c,a,p)>=0);
   }
-  for(let lane=0;lane<3;lane++)for(let i=0;i<=80;i++){
-    const p=at(lane,i/80);
-    assert.ok(wet.some(contains=>contains(p)),`lane ${lane} at sample ${i}`);
+  for(let i=0;i<=200;i++)for(const dx of [0,-.018,.018]){
+    const [x,z]=at(0,i/200);
+    assert.ok(wet.some(contains=>contains([x+dx,z])),`sample ${i}, offset ${dx}`);
   }
 });
 

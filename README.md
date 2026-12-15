@@ -17,9 +17,9 @@ See the [landmark guide](docs/landmark-models.md) for direct flyover links, mode
 ## Baylight tower defence
 
 1. Open [Baylight on C3](https://chewhongjun.com/c3/baylight) on the big screen. **Run demo** lets two computer teams play a round. The first player to join takes the room back to the lobby.
-2. Up to five players can scan the QR or choose [Baylight](https://chewhongjun.com/ar/baylight.html) → **Play together** on a phone. Pick **Attack** or **Defence**, enter a player name and join with the code. A player can also create the room. Tap its code to invite people or open the same board in C3.
+2. Up to five players can scan the QR or choose [Baylight](https://chewhongjun.com/ar/baylight.html) → **Play together** on a phone. Choose **Storm** or **Keepers** in Marina Bay, enter a player name and join with the code. A player can also create the room. Tap its code to invite people or open the same board in C3.
 3. Put at least one person on each side. Everyone taps **Ready**, then the C3 host or the first connected player starts. A single player in a shared room gets a CPU opponent and a live C3 audience. **Play vs CPU** runs a private practice game locally.
-4. Drag a card onto the path to Pearl, Bloom or Crown. You can also tap a beacon and then a card. Attack wins by turning two beacons amber. Defence wins by keeping at least two blue through the last arrival. [The game guide](SKYPORT.md#baylight) explains charge, towers, reconnecting and replay.
+4. In **Last Light**, Storm sends pieces along a single route to dim all twelve lights. Keepers tap an effect and choose a dock or drag it into place. Keep one light on through the final arrival to win. [The scenario guide](docs/baylight-last-light.md) explains timing, team charge and the effect of each placement.
 5. On C3, check the team roster, watch the match log or expand the map for a projector. After the round, choose a highlight to replay the decisive play. The host can swap sides for a rematch.
 
 On phones the score floats over the game. Tap **…** for sound, help and the room invitation. Drag a card onto a path to preview your play. Drag it back to the hand and release to cancel. In landscape the hand moves to the side. Leaving the app pauses private practice. Shared rounds keep running on the room clock.
@@ -28,8 +28,8 @@ On phones the score floats over the game. Tap **…** for sound, help and the ro
 
 Open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [Marina Bay on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Tap the map name at the upper left of the table to choose a setting.
 
-- **Marina Bay** places the three fictional light gardens over the water. Choose **Bloom** for the Marina Bay Sands skyline, **Pearl** for the Singapore Flyer and **Crown** for the downtown towers. Tap open water to step in and use the round map to glide around.
-- **Kestrel Reach** remains the default for new sessions. Tap land to step in among the hills. Both maps use the same deck and scoring.
+- **Marina Bay** opens for new visitors. In [Last Light](docs/baylight-last-light.md) one stage faces the Marina Bay Sands skyline. Three gusts double the speed of moving pieces. Watch the gust countdown and time your placements. C3 shows all four docks, the match log and a replay comparing the same launches without Keeper placements.
+- **Kestrel Reach** keeps its three lanes. **Attack** wins by turning two beacons amber. **Defence** keeps two blue. Tap a beacon and then a card, or drag straight onto a path. See the [island guide](SKYPORT.md#kestrel-reach).
 
 Try sending **Atlas** followed by **Skiff** on the same path. Tap a moving unit to ride alongside it. Drag to look around it. On Defence, build **Pulse** and use **Frost** to hold a group in its reach. Drag a tower along the path to preview its reach. Four paid plays earn **Crew** or **Nova** for your team.
 
@@ -43,7 +43,7 @@ The [Marina table](web/baylight/miniature.js) and water view share a compact mod
 
 Both maps use their full height data from the first playable frame. The table accepts moves while the detailed scene loads and stays playable if WebGL becomes unavailable. After rebuilding the pieces or Kestrel terrain, run `node scripts/baylight-startup.mjs` with FFmpeg on PATH (or set `FFMPEG` to its executable), then `npm run build:cloud`. This refreshes the small card and map images used at startup.
 
-Baylight joins now send WebSocket version 2. Race keeps version 1. Reload an older Baylight tab before joining a new room.
+Baylight uses WebSocket version 3. Race keeps version 1. Reload an older Baylight tab before joining. A saved three-lane Marina room returns to the lobby with a fresh round and its existing seats. Kestrel rooms retain their original rules.
 
 The [fixed-step simulation](web/baylight/game.js) drives practice, the [Cloudflare room](cloud/baylight.mjs) and replay. The original elevation, forest, ground and foliage files are baked with [Python, NumPy and Pillow](scripts/baylight-landscape.py) and checked into the app. Run `python scripts/baylight-landscape.py` from the repository to regenerate them. The phone loads the baked files and uses a WebGL 2 scene with a software fallback. The interface follows Better BMS Lite’s Harbour layout and uses [Geist and Geist Mono under the SIL Open Font License](web/baylight/fonts/OFL.txt).
 
@@ -151,7 +151,6 @@ Run the layout and ready checks with `chrome` as well as `webkit`. The phone che
 After validation, deploy from the same checkout with `npx wrangler@4 deploy` under the account that owns the zone. Check [the release and room capacity](https://chewhongjun.com/c3/status) and run the same two tests against `https://chewhongjun.com`. The server advances simulated flight with a fixed step, validates gate crossings and owns the results. The static Python server is useful for solo play and has no live rooms. C3 draws the live course over the bundled OpenStreetMap geometry first, then switches to the 3D city. It uses a rendering worker on supported browsers and a page renderer on other WebGL 2 browsers. The overhead course remains available when 3D is unavailable.
 
 The separate [GitHub Pages site](https://chewhongjun22-pixel.github.io/iphone-ar-test/) is published independently from the `gh-pages` branch.
-
 ### Testing on a Windows PC
 
 ```sh

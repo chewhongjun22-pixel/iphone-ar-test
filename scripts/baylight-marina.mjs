@@ -23,7 +23,8 @@ try{
     await route.fulfill({body:await readFile(file),contentType:({js:'text/javascript',json:'application/json',webp:'image/webp',png:'image/png'})[file.split('.').pop()]});
   });
   await page.goto('https://art.local/');
-  const tableOnly=process.argv.includes('--table');
+  const coverOnly=process.argv.includes('--cover');
+  const tableOnly=coverOnly||process.argv.includes('--table');
   async function store(path,src){
     if(errors.length)throw Error('Rendering failed');
     const raw=Buffer.from(src.split(',')[1],'base64');
@@ -92,11 +93,13 @@ try{
     return out.toDataURL('image/png');
   }));
   // The map, terrain, model and picker are all from the same bake.
-  const baked=await page.evaluate(bakeTable);
-  console.log(baked.vertices,'vertices,',baked.triangles,'triangles',baked.ranges);
-  await store('marina-map.webp',baked.map);
-  await store('marina-ground.webp',baked.ground);
-  await store('marina-table.bin',baked.mesh);
+  if(!coverOnly){
+    const baked=await page.evaluate(bakeTable);
+    console.log(baked.vertices,'vertices,',baked.triangles,'triangles',baked.ranges);
+    await store('marina-map.webp',baked.map);
+    await store('marina-ground.webp',baked.ground);
+    await store('marina-table.bin',baked.mesh);
+  }
   const covers=await page.evaluate(async tableOnly=>{
     const T=await import('three');
     const {landscape}=await import('/baylight/landscape.js');
@@ -108,9 +111,9 @@ try{
     function cover(land,dx,dy){
       const shot=document.createElement('canvas'),rig=cameraRig(land);
       const scene=landscape(renderer,land,shot);
-      scene.resize(912,368);rig.resize(912,368);rig.toggle(true,1,true);
+      scene.resize(912,368);rig.resize(912,368);rig.toggle(true,land.marina?0:1,true);
       rig.look(dx,dy);rig.update(performance.now(),1);
-      scene.render(rig,state());
+      scene.render(rig,state(land.marina?'marina':'reach'));
       const image=shot.toDataURL('image/webp',.89);
       scene.dispose();return image;
     }

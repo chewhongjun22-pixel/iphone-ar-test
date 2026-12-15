@@ -8,13 +8,14 @@ import {open,until} from './race-check.mjs';
 
 export async function checkBaylight(origin,map='reach'){
   const code=newCode(),all=[],players=[];
+  const show=map==='marina',lane=i=>show?0:i%3;
   async function connect(options,room=code){
     const c=await open(origin,room,{mode:'baylight',v:options.mode==='race'?1:PROTOCOL,...options});
     all.push(c);
     return c;
   }
   try{
-    const old=await connect({role:'watch',create:true,map,v:1});
+    const old=await connect({role:'watch',create:true,map,v:PROTOCOL-1});
     assert.match(old.errors[0],/Reload/);
     assert.equal(old.state,null);
     const host=await connect({role:'watch',create:true,map});
@@ -29,9 +30,9 @@ export async function checkBaylight(origin,map='reach'){
     const phase=(value)=>host.state.phase===value;
     const score=()=>viewer.state.game.score;
     const tick=async n=>until(()=>viewer.state.game.tick>=n,'tick '+n,14000);
-    const play=async(i,card,lane)=>{
+    const play=async(i,card,index,pad)=>{
       const p=players[i],before=host.state.game.stats[p.id]?.plays||0;
-      const move={type:'play',heat:1,seq:before+1,card,lane};
+      const move={type:'play',heat:1,seq:before+1,card,lane:lane(index),pad:show?pad:undefined};
       p.send(move);p.send(move);
       await until(()=>host.state.game.stats[p.id]?.plays===before+1,'play by '+p.me.name);
     };
@@ -77,10 +78,16 @@ export async function checkBaylight(origin,map='reach'){
     players[0].send({type:'start'});
     await until(()=>phase('playing'),'start by first player');
     viewer.send({type:'play',seq:1,heat:1,card:3,lane:1});
-    await play(0,0,0);await play(1,3,0);
-    await play(2,1,0);await play(3,4,0);
-    for(const [i,p] of players.entries())p.send({type:'focus',heat:1,lane:i%3});
-    await until(()=>viewer.state.players.every((p,i)=>p.focus===i%3),'all five lane selections');
+    if(show){
+      await Promise.all([play(1,3,0,1),play(3,4,0,2)]);
+      await Promise.all([play(0,0,0),play(2,1,0)]);
+    }else{
+      await play(0,0,0);await play(1,3,0);
+      await play(2,1,0);await play(3,4,0);
+    }
+    for(const [i,p] of players.entries())p.send({type:'focus',heat:1,lane:lane(i)});
+    await until(()=>viewer.state.players.every((p,i)=>p.focus===lane(i)),'all five lane selections');
+    assert.equal(viewer.state.game.lanes.length,show?1:3);
     await until(()=>score().stopped>=5,'defence blocked five drones');
     assert.equal(score().landed,0);
     // Return after the final human on one team drops. CPU control must cede.
@@ -95,20 +102,21 @@ export async function checkBaylight(origin,map='reach'){
     }
     await until(()=>host.state.auto[1]===false&&viewer.state.players.every(p=>p.online),'returned seats');
     console.log('Demo yielded, five live seats, sixth rejected, spectator isolated, countdown cancelled, five stops and CPU handover.');
-    await tick(74);
+    await tick(show?147:74);
     await play(4,1,1);await play(0,0,1);
-    await until(()=>score().claimed===1,'first beacon',10000);
-    await tick(161);
+    await until(()=>show?score().landed===5:score().claimed===1,'first arrivals',10000);
+    await tick(show?221:161);
     await play(2,1,2);await play(4,0,2);
+    if(show)await play(0,8,0);
     await until(()=>[viewer,host,...players].every(p=>p.state.phase==='results'),'consistent outcome',12000);
     const late=await connect({role:'watch'});
     const {orders,game}=late.state;
     assert.equal(game.winner,0);
-    assert.equal(game.score.claimed,2);
+    assert.equal(game.score.claimed,show?1:2);
     assert.equal(game.score.saved,5);
-    assert.equal(game.score.landed,10);
-    assert.equal(orders.length,8);
-    assert.deepEqual(replay(orders,game.tick),game);
+    assert.equal(game.score.landed,show?12:10);
+    assert.equal(orders.length,show?9:8);
+    assert.deepEqual(replay(orders,game.tick,null,map),game);
     assert.equal(other.maxPilots,0);
     for(const p of [host,...players,viewer]){
       assert.deepEqual(p.state.game,game);

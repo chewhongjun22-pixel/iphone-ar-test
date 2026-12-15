@@ -126,7 +126,7 @@ function lotus(parent,land){
     deck(17.7,-.28,1.46,slate);deck(17.32,1.18,.47,0xb9987d);
     ring(17.6,.81,.16,light);ring(17.48,1.15,.15,brass);
     ring(14.7,1.73,.14,white);deck(10.3,1.65,1.21,slate);ring(10.2,2.46,.21,light);
-    const top=[23.7,30.7,25.7][lane],count=[7,10,8][lane];
+    const top=30.7,count=10;
     for(let i=0;i<count;i++){
       const angle=tau*i/count;
       for(let layer=0;layer<2;layer++){
@@ -214,7 +214,7 @@ export function skyline(renderer,land,low,plinth){
     // Reproject the actual shoreline into the water. Keep the wave phase
     // fixed across table/inset renders, even when only one view moves.
     city.update(17+(++stamp)*.00001,px*.5*camera.projectionMatrix.elements[5],fog,camera,9);
-    lamps.forEach((m,i)=>m.color.setHex(game.lanes[i].hp?0x88ffff:0xff894c));
+    lamps.forEach((m,i)=>m.color.setHex(game.lanes[i].hp?0x88ffff:0x28414c));
     return camera;
   }};
 }

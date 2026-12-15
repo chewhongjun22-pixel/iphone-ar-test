@@ -29,7 +29,7 @@ async function measure(map,index){
       if(!times.playable){
         times.playable=Math.round(performance.now());
         times.first=field.dataset.render;
-        times.markers=[...field.querySelectorAll('.beacon')].map(b=>b.dataset.point);
+        times.markers=[...field.querySelectorAll('.beacon:not([hidden])')].map(b=>b.dataset.point);
       }
       if(field.dataset.render==='gl'&&!times.detail){
         times.detail=Math.round(performance.now());
@@ -97,11 +97,11 @@ async function measure(map,index){
   runs.push(run);
   const {files,tasks,frames,primaryPixels,...info}=run;
   console.log(map,index,JSON.stringify({...info,meanPrimaryPixels:Math.round(primaryPixels.reduce((a,b)=>a+b,0)/primaryPixels.length),orbitMs:frames.reduce((a,b)=>a+b,0)}));
-  assert.ok(start.playable&&start.markers.length===3&&start.markers.every(Boolean));
+  assert.ok(start.playable&&start.markers.length===(map==='marina'?1:3)&&start.markers.every(Boolean));
   assert.equal(start.first,'relief','the small map should accept input before WebGL finishes');
   assert.ok(primaryPixels.length>=14,'camera redraws');
   if(map==='marina'){
-    // Budget the whole table, including the dial and three lights. The
+    // Budget the whole table, including the dial and festival stage. The
     // deepest zoom activates a second range in the same city draw.
     assert.ok(files.some(([url])=>url.endsWith('/marina-table.bin')),'compact city downloaded');
     assert.ok(!files.some(([url])=>url.endsWith('/data/marina.json')),'no runtime district build');

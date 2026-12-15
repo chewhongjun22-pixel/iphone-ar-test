@@ -1,5 +1,6 @@
 import {drawCard,squad} from './art.js';
 import {cards,hands} from './game.js';
+import {tools} from './festival.js';
 
 export const el=id=>document.getElementById(id);
 export function show(id,on){
@@ -145,13 +146,6 @@ export function initUI(){
     button.append(tag('canvas'),tag('b'),tag('span'),tag('em'),tag('i'));
     el('hand').append(button);
   }
-  hands.flat().forEach((i,order)=>{
-    const card=cards[i];
-    if(order%hands[0].length===0)el('guide').append(tag('h3',i?'Defence · Keep two beacons blue':'Attack · Turn two beacons amber',i?'def':'atk'));
-    const row=tag('div'),img=tag('canvas'),p=tag('p');
-    drawCard(img,i);p.append(tag('b',card.name+' · '+(card.power?'Team bonus':card.cost+' charge')+'. '),card.info);
-    row.append(img,p);el('guide').append(row);
-  });
   updateSound();
   document.addEventListener('pointerdown',unlock);
   document.addEventListener('keydown',unlock);
@@ -159,4 +153,20 @@ export function initUI(){
     enabled=!enabled;unlock();updateSound();
     if(enabled)chime('select');
   };
+}
+
+export function showRules(festival){
+  const guide=el('guide');
+  guide.replaceChildren();
+  hands.flat().forEach((i,order)=>{
+    const card=cards[i];
+    if(order%hands[0].length===0){
+      const goal=festival?(i?'Keepers · Protect the stage':'Storm · Dim the stage'):
+        i?'Defence · Keep two beacons blue':'Attack · Turn two beacons amber';
+      guide.append(tag('h3',goal,i?'def':'atk'));
+    }
+    const row=tag('div'),img=tag('canvas'),p=tag('p');
+    drawCard(img,i);p.append(tag('b',card.name+' · '+(card.power?'Team bonus':card.cost+' charge')+'. '),festival&&tools[i]?tools[i].info:card.info);
+    row.append(img,p);guide.append(row);
+  });
 }

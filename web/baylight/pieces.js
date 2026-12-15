@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.js';
 import {clamp,tau,wrap} from './reach.js';
+import {pace} from './game.js';
 
 // Original models shared by the offline atlas baker and live close-ups.
 // One kit per landscape keeps materials local to the renderer's lifetime.
@@ -249,9 +250,10 @@ function rideEffects(track){
     stripe.position.set(side*1.02,0,.58);stripe.scale.x=side;
     boost.add(stripe);
   }
-  return (lane,t,y,walker,f,still)=>{
-    ice.visible=!!lane.frost;
-    boost.visible=!ice.visible&&lane.boost>t;
+  return (lane,t,y,walker,f,still,unit)=>{
+    const speed=pace(lane,t,unit);
+    ice.visible=speed===0;
+    boost.visible=speed===2;
     if(ice.visible){
       ice.position.y=y;
       ice.scale.set(1,walker?1.05:.68,1);
@@ -322,7 +324,7 @@ export function riders(root,land){
     const walker=card===2||card===8,hover=card===6;
     const bob=walker?.085*Math.abs(Math.sin(phase)):Math.sin(phase)*.048;
     active.position.y=up/scale+bob;
-    effects(game.lanes[mount.lane],game.tick,active.position.y,walker,f,reduced.matches);
+    effects(game.lanes[mount.lane],game.tick,active.position.y,walker,f,reduced.matches,game.drones.find(d=>d.id===mount.id));
     const next=land.at(mount.lane,f+.045),prev=land.at(mount.lane,f-.045);
     const a=Math.atan2(next[0]-x,z-next[1]);
     const bank=reduced.matches||walker?0:clamp(wrap(a-yaw),-.42,.42);

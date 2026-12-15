@@ -32,7 +32,7 @@ export function cameraRig(land){
     playing=on;
   }
   function tableZoom(){
-    // The three routes share a small basin. Frame them tightly during
+    // The festival route occupies a small basin. Frame it tightly during
     // phone play, unless the player already chose their own zoom.
     if(manualZoom||!playing)return orbit.zoom;
     if(!land.marina)return orbit.zoom*(land.frame||1);

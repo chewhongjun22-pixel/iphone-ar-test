@@ -1,7 +1,7 @@
 // Fixed-step rules for the Worker, offline practice and C3 replay. The
-// match uses three abstract light paths, independent of the displayed map.
-// Six-card clients cannot render the new unit IDs or replay their orders.
-export const PROTOCOL=2;
+// board determines the rules. Older clients cannot replay placed effects.
+import {docks,tools,validPad,showStats,showLane,lights,stageName,showWaves,gustAt,roles,isShow,inZone,emptyZone} from './festival.js';
+export const PROTOCOL=3;
 export const STEP=100, WAVE=240, LAST=3*WAVE, CAP=1000, HEALTH=5, POWER=4;
 export const names=['Pearl','Bloom','Crown'];
 export const sides=['Attack','Defence'];
@@ -27,24 +27,33 @@ export const padNames=['Entry','Middle','Finish'];
 export const towerPad=(b,c,pad)=>pad??b[c.key]?.pad??1;
 export const reach=pad=>pad===1?.42:.34;
 export const wave=t=>Math.min(2,Math.floor(t/WAVE));
-export function state(){
+export const laneName=(g,i)=>isShow(g)&&i===0?stageName:names[i];
+export const teamName=(g,i)=>isShow(g)?roles[i]:sides[i];
+export const maxLights=g=>isShow(g)?lights:HEALTH;
+export function state(map='reach'){
+  const festival=map==='marina';
   return {tick:0,charge:[700,700],power:[0,0],
-    lanes:names.map(()=>({hp:HEALTH,pulse:null,prism:null,shield:null,shieldAt:0,frost:null,frostAt:0,boost:0})),
+    ...(festival?showStats():{}),
+    lanes:festival?[showLane()]:names.map(()=>({hp:HEALTH,pulse:null,prism:null,shield:null,shieldAt:0,frost:null,frostAt:0,boost:0})),
     drones:[],stats:{},score:{sent:0,stopped:0,saved:0,landed:0,claimed:0},next:{},
     events:[],effects:[],serial:0,winner:null,reason:''};
 }
 const record=(g,id)=>g.stats[id]??={plays:0,points:0,flips:0,stops:0};
 export const progress=(d,t)=>Math.max(0,Math.min(1,(t-d.start)/(d.end-d.start)));
-export const pace=(lane,t)=>lane.frost?.until>t?0:lane.boost>t?2:1;
+export function pace(lane,t,d){
+  if(lane.frost?.until>t&&(!lane.stations||d&&inZone(7,lane.frost.pad,progress(d,t))))return 0;
+  return lane.boost>t||lane.stations&&gustAt(t)?2:1;
+}
 // Interpolate only the open tick. The shared clock owns every outcome.
-export const fraction=(g,d,t)=>progress(d,g.tick+(t-g.tick)*pace(g.lanes[d.lane],g.tick));
+export const fraction=(g,d,t)=>progress(d,g.tick+(t-g.tick)*pace(g.lanes[d.lane],g.tick,d));
 function note(g,lane,team,actor,text,key){
   g.events.unshift({id:++g.serial,t:g.tick,lane,team,actor,text,key});
   g.events.length=Math.min(g.events.length,12);
 }
-function effect(g,lane,kind,pos,amount=1,unit){
+function effect(g,lane,kind,pos,amount=1,unit,pad){
   const cue={id:++g.serial,t:g.tick,lane,kind,pos,amount};
   if(unit)cue.unit=unit.id;
+  if(pad!==undefined)cue.pad=pad;
   g.effects.push(cue);
 }
 function finish(g,team,reason){
@@ -53,10 +62,16 @@ function finish(g,team,reason){
 }
 export function denied(g,id,team,card,lane,pad){
   if(g.winner!==null)return 'This round has ended.';
-  if(!Number.isInteger(lane)||lane<0||lane>2||!Number.isInteger(card)||!cards[card])return 'Choose a path and a card.';
+  if(!Number.isInteger(lane)||lane<0||lane>=g.lanes.length||!Number.isInteger(card)||!cards[card])return 'Choose a path and a card.';
   const b=g.lanes[lane],c=cards[card];
   if(c.team!==team)return 'Choose a card for your team.';
-  if(pad!==undefined&&(!c.period||!Number.isInteger(pad)||pad<0||pad>=pads.length))return 'Choose a tower pad.';
+  if(isShow(g)&&team===1){
+    if(!validPad(pad))return 'Choose a dock.';
+    const old=b.stations[pad];
+    if(c.period&&old&&old.card!==card)return cards[old.card].name+' already here.';
+    if(c.period&&old?.level===2&&old.until-g.tick>25)return 'Already at level 2.';
+    if(card===9&&!g.drones.some(d=>d.start<=g.tick&&inZone(card,pad,progress(d,g.tick))))return emptyZone;
+  }else if(pad!==undefined&&(!c.period||!Number.isInteger(pad)||pad<0||pad>=pads.length))return 'Choose a tower pad.';
   if(!b.hp)return 'Beacon flipped. Choose another path.';
   if(team===0&&g.tick>=LAST)return 'Final flight in progress.';
   if(g.next[id]>g.tick)return 'Recharging…';
@@ -88,41 +103,45 @@ export function play(g,id,team,card,lane,pad){
     text=card===6?'Skiff speed boost':card===8?'Called the Crew':'Sent '+c.name;
     effect(g,lane,card===6?'boost':card===8?'crew':'launch',0);
   }else if(c.period){
-    const old=b[c.key],level=old?2:1;
+    const old=b.stations?b.stations[pad]:b[c.key],level=old?2:1;
     const slot=towerPad(b,c,pad);
-    b[c.key]={until:t+c.life,owner:id,level,pad:slot,next:Math.min(old?.next??Infinity,t+10)};
+    const tower={until:t+(b.stations?tools[card].life:c.life),owner:id,level,pad:slot,next:Math.min(old?.next??Infinity,t+10)};
+    if(b.stations)b.stations[slot]={...tower,card};
+    else b[c.key]=tower;
     text=(!old?'Built ':old.level===1?'Upgraded ':'Renewed ')+c.name;
-    effect(g,lane,c.key+'Up',pads[slot]);
+    effect(g,lane,c.key+'Up',b.stations?docks[slot].at:pads[slot]);
   }else if(c.wait){
-    b[c.key]={until:t+c.life,owner:id,...(card===5?{left:3}:{})};
+    b[c.key]={until:t+(b.stations?tools[card].life:c.life),owner:id,...(card===5?{left:3}:{}),...(b.stations?{pad}:{})};
     b[c.key+'At']=t+c.wait;
-    text=card===5?'Raised a shield':'Froze the path';
-    effect(g,lane,c.key,card===5?.99:.5);
+    text=card===5?'Raised a shield':b.stations?'Placed Frost':'Froze the path';
+    effect(g,lane,c.key,b.stations?docks[pad].at:card===5?.99:.5);
   }else{
     let count=0;
-    for(const d of g.drones)if(d.lane===lane&&d.start<=t&&catchUnit(g,d,id,3))count++;
+    for(const d of g.drones)if(d.lane===lane&&d.start<=t&&(!b.stations||inZone(card,pad,progress(d,t)))&&catchUnit(g,d,id,3,pad))count++;
     g.drones=g.drones.filter(d=>d.hp>0);
     text=count?'Nova caught '+count:'Nova burst';
-    effect(g,lane,'nova',.5,count);
+    effect(g,lane,'nova',b.stations?docks[pad].at:.5,count);
   }
   note(g,lane,team,id,text,'play');
   g.events[0].card=card;
-  if(c.period)g.events[0].pad=b[c.key].pad;
+  if(b.stations&&team===1){g.events[0].pad=pad;g.byPad[pad].plays++}
+  else if(c.period)g.events[0].pad=b[c.key].pad;
   return '';
 }
-function catchUnit(g,d,id,damage=1){
+function catchUnit(g,d,id,damage=1,pad){
   d.hp=Math.max(0,d.hp-damage);
   if(d.hp>0)return false;
-  const value=cards[d.card].points;
+  const value=d.payload??cards[d.card].points;
   const r=record(g,id);r.points+=value;r.stops++;
   g.score.saved+=value;g.score.stopped++;
+  if(isShow(g)){g.byPad[pad].saved+=value;g.byPad[pad].stops++}
   effect(g,d.lane,'caught',progress(d,g.tick),value);
   return true;
 }
 function arrive(g,d){
   const b=g.lanes[d.lane],type=cards[d.card];
-  let hit=type.points;
-  if(b.shield){
+  let hit=d.payload??type.points;
+  if(b.shield&&!b.stations){
     const absorb=Math.min(hit,b.shield.left),id=b.shield.owner;
     b.shield.left-=absorb;
     hit-=absorb;record(g,id).points+=absorb;g.score.saved+=absorb;
@@ -140,31 +159,78 @@ function arrive(g,d){
   if(!b.hp){
     r.flips++;g.score.claimed++;
     b.pulse=b.prism=b.shield=b.frost=null;b.boost=0;
-    note(g,d.lane,0,d.owner,'Flipped the beacon','flip');
+    note(g,d.lane,0,d.owner,b.stations?'Stage went dark':'Flipped the beacon','flip');
     effect(g,d.lane,'flip',1);
-    if(g.score.claimed===2)finish(g,0,'Two beacons flipped');
+    if(b.stations)finish(g,0,'The stage went dark');
+    else if(g.score.claimed===2)finish(g,0,'Two beacons flipped');
   }else note(g,d.lane,0,d.owner,type.name+' took '+hit,'hit');
+}
+function resolveDocks(g,b,t){
+  if(b.frost?.until<=t)b.frost=null;
+  if(b.shield?.until<=t)b.shield=null;
+  for(const [pad,tower] of b.stations.entries()){
+    if(!tower)continue;
+    if(tower.until<=t){b.stations[pad]=null;continue}
+    if(tower.next>t)continue;
+    const {card,owner,level}=tower;
+    let touched=0,saved=0;
+    for(const d of g.drones){
+      if(!d.hp||d.start>t||!inZone(card,pad,progress(d,t)))continue;
+      if(catchUnit(g,d,owner,1,pad))saved++;
+      if(!touched++)effect(g,0,cards[card].key,progress(d,t),1,d,pad);
+      if(card===3)break;
+    }
+    if(touched)tower.next=t+tools[card].period[level-1];
+    if(saved){
+      note(g,0,1,owner,cards[card].name+' caught '+saved,'catch');
+      g.events[0].pad=pad;
+    }
+  }
+}
+
+// Resolve crossings on the same tick as movement. A gust can step past the
+// exact pad fraction, and a shield placed behind a piece cannot affect it.
+function crossShield(g,b,d,before,t){
+  const gate=b.shield;
+  if(!gate||gate.until<=t)return;
+  const {pad,owner}=gate,f=docks[pad].at;
+  if(before>=f||progress(d,t)<f)return;
+  const payload=d.payload??cards[d.card].points;
+  const save=Math.min(gate.left,payload);
+  gate.left-=save;d.payload=payload-save;
+  const r=record(g,owner);
+  r.points+=save;g.score.saved+=save;g.byPad[pad].saved+=save;
+  if(!d.payload){d.hp=0;r.stops++;g.score.stopped++;g.byPad[pad].stops++}
+  effect(g,0,'blocked',f,save);
+  note(g,0,1,owner,'Shield saved '+save,'save');
+  g.events[0].pad=pad;
+  if(!gate.left)b.shield=null;
 }
 export function step(g){
   if(g.winner!==null)return;
   const t=++g.tick;
-  const gain=[7,9,12][wave(t)];
+  const show=isShow(g),gain=(show?[9,11,14]:[7,9,12])[wave(t)];
   for(let i=0;i<2;i++)g.charge[i]=Math.min(CAP,g.charge[i]+gain);
   if(t===WAVE||t===WAVE*2||t===LAST){
-    note(g,-1,-1,'',t===LAST?'Last units on the move':waves[wave(t)]+' · faster charge','wave');
+    note(g,-1,-1,'',t===LAST?'Last units on the move':(show?showWaves:waves)[wave(t)]+' · faster charge','wave');
   }
+  if(show&&gustAt(t)&&!gustAt(t-1))note(g,0,-1,'','Squall · double speed','gust');
   g.effects=g.effects.filter(e=>e.t+12>t);
   // Shift the travel interval by whole ticks. A pause or a speed burst
   // never rewinds a unit and never changes the launch time of queued units.
   for(const d of g.drones){
     if(d.start>=t)continue;
-    const shift=1-pace(g.lanes[d.lane],t-1);
+    const lane=g.lanes[d.lane];
+    const before=show&&lane.shield?progress(d,t-1):0;
+    const shift=1-pace(lane,t-1,d);
     d.start+=shift;d.end+=shift;
+    if(show&&lane.shield)crossShield(g,lane,d,before,t);
   }
   g.drones.sort((a,b)=>a.end-b.end||a.id-b.id);
-  for(let lane=0;lane<3;lane++){
+  for(let lane=0;lane<g.lanes.length;lane++){
     const b=g.lanes[lane];
     if(!b.hp)continue;
+    if(b.stations){resolveDocks(g,b,t);continue}
     for(const card of [5,7,3,4]){
       const c=cards[card],key=c.key,tower=b[key];
       if(!tower)continue;
@@ -191,18 +257,25 @@ export function step(g){
     if(g.winner!==null)break;
   }
   g.drones=g.drones.filter(d=>d.hp&&d.end>t&&g.lanes[d.lane].hp);
-  if(t>=LAST&&!g.drones.length&&g.winner===null)finish(g,1,(3-g.score.claimed)+' beacons held');
+  if(t>=LAST&&!g.drones.length&&g.winner===null)finish(g,1,show?'The finale stayed lit':(3-g.score.claimed)+' beacons held');
 }
 
 // Record only accepted choices. Playback reconstructs the full match from
 // any observer's results, including a spectator arriving on the last wave.
-export function replay(orders,until,visit){
-  const g=state();
+export function replay(orders,until,visit,map){
+  return runOrders(orders,until,visit,map);
+}
+function runOrders(orders,until,visit,map,change){
+  const g=state(map);
   let i=0;
   for(;;){
     while(i<orders.length&&orders[i][0]===g.tick){
-      const [,id,card,lane,pad]=orders[i++];
-      play(g,id,cards[card].team,card,lane,pad);
+      const [,id,card,lane,pad]=orders[i];
+      const error=play(g,id,cards[card].team,card,lane,change?.index===i?change.pad:pad);
+      // A different tower may block a later placement, or Nova may lose
+      // every target. Never drop that order silently from a comparison.
+      if(change&&error)return {conflict:i,tick:g.tick,error};
+      i++;
     }
     if(visit)for(let j=g.events.length-1;j>=0;j--){
       const event=g.events[j];
@@ -212,13 +285,29 @@ export function replay(orders,until,visit){
     step(g);
   }
 }
-// Derive a short director's cut on the viewer. No extra match history
-// needs to be stored or sent over a live connection.
-export function highlights(orders,until){
+// Compare one decision against the same recorded inputs up to the point
+// each round ends. Only the local results dialog asks for this work.
+export function compareDocks(orders,index){
+  const order=orders[index];
+  if(!Number.isInteger(index)||!order||cards[order[2]]?.team!==1||!validPad(order[4]))return [];
+  return docks.map((_,pad)=>{
+    const g=runOrders(orders,Infinity,null,'marina',{index,pad});
+    const chosen=pad===order[4];
+    return g.error?{pad,chosen,conflict:g.conflict,tick:g.tick,error:g.error}:
+      {pad,chosen,winner:g.winner,tick:g.tick,hp:g.lanes[0].hp};
+  });
+}
+// Hold the Storm's actual launches fixed. Keepers never alter the other
+// team's charge, cooldown or bonus, so these inputs remain legal unchanged.
+export function withoutKeepers(orders){
+  return replay(orders.filter(([, ,card])=>cards[card].team===0),LAST+100,null,'marina');
+}
+// Derive the highlights locally without sending a second match history.
+export function highlights(orders,until,map){
   const moments=[];
   replay(orders,until,e=>{
     if(['flip','save','catch','hit'].includes(e.key)||e.card===9)moments.push(e);
-  });
+  },map);
   const chosen=[];
   const pick=e=>{if(e&&!chosen.some(u=>Math.abs(u.t-e.t)<12&&u.lane===e.lane))chosen.push(e)};
   for(const e of moments.filter(e=>e.key==='flip'))pick(e);
@@ -235,6 +324,42 @@ export function dispatch(g,orders,id,team,card,lane,pad){
   return err;
 }
 
+// The festival CPU sees only pieces already on the route. Keep its orders
+// in the same log, subject to the same clocks, charge and dock checks.
+function festivalCPU(g,orders,team,random){
+  const id='cpu'+team,b=g.lanes[0],t=g.tick;
+  const moving=g.drones.filter(d=>d.start<=t);
+  const ready=g.power[team]===POWER,charge=g.charge[team]/100;
+  const choose=(card,pad)=>!dispatch(g,orders,id,team,card,0,pad);
+  if(!team){
+    if(t>=LAST)return;
+    if(ready)return choose(8);
+    const canBoost=b.boost<=t&&!gustAt(t)&&moving.length&&charge>=3;
+    if(canBoost&&random(3)<.64)return choose(6);
+    if(charge<2||charge<5&&t<LAST-25&&random(7)>(charge<3?.09:charge<4?.24:.38))return;
+    const prism=b.stations.some(v=>v?.card===4);
+    if(charge>=5&&(prism||random(1)<.45))return choose(2);
+    if(charge>=4&&random(0)<.76)return choose(1);
+    return choose(charge>=3&&random(6)<.55?6:0);
+  }
+  if(!moving.length||random(9)<.24)return;
+  const lead=Math.max(...moving.map(d=>progress(d,t)));
+  if(ready){
+    const groups=docks.map((_,pad)=>moving.filter(d=>inZone(9,pad,progress(d,t))).length);
+    const n=Math.max(...groups);
+    if(n&&(n>=2||lead>.58||moving[0].card===2)&&choose(9,groups.indexOf(n)))return;
+  }
+  const ahead=docks.findIndex(p=>p.at>lead+.015);
+  const installed=b.stations.findIndex((v,pad)=>v&&inZone(7,pad,lead));
+  if(ahead>=2&&b.shieldAt<=t&&choose(5,ahead))return;
+  if(installed>=0&&b.frostAt<=t&&random(4)<.62&&choose(7,installed))return;
+  if(charge<3)return;
+  const card=moving.length>1&&charge>=4?4:3;
+  const options=docks.map((d,i)=>({i,d:d.at-lead,score:random(i+11)*.24-Math.abs(d.at-lead-.21)}))
+    .filter(({i,d})=>d>-.07&&!denied(g,id,1,card,0,i)).sort((a,b)=>b.score-a.score);
+  if(options.length)choose(card,options[0].i);
+}
+
 // Rivals spend the same charge and bonus as a team of human players.
 // Save up for larger units, answer an exposed group or combine two plays.
 export function cpu(g,orders,team,seed=1){
@@ -247,6 +372,7 @@ export function cpu(g,orders,team,seed=1){
     h=Math.imul(h^h>>>15,0x846ca68b);
     return ((h^h>>>16)>>>0)/4294967296;
   };
+  if(isShow(g))return festivalCPU(g,orders,team,random);
   const ready=g.power?.[team]===POWER;
   const paths=g.lanes.map((b,i)=>({b,i,list:g.drones.filter(d=>d.lane===i&&d.start<=g.tick)})).filter(x=>x.b.hp);
   const cost=g.charge[team]/100;

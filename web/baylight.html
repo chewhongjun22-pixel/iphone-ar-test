@@ -57,6 +57,9 @@
         <button class="beacon" aria-pressed="false"><span>Pearl</span><i></i><em hidden></em></button>
         <button class="beacon" aria-pressed="false"><span>Bloom</span><i></i><em hidden></em></button>
         <button class="beacon" aria-pressed="false"><span>Crown</span><i></i><em hidden></em></button>
+        <div id="dockPicker" role="group" aria-label="Choose a dock" hidden>
+          <button id="dockCancel" class="icon" data-icon="close" aria-label="Cancel placement"></button>
+        </div>
         <div id="spot" hidden>
           <button id="enterHere" data-icon="walk">Step in</button>
           <button id="placePin" data-icon="pin" aria-label="Mark this spot"></button>
@@ -86,13 +89,13 @@
           <canvas id="insetOverlay" width="512" height="288"></canvas>
           <span><small id="lensKind">First person</small><b id="lensTitle"></b></span><i data-icon="expand"></i>
         </button>
-        <select id="source" aria-label="First-person preview" title="Choose a player or the selected beacon" hidden></select>
+        <select id="source" aria-label="First-person preview" title="Choose a player or pin the view" hidden></select>
       </div>
       <section id="intro" class="stack">
-        <div class="heading"><h2>Choose a side</h2><span class="tag">Tower defence</span></div>
+        <div class="heading"><h2 id="modeTitle">Choose a side</h2><span class="tag" id="modeTag">Tower defence</span></div>
         <div class="seg" id="roles" role="group" aria-label="Choose a side">
-          <button id="attack" aria-pressed="true"><canvas aria-hidden="true"></canvas>Attack</button>
-          <button id="defend" aria-pressed="false"><canvas aria-hidden="true"></canvas>Defence</button>
+          <button id="attack" aria-pressed="true"><canvas aria-hidden="true"></canvas><span>Attack</span></button>
+          <button id="defend" aria-pressed="false"><canvas aria-hidden="true"></canvas><span>Defence</span></button>
         </div>
         <p id="mission">Send a squad to turn two beacons amber.</p>
         <div class="row">
@@ -103,6 +106,7 @@
       </section>
       <section class="stack" id="waiting" hidden>
         <div class="heading"><h2 id="waitingTitle">Invite players</h2><button id="crewToggle" aria-controls="participants" aria-expanded="false"><span id="count">0 / 5</span></button></div>
+        <p id="showBrief" hidden></p>
         <div id="quick" hidden>
           <div id="quickQR"></div>
           <div><strong id="quickCode"></strong><p>Scan to play or enter the room code in Baylight.</p>
@@ -135,11 +139,16 @@
           <div class="energy def"><span>Defence</span><div class="meter"><i></i></div><b></b><small></small></div>
         </div>
         <div id="laneInfo"></div>
+        <ol id="dockWatch" aria-label="Dock effects and lights saved" hidden></ol>
       </section>
 
       <section id="result" class="stack" hidden>
         <div class="heading"><h2 id="winner"></h2><span id="duration" class="tag"></span></div>
-        <p id="why"></p>
+        <div class="resultReason">
+          <p id="why"></p>
+          <button id="compare" aria-haspopup="dialog" hidden>Compare docks</button>
+        </div>
+        <p id="impact" hidden></p>
         <div id="decisive"></div>
         <dl id="totals">
           <div><dt>Launched</dt><dd id="launched"></dd></div>
@@ -187,10 +196,18 @@
     </aside>
   </main>
 
+  <dialog id="dockReview" aria-labelledby="reviewHeading">
+    <div class="heading"><h2 id="reviewHeading">Compare docks</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
+    <label for="pickMove">Keeper placement</label>
+    <select id="pickMove"></select>
+    <p>Move just this effect. All other recorded plays keep their timing until the round ends.</p>
+    <ol id="alternatives" aria-live="polite"></ol>
+    <button id="revisit" data-icon="play">Replay the original play</button>
+  </dialog>
   <dialog id="mapPicker" aria-labelledby="mapHeading">
     <div class="heading"><h2 id="mapHeading">Choose a map</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
     <div class="mapOptions">
-      <button data-map="marina" aria-pressed="false"><small>Singapore</small><b>Marina Bay</b></button>
+      <button data-map="marina" aria-pressed="false"><small>Singapore · Last Light</small><b>Marina Bay</b></button>
       <button data-map="reach" aria-pressed="false"><small>Island</small><b>Kestrel Reach</b></button>
     </div>
     <small class="mapSource">Singapore map © <a href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank">OpenStreetMap contributors</a></small>
@@ -220,16 +237,20 @@
   </dialog>
   <dialog id="rules" aria-labelledby="ruleTitle">
     <div class="heading"><h2 id="ruleTitle">How to play</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
-    <p><b>Win two beacons.</b> Each has five lights. Attack turns them amber. Defence keeps them blue. Three waves last 72 seconds, then the last units finish moving.</p>
-    <p><b>Drag a card onto a path or beacon.</b> Release when it lights up. Drag back to cancel. For quick play, tap a beacon, then tap a card.</p>
-    <p><b>Build on a path.</b> Place Pulse or Prism near the entry or finish for quicker pulses, or in the middle for more reach. Tap a card to build in the middle or upgrade in place.</p>
-    <p><b>Four plays earn a bonus.</b> Use Crew or Nova for free. You share charge and the bonus with your team. Charge refills faster each wave. Dots mark teammates’ choices.</p>
+    <p class="islandRule"><b>Win two beacons.</b> Each has five lights. Attack turns them amber. Defence keeps them blue. Three waves last 72 seconds, then the last units finish moving.</p>
+    <p class="islandRule"><b>Drag a card onto a path or beacon.</b> Release when it lights up. Drag back to cancel. For quick play, tap a beacon, then tap a card.</p>
+    <p class="islandRule"><b>Build on a path.</b> Place Pulse or Prism near the entry or finish for quicker pulses, or in the middle for more reach. Tap a card to build in the middle or upgrade in place.</p>
+    <p class="showRule"><b>Last Light.</b> A squall rolls over a fictional Marina Bay light festival. Storm sends pieces along one route to dim all 12 stage lights. Keepers win if one light survives the last arrival. Launches close after 72 seconds.</p>
+    <p class="showRule"><b>Play the weather.</b> The clock warns of three gusts. Each doubles travel speed, including for pieces already moving. A Skiff cannot double it again.</p>
+    <p class="showRule"><b>Place your effects.</b> Tap a card, then choose dock 1–4 on the route or in the picker. Or drag straight to a dock. Use Pulse or Prism again at its dock to upgrade. A Shield only catches pieces still approaching.</p>
+    <p><b>Four plays earn a bonus.</b> Use Crew or Nova for free. You share charge and the bonus with your team. Charge refills faster each wave.</p>
     <p><b>Explore together.</b> Choose the map by tapping its name before a round. Drag to turn. Pinch or scroll to zoom, then drag to slide. Twist with two fingers or Shift-drag to turn while zoomed in. Step onto the island or glide over Marina Bay. Use the pencil to draw a line. Each new mark replaces your last one.</p>
     <p><b>Ride along.</b> Tap a moving piece, then drag to look around it. Release to follow from behind. Tap again to return to the table.</p>
-    <p><b>First person.</b> Drag to look around and steer with the round map or arrow keys. Tap another beacon to visit it. Table brings you back.</p>
-    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Auto follows a player or a moving piece. Pick a beacon for a steady view. Marks and viewpoints are live only.</p>
+    <p><b>First person.</b> Drag to look around and steer with the round map or arrow keys. Table brings you back.</p>
+    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Auto follows a player or a moving piece. Pin a view to hold it steady. Marks and viewpoints are live only.</p>
     <div id="guide"></div>
-    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> play cards.</p>
+    <p class="keys islandRule">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> play cards.</p>
+    <p class="keys showRule">Use <kbd>1</kbd>–<kbd>5</kbd> to select a card. Keepers choose a dock with <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd>. Escape cancels.</p>
     <button id="got" class="primary">Got it</button>
   </dialog>
   <dialog id="confirm" aria-labelledby="leaveTitle">

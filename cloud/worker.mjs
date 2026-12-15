@@ -47,7 +47,7 @@ export default {
   }
 };
 
-const refresh='Baylight has new cards. Reload the page to rejoin.';
+const refresh='Baylight has new rules. Reload the page to rejoin.';
 const say=(ws,data)=>{try{ws.send(JSON.stringify(data))}catch{}};
 const close=(ws,code,reason)=>{try{ws.close(code,reason)}catch{}};
 const validCode=code=>code===1000||code>=3000&&code<=4999?code:1000;

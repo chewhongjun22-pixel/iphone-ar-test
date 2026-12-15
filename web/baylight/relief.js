@@ -118,7 +118,7 @@ export function relief(canvas,land,map=readImage(land.map,1024)){
       if(!visible)continue;
       const size=clamp((b-top)*.22,2,34);
       ctx.fillStyle='#d1cdb9';ctx.fillRect(scale*(a-size*.5),scale*top,scale*size,scale*(b-top));
-      ctx.fillStyle=game.lanes[i].hp?'#71faff':'#ff8563';
+      ctx.fillStyle=game.lanes[i].hp?'#71faff':land.marina?'#28414c':'#ff8563';
       ctx.fillRect(scale*(a-size*.7),scale*top,scale*size*1.4,scale*size*.54);
     }
   }

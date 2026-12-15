@@ -18,8 +18,12 @@ const create=async(b,opts)=>{
   return p;
 };
 const mid=async button=>{const box=await button.boundingBox();return [box.x+box.width/2,box.y+box.height/2]};
-async function send(p,slot,lane){
-  const from=await mid(p.locator('.card').nth(slot)),to=await mid(p.locator('.beacon').nth(lane));
+async function place(p,slot,dock){
+  await p.locator('.card').nth(slot).tap();
+  await p.locator('#dockPicker [data-pad]').nth(dock).tap();
+}
+async function send(p,slot){
+  const from=await mid(p.locator('.card').nth(slot)),to=await mid(p.locator('.beacon').first());
   await p.mouse.move(...from);await p.mouse.down();await p.mouse.move(...to,{steps:5});
   await p.waitForSelector('#dragPiece[data-state=ready]',{timeout:2200});
   await p.mouse.up();
@@ -64,22 +68,22 @@ try{
   });
   await board.click('#start');await board.click('#screen');
   await red.waitForSelector('body[data-phase=playing]');
-  await send(red,2,1);await confirm('Mira',1);
+  await send(red,2);await confirm('Mira',1);
   const unit=latest.game.drones[0];
-  assert.equal(unit.card,2);assert.equal(unit.lane,1);
-  await board.waitForFunction(()=>document.getElementById('lensTitle').textContent==='Atlas · Bloom');
+  assert.equal(unit.card,2);assert.equal(unit.lane,0);
+  await board.waitForFunction(()=>document.getElementById('lensTitle').textContent==='Atlas · Stage');
   assert.equal(await board.textContent('#lensKind'),'Ride along');
   await board.selectOption('#source','beacon');
   await board.waitForFunction(()=>document.getElementById('lensKind').textContent==='First person');
   await board.selectOption('#source','');
   await tick(unit.start+7);
   const f=(latest.game.tick+1-unit.start)/(unit.end-unit.start);
-  await red.touchscreen.tap(...await red.evaluate(f=>window.testPoint(1,f),f));
+  await red.touchscreen.tap(...await red.evaluate(f=>window.testPoint(0,f),f));
   await red.waitForSelector('#field.riding',{timeout:2200});
   await until(()=>player('Mira')?.view?.[4]===unit.id,'same ride on C3',3800);
-  await send(blue,3,1);await confirm('River',1);
+  await place(blue,3,0);await confirm('River',1);
   await board.waitForFunction(()=>document.getElementById('lensTitle').textContent==='Mira');
-  assert.equal(latest.game.lanes[1].frost.owner,player('River').id);
+  assert.equal(latest.game.lanes[0].frost.owner,player('River').id);
   await Promise.all([capture(board,'paired'),capture(red,'ride'),capture(blue,'freeze')]);
   await red.mouse.move(270,323);await red.mouse.down();await red.mouse.move(137,247,{steps:5});
   await until(()=>Math.abs(player('Mira')?.view?.[5])>52,'orbit shared with C3',2600);
@@ -89,9 +93,9 @@ try{
   await red.mouse.up();
   await board.click('#lens');await board.waitForSelector('#unfollow');
   assert.match(await board.textContent('#unfollow'),/Mira/);
-  await until(()=>latest.game.tick>=latest.game.lanes[1].frostAt-74,'tower ready');
-  await send(blue,0,1);await confirm('River',2);
-  await tick(unit.start+54);await send(blue,2,1);await confirm('River',3);
+  await until(()=>latest.game.tick>=latest.game.lanes[0].frostAt-74,'tower ready');
+  await place(blue,0,1);await confirm('River',2);
+  await tick(unit.start+54);await place(blue,2,3);await confirm('River',3);
   await capture(board,'follow');
   await until(()=>latest.game.score.stopped===1,'first stop');
   await until(()=>!player('Mira')?.view,'return to table');
@@ -104,24 +108,31 @@ try{
   // The ride has released but the camera can still be lifting off. Wait
   // for the moving label to settle before measuring a screen coordinate.
   await red.waitForFunction(()=>!document.querySelector('#field').style.getPropertyValue('--markers'));
-  await send(red,0,0);await confirm('Mira',2);
+  await send(red,0);await confirm('Mira',2);
   await until(()=>latest.game.power.every(p=>p===4),'charged on both sides');
-  assert.equal(latest.game.lanes[0].pulse.pad,2);
-  await tick(latest.game.tick+11);await send(red,4,0);await confirm('Mira',3);
-  await tick(latest.game.tick+9);await send(blue,4,0);await confirm('River',4);
-  assert.ok(latest.game.score.stopped>=6);
+  assert.equal(latest.game.lanes[0].stations[2].pad,2);
+  await tick(latest.game.tick+11);await send(red,4);await confirm('Mira',3);
+  await tick(latest.game.tick+9);
+  const stops=latest.game.score.stopped;
+  await place(blue,4,1);await confirm('River',4);
+  assert.ok(latest.game.score.stopped>stops,'a piece in the chosen Nova zone was caught');
   assert.deepEqual(latest.game.power,[0,0]);await capture(board,'nova');
-  console.log('PASS · shared bonus, Crew run, Nova, tower on finish pad.');
-  // Let one swarm finish each of the remaining beacons.
-  await tick(178);await send(red,1,2);await confirm('Mira',4);
-  await send(blue,1,0);await confirm('River',5);
-  await tick(198);botMove(0,6,2,2);
-  await until(()=>latest.game.lanes[2].hp===0,'first flip');
-  await tick(281);await send(red,1,1);await confirm('Mira',5);botMove(2,0,1,2);
+  console.log('PASS · shared bonus, Crew run, local Nova and a Pulse at the Cove.');
+  await tick(178);await send(red,1);await confirm('Mira',4);
+  await place(blue,1,0);await confirm('River',5);
+  await tick(198);botMove(0,6,0,2);
+  await tick(281);await send(red,1);await confirm('Mira',5);botMove(2,0,0,2);
+  // Keep launching with the same charge and release clocks as the phones.
+  for(let n=3;n<=6&&latest.phase==='playing';n++){
+    await until(()=>latest.phase==='results'||latest.game.charge[0]>=400,'shared charge',6100);
+    if(latest.phase==='results')break;
+    botMove(0,1,0,n);
+    await until(()=>latest.phase==='results'||latest.game.tick>=latest.game.next[bots[0].id]&&latest.game.charge[0]<400,'refill',2700);
+  }
   await until(()=>latest.phase==='results','final play',11000);
   assert.equal(latest.game.winner,0);
   assert.equal(new Set(latest.orders.map(r=>r[2])).size,10);
-  assert.deepEqual(latest.game,replay(latest.orders,latest.game.tick));
+  assert.deepEqual(latest.game,replay(latest.orders,latest.game.tick,null,latest.map));
   for(const bot of bots){
     await until(()=>bot.state.phase==='results','teammate result');
     assert.deepEqual(bot.state.game,latest.game);assert.deepEqual(bot.errors,[]);
@@ -134,7 +145,7 @@ try{
   for(const bot of bots)bot.close();
   for(const page of [red,blue]){await page.waitForSelector('#ready');await page.tap('#back');await page.tap('#leave')}
   await until(()=>latest.players.length===0,'all seats released');
-  assert.deepEqual(errors,[]);console.log('PASS · all ten cards, two flips, identical replays, seats released.');
+  assert.deepEqual(errors,[]);console.log('PASS · all ten cards, stage dark, identical replays, seats released.');
 }catch(e){
   console.log(latest?.game.tick,latest?.game.score,latest?.game.events.slice(0,4),errors);
   await Promise.all(all.map((p,i)=>capture(p,'failure'+i).catch(()=>{})));throw e;

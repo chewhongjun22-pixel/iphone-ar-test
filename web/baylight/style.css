@@ -719,3 +719,75 @@ body.compactPlay.deploying #field #navView button{pointer-events:none}
   .compactPlay .points b{font-size:21px}
   .compactPlay .points svg{width:18px;height:18px}
 }
+
+/* Last Light shares the same field and controls as the island game. The
+   dock controls temporarily occupy the space used by the view switch. */
+body[data-map=marina] .islandRule,body:not([data-map=marina]) .showRule{display:none}
+#showBrief{color:var(--ink);line-height:1.4;text-wrap:pretty}
+body:has(#notice:not([hidden])) #tip{visibility:hidden}
+#dockWatch{display:grid;padding:0;margin:0;list-style:none;font-size:12px;color:var(--muted);gap:4px}
+#dockWatch li{display:grid;grid-template-columns:67px 1fr auto;gap:6px;align-items:baseline}
+#dockWatch span{font:11px var(--mono)}
+#dockWatch b{font-weight:400;font-variant-numeric:tabular-nums}
+#dockWatch .occupied b{color:var(--blue)}
+#dockWatch small{font-size:12px;color:var(--ink)}
+@media (max-width:800px),(max-height:535px){
+  #dockWatch li:not(.occupied){display:none}
+}
+#impact{border-left:2px solid var(--blue);padding-left:10px;color:var(--ink);font-size:14px;text-wrap:pretty}
+.resultReason{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#compare{border:0;background:none;color:var(--blue);font-size:13px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;padding:0 1px;margin:-7px 0}
+#pickMove{display:block;width:100%;font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:8px;margin-top:5px;min-height:44px}
+#alternatives{margin:15px 0 20px;padding:0;list-style:none;display:grid;gap:14px}
+#alternatives li>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:14px}
+#alternatives li small{font-size:12px;color:var(--muted);font-weight:400}
+#alternatives li b small{margin-left:7px;color:var(--blue)}
+#alternatives li span{font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#alternatives .petals{display:flex;gap:3px;margin-top:6px}
+#alternatives i{flex:1;height:7px;border-radius:2px;background:#39494c}
+#alternatives .on{background:var(--blue)}
+#revisit{width:100%}
+@media(max-width:365px){
+  #dockReview{padding-inline:14px}
+  #alternatives li>div:first-child,#alternatives li span{font-size:12px}
+}
+@media(min-width:550px) and (max-height:485px){
+  #dockReview[open]{
+    display:grid;width:min(696px,100% - 22px - var(--sl) - var(--sr));padding:7px 15px 14px;
+    grid-template-columns:minmax(0,1fr) minmax(236px,1.08fr);column-gap:20px;align-items:center
+  }
+  #dockReview .heading{grid-column:1/-1;margin:0 0 3px}
+  #dockReview .heading h2{font-size:19px}
+  #dockReview label,#dockReview p{font-size:13px}
+  #dockReview p{margin:7px 0;line-height:1.28}
+  #alternatives{grid-column:2;grid-row:2/6;gap:10px;margin:0}
+  #alternatives li>div:first-child,#alternatives li span{font-size:12px}
+  #revisit{padding:0 5px;font-size:13px}
+}
+body #wave.gust{color:#ffd883}
+#field[data-map=marina] .beacon,#field[data-map=marina]:not(.ground) .beacon{
+  width:92px;padding-inline:8px;white-space:nowrap;font-variant-numeric:tabular-nums
+}
+#field[data-map=marina] .beacon i::after{background-size:8.33333% 100%}
+#field[data-map=marina] .beacon i{width:100%}
+#field[data-map=marina] .beacon span{letter-spacing:-.02em}
+body.placing #field :is(#navView,#walkPad,#tip,#spot){visibility:hidden;pointer-events:none}
+body.placing #field:not(.ground) #motion{cursor:crosshair}
+body.placing #field:not(.ground) .beacon{pointer-events:none;opacity:.55}
+body.placing #hand .card[aria-pressed=true]{border-color:var(--blue);background:#123a44;box-shadow:inset 0 0 0 1px var(--blue)}
+#dockPicker{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) 44px;
+  width:min(344px,calc(100% - 12px));gap:4px;padding:4px;
+  position:absolute;z-index:7;bottom:9px;left:50%;transform:translateX(-50%);
+  background:#081a24f5;border:1px solid #89eef35e;border-radius:13px;box-shadow:0 4px 18px #0005
+}
+#field.ground #dockPicker{bottom:26px}
+#dockPicker button{min-height:46px;border-radius:9px;padding:2px 0;min-width:0}
+#dockPicker [data-pad]{display:grid;place-items:center;align-content:center;gap:1px;font-size:11px}
+#dockPicker b{color:var(--blue);font:500 15px/1.1 var(--mono)}
+#dockPicker [aria-disabled=true]{opacity:.55}
+#dockPicker [data-pad]:is(:focus-visible,:hover):not([aria-disabled=true]){border-color:var(--blue);background:#16454f}
+@container (max-height:320px){
+  #dockPicker{bottom:3px}
+  #field[data-map=marina]:not(.ground) .beacon{width:82px;padding-inline:5px}
+}

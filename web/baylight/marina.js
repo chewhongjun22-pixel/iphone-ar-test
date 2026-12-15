@@ -1,20 +1,17 @@
 import {at as point,clamp,readImage,loadTexture} from './reach.js';
 
-// Three light gardens anchored in the water. These are stage coordinates
-// on a unit disk, shared by the table, the navigator and the live game.
+// One floating stage and one continuous festival run. Coordinates are
+// fractions of the game board, shared by the table, dial and ride camera.
 export const radius=920;
 export const heightUnit=1.5/radius;
-export const gardens=[[-.282,-.058],[.012,-.134],[.338,.013]];
-export const ribbons=[
-  [[-.338,.204],[-.265,.175],[-.218,.118],[-.297,.047],gardens[0]],
-  [[-.119,.233],[-.061,.171],[.053,.109],[.021,.041],[-.038,-.043],gardens[1]],
-  [[.203,.206],[.266,.148],[.233,.07],[.273,.009],gardens[2]]
-];
-export const viewpoints=[[-.126,.16],[.016,.192],[.039,-.069]];
+export const gardens=[[.048,-.147]];
+export const ribbons=[[[-.325,.183],[-.235,.095],[-.184,-.025],[-.075,-.039],
+  [.017,.067],[.13,.119],[.226,.047],[.179,-.076],gardens[0]]];
+export const viewpoints=[[.062,.174]];
 export const at=(i,f)=>point(i,f,ribbons);
 
-export const festival={vista:['Singapore Flyer','Marina Bay Sands','Downtown skyline'],sites:gardens,at,viewpoints,eye:.0085,headingOffset:1.91,
-  pitches:[.107,.146,.151],orbit:{heading:.154,pitch:-.79,zoom:1.035},marina:true};
+export const festival={vista:['Marina Bay Sands'],sites:gardens,at,viewpoints,eye:.0085,headingOffset:1.91,
+  pitches:[.146],orbit:{heading:.154,pitch:-.79,zoom:1.035},marina:true};
 export async function loadMarina(){
   const [map,relief]=await Promise.all(['marina-map.webp','marina-relief.png'].map(loadTexture));
   const pixels=readImage(relief),n=relief.width;

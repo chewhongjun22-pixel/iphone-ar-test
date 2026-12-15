@@ -22,7 +22,8 @@ async function exercise(map){
   const start=await pause(map==='marina'?'marina-relief.png':'relief.png');
   const finish=await pause(map==='marina'?'marina-table.bin':'reach.webp');
   const read=id=>p.locator('#'+id).textContent();
-  const markers=()=>p.locator('.beacon').evaluateAll(nodes=>nodes.map(n=>n.dataset.point));
+  const markers=()=>p.locator('.beacon:not([hidden])').evaluateAll(nodes=>nodes.map(n=>n.dataset.point));
+  const first=map==='marina'?'Stage':'Pearl';
   const time=async()=>{const [m,s]=(await read('clock')).split(':').map(Number);return m*60+s};
   const background=hide=>p.evaluate(value=>window.setHidden(value),hide);
   const shot=name=>p.screenshot({path:out+'/'+map+'-'+name+'.png',scale:'css'});
@@ -52,10 +53,11 @@ async function exercise(map){
     await p.tap('#practice');await p.waitForSelector('body[data-phase=playing]');
     await p.locator('.beacon').first().tap();
     await p.locator('.card').first().tap();
-    assert.equal(await read('played'),'Sent Dart · Pearl');
+    assert.equal(await read('played'),'Sent Dart · '+first);
     await p.waitForTimeout(1050);
     const points=await markers();
-    assert.equal(new Set(points).size,3);
+    assert.equal(points.length,map==='marina'?1:3);
+    assert.equal(new Set(points).size,points.length);
     assert.equal(await p.getAttribute('#field','data-render'),'relief');
     await shot('early');
     await background(true);
@@ -67,8 +69,8 @@ async function exercise(map){
     finish();
     await p.waitForSelector('#field.presented[data-render=gl]',{timeout:45000});
     assert.deepEqual(await markers(),points);
-    assert.equal(await read('focusName'),'Pearl');
-    assert.equal(await read('played'),'Sent Dart · Pearl');
+    assert.equal(await read('focusName'),map==='marina'?'Last Light':first);
+    assert.equal(await read('played'),'Sent Dart · '+first);
     await shot('detail');
     if(map==='marina'){
       assert.ok(await p.evaluate(()=>window.msaaRejected&&!gpu.getContextAttributes().antialias),
@@ -87,9 +89,9 @@ async function exercise(map){
     if(lost){
       await p.waitForSelector('#field.presented[data-render=relief]');
       assert.deepEqual(await markers(),points);
-      await p.locator('.beacon').last().tap();
+      await p.locator('.beacon:not([hidden])').last().tap();
       await p.locator('.card').first().tap();
-      assert.equal(await read('played'),'Sent Dart · Crown');
+      assert.equal(await read('played'),'Sent Dart · '+(map==='marina'?'Stage':'Crown'));
       await shot('restored');
     }
     assert.deepEqual(errors,[]);

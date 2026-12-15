@@ -6,5 +6,7 @@ import {primeTerrain} from './reach.js';
 
 const params=new URLSearchParams(location.search);
 const preference=params.get('map')||(!params.get('room')&&stored.get('baylight.map'));
-export const initialMap=isMap(preference)?preference:defaultMap;
+// Keep legacy room links without a map on Kestrel. New visitors see the
+// Singapore scenario first, and an explicit selection always wins.
+export const initialMap=isMap(preference)?preference:params.get('room')?defaultMap:'marina';
 primeTerrain(initialMap);

@@ -6,11 +6,21 @@ Tour Marina Bay or race through seven gates with up to four friends. The browser
 
 ## Baylight
 
-For the Singapore view, open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Choose **Bloom** for the Marina Bay Sands skyline, **Pearl** for the Flyer or **Crown** for the downtown view. Try **Run demo** and **Projector view** to see the action on both the table and the water. On a phone, pinch to zoom and tap open water to step in. The gardens, light effects and routes are fictional.
+Open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Use **Run demo** and **Projector view** to see the table and rider together. Scan the QR to join with up to five players.
+
+### Last Light
+
+A squall arrives during a fictional festival. **Storm** sends pieces down one water route to dim twelve stage lights. **Keepers** place Pulse, Prism, Shield, Frost or Nova at one of four docks. Tap a card and then a dock, or drag straight to the numbered route. On a keyboard use **1–5** for cards and **A S D F** for docks. Gusts double travel speed. Keep one light on through the final arrival to win.
+
+The [Singapore scenario guide](docs/baylight-last-light.md) covers card costs, placement, the gust clock, match review and the real-world inspiration. A Shield at the wrong end of the route can miss a piece already past it. C3 shows dock saves and compares the result with a replay of the same launches without Keeper effects.
+
+### Map selection
 
 To change maps, return to **Table** and select the name in the upper left before a round. In a shared room the host chooses for everyone. In a phone-created room, the first connected player chooses. Switching between **Kestrel Reach** and **Marina Bay** keeps teams and the invite code. Players ready up again and start with a clean map.
 
-During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last unit arrives. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop units on their way.
+### Kestrel Reach
+
+On the island, Attack wants two amber beacons. Defence wants at least two blue beacons when the last unit arrives. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop units on their way.
 
 Start on the shared table. Drag to turn the table. Pinch or scroll to zoom in, then drag to slide the board. Twist with two fingers or Shift-drag to turn a close-up. The corner brackets recenter the view. Tap a beacon, then choose **First person** to visit it. Tap other land and choose **Step in** to start there. Drag the scene to look and steer with the round map or the arrow keys. **Table** returns to your previous angle and zoom.
 
@@ -32,7 +42,9 @@ Four paid plays unlock a shared bonus. Anyone on the team can spend it once, eve
 
 Drag Pulse or Prism onto a path to pick the entry, middle or finish. The middle covers a longer stretch. The outer pads pulse faster. Tap a tower card to build in the middle or upgrade in place. Dragging it to a new pad while upgrading moves the tower. An upgrade refreshes its timer. You can renew a level two tower with 2.5 seconds remaining.
 
-The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. On a wide display, **Projector view** puts the table and a first-person view side by side. Choose a player or the selected beacon from the name below the preview. Tap the preview to swap the views. **Follow** in Teams also opens a player's view. Drag to look away, or tap **Table** to go back. Each player controls their own view. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a path to see incoming units and active defences. Drag during a ride to orbit the piece. Release to ease back behind it. On C3, **Auto** shows a player’s view when available and follows a moving piece otherwise. Select a player or beacon to pin the view. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
+### Shared rooms and replay
+
+The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. On a wide display, **Projector view** puts the table and a first-person view side by side. Choose a player or the selected beacon from the name below the preview. Tap the preview to swap the views. **Follow** in Teams also opens a player's view. Drag to look away, or tap **Table** to go back. Each player controls their own view. C3 shows both charge banks and server-confirmed moves. Marina Bay shows the four docks. Kestrel Reach shows beacon ownership and lane selection. Drag during a ride to orbit the piece. Release to ease back behind it. On C3, **Auto** shows a player’s view when available and follows a moving piece otherwise. Select a player or beacon to pin the view. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
 
 The host and first connected player can start a round and offer a rematch. A dropped connection holds its seat for 20 seconds. If everyone on one team drops during play, a CPU plays for them until someone returns. When a player leaves the countdown the room goes back to ready checks. Mid-round arrivals can watch on C3.
 
@@ -70,7 +82,6 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 ## Fly a tabletop model
 
 **Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight with Map tour selected. Tap the mode name to switch between Map tour and Race. Switching to Race starts in 3D unless you have an active AR session.
-
 **[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. Old Explore and Delivery links open Map tour.
 
 **[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Tap **Fly in 3D** for chase view or **Start AR** to race on a camera tabletop. To race on a tabletop without the camera, start in 3D and choose **Tabletop** from **…**. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
@@ -144,7 +155,6 @@ swiftc -swift-version 5 ios/Skyport/Flight.swift ios/Skyport/Circuit.swift ios/S
 swiftc ios/Skyport/Models.swift tests/ModelTests.swift -o /tmp/skyport-model && /tmp/skyport-model
 swiftc ios/Skyport/RoomInvite.swift tests/InviteTests.swift -o /tmp/skyport-invite && /tmp/skyport-invite
 ```
-
 The local event pilot test uses simulated inputs, a mock display and real scene objects. It flies all eight gates, saves a best flight and replays its ghost. The relay tests cover room isolation, assignments, reconnects and scoring. Review the test summary for skipped network checks. Test physical camera tracking, controllers, certificate trust and venue Wi-Fi on the intended devices.
 
 See [the production pass](POLISH.md) for the 15 improvements and remaining acceptance checks. The commands below exercise simulated classroom turnover and a real-time, in-memory six-hour run. Each uses local fixtures and does not open a network port. Use a new log name for each run.

@@ -3,7 +3,6 @@ import {STEP,state,step,cpu,dispatch} from '../web/baylight/game.js';
 import {defaultMap,isMap} from '../web/baylight/maps.js';
 
 const team=n=>n===0||n===1;
-const lane=n=>Number.isInteger(n)&&n>=0&&n<3;
 // Map space is a unit disk expressed in thousandths of a radius. Never accept
 // player-supplied identities, raw screen coordinates, markup or labels.
 function point(x,z){
@@ -24,13 +23,16 @@ function validView(v){
     Number.isInteger(v[6])&&v[6]>=-6&&v[6]<=34;
 }
 const fresh=()=>({ready:false,seq:-1,focus:-1,lastFocus:0,view:null,lastView:0,mark:null});
-const reset=()=>({phase:'lobby',hostMark:null,startAt:0,endAt:0,demo:false,orders:[],game:state(),auto:[false,false],seed:1});
+const reset=map=>({phase:'lobby',hostMark:null,startAt:0,endAt:0,demo:false,orders:[],game:state(map),auto:[false,false],seed:1});
 
 // One code, one match. The room owns time, teams, shared energy and every
 // accepted move. The two spectator roles never occupy a playable seat.
 export class BaylightRoom {
   constructor(saved){
-    Object.assign(this,{mode:'baylight',map:defaultMap,host:null,pilots:[],revision:0,heat:1,round:saved?.heat??1,...reset()},saved);
+    Object.assign(this,{mode:'baylight',map:defaultMap,host:null,pilots:[],revision:0,heat:1,round:saved?.heat??1,...reset(saved?.map)},saved);
+    // Retain seat tokens in an older three-lane Marina room. Orders for
+    // that board must never be applied to a one-stage match.
+    if(this.map==='marina'&&this.game.lanes.length!==1){this.heat++;this.reset()}
   }
   save(){return structuredClone({...this})}
   get active(){return this.phase==='countdown'||this.phase==='playing'}
@@ -44,7 +46,7 @@ export class BaylightRoom {
       this.heat++;this.round++;
       this.pilots=this.pilots.filter(p=>p.online);
     }
-    Object.assign(this,reset());
+    Object.assign(this,reset(this.map));
     for(const p of this.pilots){
       Object.assign(p,fresh());
       if(swap)p.team=1-p.team;
@@ -57,7 +59,7 @@ export class BaylightRoom {
     if(m.create&&m.map!==undefined&&!isMap(m.map))return {error:'Unknown map.'};
     if(m.role==='watch'){
       if(m.create&&this.host)return {error:'Room code already in use.'};
-      if(m.create){this.host=token;this.map=m.map??defaultMap}
+      if(m.create){this.host=token;this.map=m.map??defaultMap;this.game=state(this.map)}
       return {id:'watch',host:!!this.host&&(this.host===m.resume||m.create===true)};
     }
     if(m.role!=='pilot')return {error:'Choose a team or spectate.'};
@@ -71,13 +73,13 @@ export class BaylightRoom {
     if(m.resume)return {error:'Seat expired. Rejoin for the next round.'};
     const name=callsign(m.name);
     if(!/[\p{L}\p{N}]/u.test(name))return {error:'Add a letter or number to your name.'};
-    if(!team(m.team))return {error:'Choose Attack or Defence.'};
+    if(!team(m.team))return {error:'Choose a team.'};
     const reopen=this.phase==='results'&&!this.pilots.some(p=>p.online||p.until>now);
     if(!this.demo&&!reopen&&this.phase!=='lobby')return {error:'Round in play. Watch on C3 or join the next round.'};
     if(reopen||this.demo)this.reset(reopen&&!this.demo);
     if(this.pilots.length>=CAPACITY)return {error:'All five seats are taken. Watch on C3.'};
     if(this.pilots.some(p=>p.name.toLowerCase()===name.toLowerCase()))return {error:'Name in use. Choose another.'};
-    if(m.create&&!this.host&&!this.pilots.length)this.map=m.map??defaultMap;
+    if(m.create&&!this.host&&!this.pilots.length){this.map=m.map??defaultMap;this.game=state(this.map)}
     const p={id:crypto.randomUUID().slice(0,12),token,name,team:m.team,online:true,until:0,...fresh()};
     this.pilots.push(p);this.revision++;
     return {id:p.id};
@@ -159,7 +161,8 @@ export class BaylightRoom {
         // quiet lobby without persisting each step to Durable Object storage.
         this.viewChanged=true;return;
       case 'focus':
-        if(!p||this.phase!=='playing'||m.heat!==this.heat||!lane(m.lane)||m.lane===p.focus||now-p.lastFocus<180)return;
+        if(!p||this.phase!=='playing'||m.heat!==this.heat||!Number.isInteger(m.lane)||m.lane<0||
+          m.lane>=this.game.lanes.length||m.lane===p.focus||now-p.lastFocus<180)return;
         p.focus=m.lane;p.lastFocus=now;return;
       case 'play':{
         if(!p||this.phase!=='playing'||m.heat!==this.heat||!Number.isSafeInteger(m.seq)||m.seq<=p.seq)return;

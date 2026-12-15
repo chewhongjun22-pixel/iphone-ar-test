@@ -1,12 +1,13 @@
 import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js';
 import {inviteQR} from '../skyport/invite.js';
 import {deployment} from './deploy.js';
-import {PROTOCOL,STEP,LAST,names,sides,hands,state,denied,dispatch,step,cpu,replay} from './game.js';
+import {PROTOCOL,STEP,LAST,names,hands,state,denied,dispatch,step,cpu,replay,teamName} from './game.js';
+import {isShow,firstLane,dockName,brief,gusts,showWaves} from './festival.js';
 import {arena} from './arena.js';
 import {maps,isMap,defaultMap} from './maps.js';
 import {initialMap} from './boot.js';
-import {initUI,roundTools,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
-import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,stamp} from './display.js';
+import {initUI,showRules,roundTools,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
+import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,compare,stamp} from './display.js';
 
 const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px)');
 const watch=location.pathname.startsWith('/c3/');
@@ -27,7 +28,7 @@ const lesson=[
   'Build towers to keep two beacons blue.'
 ];
 const sections=['intro','waiting','controls','watching','result','playback','participants','checks','feed','stopDemo','recover'];
-let game=state(),phase='setup',snapshot,session,me,solo=false,team=0,focus=1,seq=0,pending=false;
+let game=state(map),phase='setup',snapshot,session,me,solo=false,team=0,focus=firstLane(map),seq=0,pending=false;
 let code=validCode(initialCode)?initialCode:'',simTimer,practiceVisibility,requested,alarm,focusTimer;
 let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
 initUI();
@@ -39,6 +40,8 @@ show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch)
 el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
 const draw=arena(el('field'),choose,send);
 const deploy=deployment(draw,play);
+draw.place=deploy.place;
+const mission=()=>isShow(game)?brief[team]:lesson[team];
 const mapChoices=[...document.querySelectorAll('#mapPicker [data-map]')];
 function canChooseMap(){
   return phase==='setup'&&!code||phase==='lobby'&&(session?.host||!snapshot?.hosted&&me&&me.id===snapshot.captain);
@@ -49,13 +52,36 @@ function mapTitle(){
   const key=map+'/'+enabled;
   if(previousTitle===key)return;
   previousTitle=key;
+  const festival=map==='marina';
+  if(document.body.dataset.map!==map){
+    document.body.dataset.map=map;
+    showRules(festival);
+    txt('modeTitle',festival?'Last Light':'Choose a side');
+    txt('modeTag',festival?'1 route · 72 s':'Tower defence');
+    txt('mission',mission());
+    txt(el('attack').querySelector('span'),teamName(game,0));
+    txt(el('defend').querySelector('span'),teamName(game,1));
+    txt(document.querySelector('.points.atk span'),teamName(game,0));
+    txt(document.querySelector('.points.def span'),festival?'Stage':'Defence');
+    txt(document.querySelector('.points.atk small'),festival?'dimmed':'flipped');
+    txt(document.querySelector('.points.def small'),festival?'lit':'held');
+    // Project the same weather intervals the server uses onto the clock.
+    el('elapsed').style.backgroundImage=festival?gusts.map(([a,b])=>
+      'linear-gradient(to right,transparent '+100*a/LAST+'%,#ffc170 '+100*a/LAST+'% '+100*b/LAST+'%,transparent '+100*b/LAST+'%)').join(','):'';
+    for(const i of [0,1])txt(el('banks').children[i].querySelector('span'),teamName(game,i));
+    el('hand').setAttribute('aria-label',festival?'Send a piece or choose an effect and dock':'Drag to a path or tap to play on the selected beacon');
+  }
+  if(phase==='setup'){
+    el('friends').classList.toggle('primary',!!code||festival);
+    el('practice').classList.toggle('primary',!code&&!festival);
+  }
   el('stage').setAttribute('aria-label',maps[map].name+', shared 3D map');
   el('motion').setAttribute('aria-label',maps[map].action+'. Pinch or scroll to zoom.');
   const button=el('mapTitle');
   button.disabled=!enabled;
   button.title=enabled?'Change map':'Room map';
   button.setAttribute('aria-label',(enabled?'Change map, ':'Room map, ')+maps[map].name);
-  txt('mapName',maps[map].name);txt('mapRegion',maps[map].region);
+  txt('mapName',maps[map].name);txt('mapRegion',festival?'Last Light':maps[map].region);
   if(!enabled&&el('mapPicker').open)el('mapPicker').close();
 }
 el('mapTitle').onclick=()=>{
@@ -69,7 +95,7 @@ for(const b of mapChoices)b.onclick=()=>{
   const selected=b.dataset.map;
   if(!canChooseMap()||selected===map)return;
   if(phase==='lobby')send('map',{map:selected});
-  else{map=selected;focus=1;urlRoom('');render()}
+  else{map=selected;focus=firstLane(map);game=state(map);urlRoom('');render()}
   stored.set('baylight.map',selected);
 };
 el('roster').addEventListener('click',event=>{
@@ -77,6 +103,7 @@ el('roster').addEventListener('click',event=>{
   if(button)draw.follow(button.dataset.id);
 });
 function choose(lane){
+  if(!game.lanes[lane])return;
   if(focus!==lane)chime('select');
   focus=lane;render();
   clearTimeout(focusTimer);
@@ -90,7 +117,7 @@ function choose(lane){
 function chooseTeam(t){
   team=t;
   pressed('attack',!t);pressed('defend',!!t);
-  txt('mission',lesson[t]);
+  txt('mission',mission());
   if(phase==='setup')render();
 }
 function urlRoom(value){
@@ -126,15 +153,15 @@ function clearSession(leave=true){
   snapshot=me=undefined;panelPhase='';observed=lastCount=lastStart=seq=0;
   pending=solo=false;show('room',false);show('connection',false);
   hidePop();notice('');
-  projector(false);focus=1;game=state();
+  projector(false);focus=firstLane(map);game=state(map);
 }
 function setup(invite=''){
   clearSession();phase='setup';
   urlRoom(invite);
   chooseTeam(team);
   label('friends',code?'Join '+code:'Play together','people');
-  el('friends').classList.toggle('primary',!!code);
-  el('practice').classList.toggle('primary',!code);
+  el('friends').classList.toggle('primary',!!code||isShow(game));
+  el('practice').classList.toggle('primary',!code&&!isShow(game));
   if(code)el('roomInput').value=code;
 }
 function linkState(status){
@@ -193,7 +220,7 @@ function localMatch(t){
   team=t;
   const start=performance.now()+3000,seed=crypto.getRandomValues(new Uint16Array(1))[0];
   const first={id:'me',name:'You',online:true,ready:true,team,focus};
-  const s={game,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
+  const s={game,map,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
   function run(){
     const now=performance.now();
     if(now>=s.startAt){
@@ -248,7 +275,7 @@ function receive(s,id){
   if(!solo){
     const selected=isMap(s.map)?s.map:defaultMap;
     if(selected!==map){
-      map=selected;focus=1;urlRoom(code);
+      map=selected;focus=firstLane(map);urlRoom(code);
       if(snapshot)notice('Map changed to '+maps[map].name);
     }
   }
@@ -261,12 +288,12 @@ function receive(s,id){
   game=s.game;
   if(s.startAt!==lastStart||phase==='lobby'){
     lastStart=s.startAt;observed=lastCount=0;pending=false;
-    if(phase==='lobby'&&previous!==phase){hidePop();projector(false);focus=1;roster(!compactRoster.matches)}
+    if(phase==='lobby'&&previous!==phase){hidePop();projector(false);focus=firstLane(map);roster(!compactRoster.matches)}
     else if(me?.focus>=0)focus=me.focus;
   }
   if(phase==='playing'&&previous!=='playing'){
     if(previous==='countdown'){
-      pop('Go!',me?lesson[team]:'First light',950);chime('start');
+      pop('Go!',me?mission():isShow(game)?'Last Light':'First light',950);chime('start');
       if(me&&!solo)send('focus',{lane:focus});
     }else{
       hidePop();
@@ -279,15 +306,18 @@ function receive(s,id){
     const mine=changes.find(e=>e.key==='play'&&e.actor===me?.id);
     if(mine){
       pending=false;clearTimeout(requested);
-      txt('played',mine.text+' · '+names[mine.lane]);
+      txt('played',mine.text+' · '+(isShow(game)?mine.pad===undefined?'Stage':dockName(mine.pad):names[mine.lane]));
       chime(mine.card===6?'boost':mine.card===7?'frost':mine.card>=8?'bonus':mine.team?'defend':'launch');
     }
     const flip=changes.find(e=>e.key==='flip'),wave=changes.find(e=>e.key==='wave');
-    if(flip){
+    if(flip&&!isShow(game)){
       pop(names[flip.lane]+' flipped',game.score.claimed+' of 2 for Attack',1150);chime('flip');
       if(me&&focus===flip.lane)choose(game.lanes.findIndex(b=>b.hp>0));
     }else if(wave){
-      pop(game.tick>=LAST?'Last flight':game.tick<480?'Wave 2':'Wave 3',wave.text,1250);chime('wave');
+      if(isShow(game))pop(game.tick>=LAST?'Final arrivals':showWaves[game.tick<480?1:2],
+        game.tick>=LAST?'No more launches':'Charge fills faster',1050);
+      else pop(game.tick>=LAST?'Last flight':game.tick<480?'Wave 2':'Wave 3',wave.text,1250);
+      chime('wave');
     }else if(!mine){
       if(changes.some(e=>e.key==='hit'))chime('hit');
       else if(changes.some(e=>e.key==='catch'||e.key==='save'))chime('catch');
@@ -297,12 +327,12 @@ function receive(s,id){
   if(phase==='results'&&previous!=='results'){
     hidePop();
     if(previous==='playing')chime(!me||game.winner===team?'win':'end');
-    if(document.body.classList.contains('projector'))pop(sides[game.winner]+' wins',game.reason);
+    if(document.body.classList.contains('projector'))pop(teamName(game,game.winner)+' win'+(isShow(game)&&game.winner?'':'s'),game.reason);
   }
   if(phase==='countdown'){
     const n=Math.min(3,Math.max(1,Math.ceil((s.startAt-(solo?performance.now():session.now()))/1000)));
     if(n!==lastCount){
-      lastCount=n;pop(String(n),me?lesson[team]:'First light · Ready');chime('count');
+      lastCount=n;pop(String(n),me?mission():isShow(game)?'Last Light':'First light · Ready');chime('count');
     }
   }
   if(previous!==phase&&phase!=='lobby'){
@@ -333,7 +363,7 @@ function projector(enabled){
   const title=enabled?'Show controls':watch?'Projector view':'Expand map';
   el('screen').title=title;el('screen').setAttribute('aria-label',title);
   if(phase==='results'&&!recap&&game.winner!==null){
-    if(enabled)pop(sides[game.winner]+' wins',game.reason);else hidePop();
+    if(enabled)pop(teamName(game,game.winner)+' win'+(isShow(game)&&game.winner?'':'s'),game.reason);else hidePop();
   }
   show('ticker',enabled&&(phase==='playing'||!!recap));
 }
@@ -347,6 +377,7 @@ function render(){
   const panelKey=[view,owner,!!me,snapshot?.demo,snapshot?.players.length,projected].join('/');
   if(panelPhase!==panelKey){
     panelPhase=panelKey;
+    if(!results&&el('dockReview').open)el('dockReview').close();
     const visible={
       intro:view==='setup',waiting,controls:!!me&&(playing||countdown),
       watching:spectating||countdown&&watch,result:results,playback:!!recap,
@@ -387,7 +418,7 @@ function render(){
     else feed(snapshot,game);
   }
   if(results)outcome(snapshot,owner,solo);
-  const showFocus=!recap&&!solo&&playing&&snapshot.players.length>1;
+  const showFocus=!isShow(game)&&!recap&&!solo&&playing&&snapshot.players.length>1;
   const flags=document.querySelectorAll('.beacon');
   flags.forEach((button,i)=>{
     const crews=showFocus?snapshot.players.filter(p=>p.online&&p.focus===i&&(watch||p.id!==me?.id&&p.team===me?.team)):[];
@@ -399,7 +430,7 @@ function render(){
       const dot=document.createElement('b');
       dot.className=p.team?'def':'atk';return dot;
     }));
-    button.title=crews.map(p=>p.name+' · '+sides[p.team]).join(', ');
+    button.title=crews.map(p=>p.name+' · '+teamName(game,p.team)).join(', ');
     dots.hidden=!crews.length;
   });
   const shared=!recap&&!solo&&!!snapshot&&phase!=='results';
@@ -417,7 +448,7 @@ function stopReview(){
 function scrubTo(t){
   if(!recap)return;
   const tick=Math.max(0,Math.min(Math.round(t),snapshot.game.tick));
-  game=replay(snapshot.orders,tick);
+  game=replay(snapshot.orders,tick,null,map);
   el('scrub').value=tick;txt('cursor',stamp(tick));
   if(tick===snapshot.game.tick)toggleReview(false);
   render();
@@ -443,6 +474,7 @@ function startReview(moment){
   scrubTo(moment?moment.t-32:0);toggleReview(true);
 }
 el('review').onclick=()=>startReview();
+el('compare').onclick=()=>compare(snapshot,startReview);
 el('exitReplay').onclick=()=>{stopReview();game=snapshot.game;projector(false);render()};
 el('play').onclick=()=>toggleReview(!recap.running);
 el('scrub').oninput=e=>{toggleReview(false);scrubTo(Number(e.target.value))};
@@ -450,7 +482,7 @@ el('moment').onclick=()=>{scrubTo(snapshot.game.tick-65);toggleReview(true)};
 function openLobby(value=''){
   el('roomInput').value=value;
   show('nameLabel',!watch);show('privacy',!watch);
-  txt('lobbyTitle',watch?'Watch a room':'Play as '+sides[team]);
+  txt('lobbyTitle',watch?'Watch a room':'Play as '+teamName(game,team));
   txt('join',watch?'Watch room':'Join room');
   txt('joinInfo',watch?'Use a room code from a player or start a new room.':'Up to five players. Each side shares its charge.');
   el('join').disabled=!validCode(value);
@@ -534,10 +566,13 @@ document.addEventListener('keydown',e=>{
   if(deploy.active||e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
   const key=e.key.toLowerCase();
   if(key==='escape'&&document.body.classList.contains('projector'))projector(false);
-  const lane=['a','s','d'].indexOf(key);
-  if(lane!==-1)choose(lane);
+  const lane=['a','s','d','f'].indexOf(key);
+  if(lane!==-1){
+    if(isShow(game))deploy.place(lane);
+    else if(lane<3)choose(lane);
+  }
   const slot=['1','2','3','4','5'].indexOf(key);
-  if(slot!==-1)play(slot);
+  if(slot!==-1)deploy.select(slot,true);
 });
 document.addEventListener('visibilitychange',()=>{
   if(solo)return practiceVisibility?.(document.hidden);

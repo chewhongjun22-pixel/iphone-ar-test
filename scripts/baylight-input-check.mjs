@@ -84,10 +84,11 @@ async function check(engine,width,height,map,light=false){
     }
     await tap('#practice');await advance(3100);
     assert.equal(await page.getAttribute('body','data-phase'),'playing');
+    const show=map==='marina',first=show?'Stage':'Pearl',home=show?'Last Light':'Bloom';
     const initial=await mid('.beacon',0);
-    await start(1,initial);await armed();assert.equal(await preview(),'Pearl');
+    await start(1,initial);await armed();assert.equal(await preview(),first);
     await move(await mid('.card',1));await drop();
-    assert.equal(await lane(),'Bloom');assert.equal(await receipt(),'');
+    assert.equal(await lane(),home);assert.equal(await receipt(),'');
     await start(0,initial);await move([5,9]);await drop();
     assert.equal(await receipt(),'');
     if(touch){
@@ -102,26 +103,26 @@ async function check(engine,width,height,map,light=false){
     }
     assert.equal(await bank(),7);assert.equal(await receipt(),'');
     await start(1,initial);await armed();await shot('aim');await drop();
-    assert.equal(await lane(),'Pearl');assert.equal(await receipt(),'Sent Swarm · Pearl');
+    assert.equal(await lane(),show?home:first);assert.equal(await receipt(),'Sent Swarm · '+first);
     assert.equal(await bank(),3);assert.deepEqual(await mid('.beacon',0),initial,'no camera drift');
     await advance(1080);await shot('swarm');
     await start(3,await mid('.beacon',0));await drop();
-    assert.equal(await receipt(),'Skiff speed boost · Pearl');
+    assert.equal(await receipt(),'Skiff speed boost · '+first);
     await advance(620);await shot('boost');
-    await advance(2900);await tap('.beacon',1);await tap('.card',0);await advance();
-    assert.equal(await receipt(),'Sent Dart · Bloom');
+    await advance(2900);await tap('.beacon',show?0:1);await tap('.card',0);await advance();
+    assert.equal(await receipt(),'Sent Dart · '+(show?first:home));
     await advance(3400);await page.keyboard.press('d');await page.keyboard.press('1');await advance();
-    assert.equal(await receipt(),'Sent Dart · Crown');
+    assert.equal(await receipt(),'Sent Dart · '+(show?first:'Crown'));
     await advance(1100);
     assert.equal(await page.locator('.card.power span').textContent(),'Free');
     const saved=await bank();
-    await start(4,await mid('.beacon',2));await armed();await drop();
-    assert.equal(await receipt(),'Called the Crew · Crown');
+    await start(4,await mid('.beacon',show?0:2));await armed();await drop();
+    assert.equal(await receipt(),'Called the Crew · '+(show?first:'Crown'));
     assert.equal(await page.locator('.card.power span').textContent(),'0 / 4');
     assert.ok(await bank()>=saved,'no team charge taken for the bonus');
     await advance(1250);await shot('crew');
     await tap('#back');await tap('#leave');await tap('#defend');await tap('#practice');await advance(3140);
-    assert.equal(await lane(),'Bloom');
+    assert.equal(await lane(),home);
     // Compute a location on the visible route without modifying the game.
     const point=await page.evaluate(async map=>{
       const from=path=>new URL('baylight/'+path+'.js',document.baseURI).href;
@@ -129,26 +130,54 @@ async function check(engine,width,height,map,light=false){
       const land=map==='marina'?await (await import(from('marina'))).loadMarina():await (await import(from('reach'))).loadReach();
       const rig=cameraRig(land),rect=document.getElementById('motion').getBoundingClientRect();
       rig.resize(rect.width,rect.height);rig.frameGame(true);rig.update(0,1);
-      const [x,y]=rig.project(...land.at(1,.21),.003);
+      const [x,y]=rig.project(...land.at(map==='marina'?0:1,map==='marina'?.37:.21),.003);
       return [x+rect.left,y+rect.top];
     },map);
     await start(0,point);await armed();
-    assert.match(await page.textContent('#coach'),/Rebuild/);
-    assert.equal(await preview(),'Bloom · Entry');await shot('pad');await drop();
-    assert.equal(await receipt(),'Built Pulse · Bloom');
-    await advance(1100);await tap('.card',0);await advance();
-    assert.equal(await receipt(),'Upgraded Pulse · Bloom');
-    await advance(1200);await start(3,await mid('.beacon',1));await armed();await drop();
-    assert.equal(await receipt(),'Froze the path · Bloom');
-    await advance(1130);await shot('frost');
-    // Recharging here must not disable a move on a different path.
-    await advance(2200);await start(3,await mid('.beacon',1));
-    assert.equal(await page.getAttribute('#dragPiece','data-state'),'blocked');
-    const next=await page.locator('.beacon').nth(2).evaluate(b=>b.classList.contains('claimed'))?0:2;
-    await move(await mid('.beacon',next));await advance();await armed();await drop();
-    assert.equal(await receipt(),'Froze the path · '+(next===2?'Crown':'Pearl'));
-    await advance(1250);await shot('bonus');
-    assert.equal(await page.locator('.card.power span').textContent(),'Free');
+    if(show){
+      assert.equal(await preview(),'P2 Bend');await shot('pad');await drop();
+      assert.equal(await receipt(),'Built Pulse · P2 Bend');
+      await advance(1100);
+      const charge=await bank();
+      await tap('.card',1);await advance();await shot('picker');
+      assert.ok(await page.isVisible('#dockPicker'));
+      assert.equal(await page.locator('#dockPicker [data-pad]').count(),4);
+      assert.equal(await page.getAttribute('[data-pad="1"]','aria-disabled'),'true');
+      await tap('[data-pad="1"]');await advance();
+      assert.ok(await page.isVisible('#dockPicker'));
+      assert.ok(await bank()>=charge);
+      await tap('#dockCancel');await advance();
+      assert.ok(await page.isHidden('#dockPicker'));
+      await tap('.card',0);await advance();await down(point);await up();await advance();
+      assert.equal(await receipt(),'Upgraded Pulse · P2 Bend');
+      await advance(1250);
+      await page.keyboard.press('4');await advance();await page.keyboard.press('d');await advance();
+      assert.equal(await receipt(),'Placed Frost · P3 Cove');
+      await advance(1150);await shot('frost');
+      await tap('.card',2);await advance();await page.keyboard.press('Escape');await advance();
+      assert.ok(await page.isHidden('#dockPicker'));
+      await tap('#fieldView');await advance(1180);await advance(1320);
+      await tap('.card',2);await advance();await shot('choose-inside');await tap('[data-pad="3"]');await advance();
+      assert.equal(await receipt(),'Raised a shield · P4 Pier');
+      assert.equal(await page.locator('.card.power span').textContent(),'Free');
+    }else{
+      assert.match(await page.textContent('#coach'),/Rebuild/);
+      assert.equal(await preview(),'Bloom · Entry');await shot('pad');await drop();
+      assert.equal(await receipt(),'Built Pulse · Bloom');
+      await advance(1100);await tap('.card',0);await advance();
+      assert.equal(await receipt(),'Upgraded Pulse · Bloom');
+      await advance(1200);await start(3,await mid('.beacon',1));await armed();await drop();
+      assert.equal(await receipt(),'Froze the path · Bloom');
+      await advance(1130);await shot('frost');
+      // Recharging here must not disable a move on a different path.
+      await advance(2200);await start(3,await mid('.beacon',1));
+      assert.equal(await page.getAttribute('#dragPiece','data-state'),'blocked');
+      const next=await page.locator('.beacon').nth(2).evaluate(b=>b.classList.contains('claimed'))?0:2;
+      await move(await mid('.beacon',next));await advance();await armed();await drop();
+      assert.equal(await receipt(),'Froze the path · '+(next===2?'Crown':'Pearl'));
+      await advance(1250);await shot('bonus');
+      assert.equal(await page.locator('.card.power span').textContent(),'Free');
+    }
     if(touch&&map==='marina'){
       await tap('#back');await tap('#leave');await tap('#attack');await tap('#practice');await advance(3140);
       await tap('.card',2);await advance(410);
@@ -158,18 +187,18 @@ async function check(engine,width,height,map,light=false){
         const {festival}=await import(from('marina'));
         const rig=cameraRig({...festival,height:()=>.00038}),r=document.querySelector('#motion').getBoundingClientRect();
         rig.resize(r.width,r.height);rig.frameGame(true);rig.update(0,1);
-        const [x,y]=rig.project(...festival.at(1,4/73),.006);
+        const [x,y]=rig.project(...festival.at(0,4/73),.006);
         return [x+r.left,y+r.top];
       });
       await down(mech);await advance(1260);await up();await advance(940);
       assert.ok(await page.isVisible('#field.riding'),'held tap must follow the original moving piece');
       await shot('riding');
       await tap('#table');await tap('.card',0);await advance();
-      assert.equal(await receipt(),'Sent Dart · Bloom','tap while returning');
+      assert.equal(await receipt(),'Sent Dart · Stage','tap while returning');
       console.log('PASS',light?'software':'WebGL','pinch, twist, close pan, reset, hold a moving unit, play during return');
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS',engine.name(),width,height,map,'drag, cancel, tap, keyboard, bonus, entry pad, upgrade, Frost retarget');
+    console.log('PASS',engine.name(),width,height,map,'drag, cancel, tap, keyboard, bonus, upgrade, Frost',show?'dock picker and first person':'island paths');
   }catch(e){
     await shot('failure').catch(()=>{});throw e;
   }finally{await browser.close()}

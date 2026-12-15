@@ -55,14 +55,18 @@ test('a field visit, walk and return preserve the table camera and stay inside t
   assert.equal(rig.blend,0);assert.deepEqual(rig.project(...sites[0]),start);
 });
 
-test('Marina routes remain inside the basin, end at their own light gardens and leave Kestrel unchanged',()=>{
-  for(let i=0;i<3;i++){
+test('Marina has one route to the stage and leaves all three Kestrel paths unchanged',()=>{
+  assert.equal(festival.sites.length,1);
+  assert.equal(ribbons.length,1);
+  for(let i=0;i<festival.sites.length;i++){
     assert.deepEqual(festival.at(i,0),ribbons[i][0]);
     assert.ok(distance(festival.at(i,1),festival.sites[i])<1e-8);
     for(let j=0;j<=200;j++){
       const [x,z]=festival.at(i,j/200);
       assert.ok(x>-.45&&x<.51&&z>-.21&&z<.26);
     }
+  }
+  for(let i=0;i<3;i++){
     assert.ok(distance(at(i,1),sites[i])<1e-8);
   }
 });

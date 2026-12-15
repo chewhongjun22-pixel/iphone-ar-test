@@ -59,16 +59,22 @@ async function phone(i,link){
 let code;
 const board=listen(await chrome.newPage({viewport:{width:1392,height:832}}),'C3');
 const tick=async n=>await until(()=>latest?.game.tick>=n,'tick '+n,16000);
-const select=async(i,lane)=>await pages[i].locator('.beacon').nth(lane).tap();
+const select=async(i,lane)=>await pages[i].locator('.beacon').nth(marina?0:lane).tap();
 const play=async(i,lane,idx)=>{
   const who=latest.players.find(p=>p.name===names[i]),before=latest.game.stats[who.id]?.plays??0;
   await select(i,lane);
   const button=pages[i].locator('.card').nth(idx);
   await button.tap();
+  if(marina&&who.team){
+    const choices=pages[i].locator('#dockPicker [data-pad]');
+    assert.equal(await choices.count(),4);
+    await choices.nth(idx+1).tap();
+  }
   await until(()=>latest.game.stats[who.id]?.plays===before+1,'card by '+names[i]+' slot '+idx,5000);
+  if(marina&&who.team)assert.equal(latest.game.lanes[0].stations[idx+1].owner,who.id);
 };
 try{
-  await board.goto(origin+'/c3/baylight');
+  await board.goto(origin+'/c3/baylight?map=reach');
   await board.waitForSelector('#demo:visible');
   code=await board.textContent('#code');
   if(marina){
@@ -85,7 +91,7 @@ try{
       const wet=routes.filter(p=>land.height(...p)<.0004).length;
       return [wet,land.viewpoints.filter(p=>land.openWater(...p)).length,land.sites.some(p=>land.openWater(...p))];
     });
-    assert.deepEqual(report,[603,3,false]);
+    assert.deepEqual(report,[201,1,false]);
   }
   const link=await board.getAttribute('.joinLink','href');
   assert.equal(link,origin+'/ar/baylight.html?room='+code+(marina?'&map=marina':''));
@@ -103,6 +109,7 @@ try{
     await p.waitForSelector('#field[data-map='+latest.map+'][data-render=gl]',{timeout:60000});
     assert.equal(await p.isDisabled('#mapTitle'),p!==board);
     assert.equal(await p.isVisible('#mapCredit'),marina);
+    assert.equal(await p.locator('.beacon:visible').count(),marina?1:3);
   }));
   console.log('Five independent clients and C3 loaded',latest.map);
   // Verify the visible terrain, not just the overlaid labels. A resized
@@ -170,8 +177,16 @@ try{
   await shot(board,'02-ready');
   await shot(pages[3],'03-compact-ready');
   await board.click('#start');await until(()=>latest.phase==='playing','round');
-  await Promise.all([play(0,0,0),play(1,0,0)]);
-  await Promise.all([play(2,0,1),play(3,0,1)]);
+  if(marina){
+    // Both keepers spend the opening bank together. Wait for the confirmed
+    // placements before launching. A late tower can legitimately miss Dart.
+    await Promise.all([play(1,0,0),play(3,0,1)]);
+    await board.waitForFunction(()=>document.querySelectorAll('#dockWatch .occupied').length===2);
+    await Promise.all([play(0,0,0),play(2,0,1)]);
+  }else{
+    await Promise.all([play(0,0,0),play(1,0,0)]);
+    await Promise.all([play(2,0,1),play(3,0,1)]);
+  }
   await tick(13);
   await Promise.all([board,...pages].map(visibleMap));
   assert.equal(await board.textContent('#heat'),'Round 1');
@@ -184,26 +199,48 @@ try{
   await pages[4].reload();
   await pages[4].waitForSelector('#controls');
   await until(()=>latest.players.find(p=>p.name===names[4]&&p.online&&p.id===old),'return same player');
-  await tick(77);
+  await tick(marina?147:77);
   await Promise.all([play(4,1,1),play(0,1,0)]);
   await shot(pages[0],'07-attack');
   await board.click('#screen');
   await shot(board,'08-projector');
   await board.click('#screen');
-  await until(()=>latest.game.score.claimed===1,'first point',12000);
+  await until(()=>marina?latest.game.score.landed===5:latest.game.score.claimed===1,'first point',12000);
   await shot(board,'09-flip');
-  await tick(166);
+  await tick(marina?221:166);
   await Promise.all([play(2,2,1),play(4,2,0)]);
+  if(marina)await play(0,0,4); // Free Crew joins the last five pieces.
   await until(()=>latest.phase==='results','win',11000);
   await Promise.all([board,...pages].map(p=>p.waitForSelector('#winner')));
   for(const p of [board,...pages]){
-    assert.equal(await p.textContent('#winner'),'Attack wins');
-    assert.equal(await p.textContent('#flipped'),'2');
+    assert.equal(await p.textContent('#winner'),marina?'Storm wins':'Attack wins');
+    assert.equal(await p.textContent('#flipped'),marina?'12':'2');
+    if(marina){
+      assert.equal(await p.textContent('#held'),'0');
+      assert.match(await p.textContent('#impact'),/saved/);
+      assert.equal(await p.textContent('#impact'),await board.textContent('#impact'));
+    }
     assert.equal(await p.textContent('#stopped'),'5');
   }
-  assert.deepEqual(latest.game,replay(latest.orders,latest.game.tick));
+  assert.deepEqual(latest.game,replay(latest.orders,latest.game.tick,null,latest.map));
   await shot(board,'10-outcome');await shot(pages[4],'11-outcome');
-  const capture=board.locator('#events button').filter({hasText:'flipped'}).first();
+  if(marina){
+    for(const [i,p] of [board,pages[3],pages[2]].entries()){
+      await p.click('#compare');await p.waitForSelector('#dockReview[open]');
+      assert.equal(await p.locator('#pickMove option').count(),2);
+      assert.equal(await p.locator('#alternatives li').count(),4);
+      assert.match(await p.textContent('#alternatives .played'),/Storm/);
+      await p.selectOption('#pickMove',{index:1});
+      assert.match(await p.textContent('#alternatives .played'),/Storm/);
+      assert.equal(await p.locator('#dockReview').evaluate(e=>e.scrollWidth-e.clientWidth),0);
+      await shot(p,'11-docks-'+i);
+      if(!i){
+        await p.click('#revisit');await p.waitForSelector('#playback');await p.click('#exitReplay');
+      }else await p.click('#dockReview .close');
+    }
+    assert.equal(latest.phase,'results');
+  }
+  const capture=board.locator('#events button').filter({hasText:marina?'went dark':'flipped'}).first();
   await capture.click();
   await board.waitForSelector('#playback');
   assert.ok(Number(await board.inputValue('#scrub'))>=latest.game.tick-34,'replay began near flip');
@@ -220,7 +257,7 @@ try{
   await until(()=>latest.phase==='lobby'&&latest.heat===match+1,'rematch');
   for(const [i,p] of pages.entries()){
     await p.waitForSelector('#ready[aria-pressed=false]');
-    assert.equal(await p.textContent('#waitingTitle'),(i%2?'Attack':'Defence')+' team');
+    assert.equal(await p.textContent('#waitingTitle'),marina?(i%2?'Storm':'Keepers'):(i%2?'Attack':'Defence')+' team');
   }
   assert.equal(latest.map,marina?'marina':'reach');
   await shot(board,'13-rematch');

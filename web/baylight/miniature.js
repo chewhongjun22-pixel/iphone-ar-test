@@ -3,6 +3,7 @@
 // No district construction, reflection camera or sky shaders on the table.
 import * as T from '../vendor/three.module.js';
 import {radius,festival} from './marina.js';
+import {lights} from './festival.js';
 import {tau} from './reach.js';
 import {preparePrograms} from './landscape.js';
 import {waterView} from './water-view.js';
@@ -191,18 +192,18 @@ function bezel(parent){
   shadow.rotation.x=-Math.PI/2;shadow.position.set(.01,-.084,-.023);parent.add(shadow);
 }
 
-// The three lanterns have independent colours, but all petals and decks
-// share one mesh. Preserve the exact heights used by the beacon anchors.
+// Each of the twelve petals goes dark with one festival light. Updating a
+// single uniform changes both camera views without rebuilding the stage.
 function lanterns(parent,land){
-  const pos=[],paint=[],sites=[],lamps=land.sites.map(()=>new T.Vector3());
-  for(const [lane,[x,z]] of land.sites.entries()){
-    function face(a,b,c,tint){
+  const pos=[],paint=[],segments=[],lit={value:lights};
+  for(const [x,z] of land.sites){
+    function face(a,b,c,tint,segment=0){
       for(const [u,y,v] of [a,b,c]){
         pos.push(x+u*.001,y*.001,z+v*.001);
-        paint.push(...tint);sites.push(lane);
+        paint.push(...tint);segments.push(segment);
       }
     }
-    const top=[23.7,30.7,25.7][lane];
+    const top=30.7;
     const p=(a,r,y)=>[r*Math.cos(a),y,r*Math.sin(a)];
     const steel=[.088,.181,.23],gilt=[.98,.736,.39],glow=[0,0,0],white=[1,.958,.84];
     // Narrow bronze rails, a lit waterline and a faceted pearl above
@@ -224,7 +225,7 @@ function lanterns(parent,land){
       band(3.2,top+1,0,top+4,glow);
       band(6,top-.36,6,top+.12,gilt);
     }
-    const petals=[7,10,8][lane];
+    const petals=lights;
     for(let j=0;j<petals;j++)for(let k=0;k<2;k++){
       const a=(j+k*.5)*tau/petals;
       const l=p(a-2.5/petals,k?12:7,k?6:top*.38);
@@ -233,23 +234,23 @@ function lanterns(parent,land){
       const tip=p(a,k?16:6,k?top*.49:top*.88),root=p(a,4,2);
       face(root,l,vein,k?[.415,.69,.74]:[.81,.87,.89]);
       face(root,vein,r,k?[.2,.46,.53]:[.48,.64,.71]);
-      face(l,vein,tip,k?glow:white);
-      face(vein,r,tip,k?[.73,.91,1]:[.86,.8,.66]);
+      face(l,vein,tip,k?glow:white,j);
+      face(vein,r,tip,k?glow:[.86,.8,.66],j);
     }
   }
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   g.setAttribute('tint',new T.Float32BufferAttribute(paint,3));
-  g.setAttribute('site',new T.Float32BufferAttribute(sites,1));
-  parent.add(new T.Mesh(g,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{lamps:{value:lamps}},
+  g.setAttribute('segment',new T.Float32BufferAttribute(segments,1));
+  parent.add(new T.Mesh(g,new T.ShaderMaterial({side:T.DoubleSide,uniforms:{lit},
     vertexShader:`
-      uniform vec3 lamps[3];attribute float site;attribute vec3 tint;varying vec3 color;
+      uniform float lit;attribute float segment;attribute vec3 tint;varying vec3 color;
       void main(){
-        color=tint.x==0.?lamps[int(site)]:tint;
+        color=tint.x==0.?(segment<lit?vec3(.32,1.,1.):vec3(.09,.19,.25)):tint;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,fragmentShader:'varying vec3 color;void main(){gl_FragColor=vec4(color,1.);}'
   })));
-  return lanes=>lanes.forEach((l,i)=>lamps[i].set(l.hp?.32:1,l.hp?1:.5,l.hp?1:.22));
+  return lanes=>{lit.value=lanes[0].hp};
 }
 
 export function miniature(renderer,land){

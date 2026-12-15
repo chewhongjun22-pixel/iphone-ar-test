@@ -51,7 +51,7 @@ const site = [
   'baylight/marina-view.webp', 'baylight/reach-view.webp',
   'baylight/miniature.js', 'baylight/water-view.js', 'baylight/marina-ground.webp', 'baylight/marina-table.bin',
   'baylight/maps.js', 'baylight/marina.js', 'baylight/skyline.js', 'baylight/marina-map.webp', 'baylight/marina-relief.png',
-  'baylight/game.js', 'baylight/display.js', 'baylight/style.css', 'baylight/fonts/Geist-Regular.woff2',
+  'baylight/game.js', 'baylight/festival.js', 'baylight/display.js', 'baylight/style.css', 'baylight/fonts/Geist-Regular.woff2',
   'baylight/fonts/Geist-SemiBold.woff2', 'baylight/fonts/GeistMono-Medium.woff2', 'baylight/fonts/OFL.txt',
   'index.html', 'classic.html', 'manifest.webmanifest', 'assets/dl01.svg', 'assets/marina.webp', 'data/marina.json',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

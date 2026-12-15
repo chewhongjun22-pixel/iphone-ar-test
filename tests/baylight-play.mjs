@@ -173,7 +173,7 @@ test('all five travelling units stay in shot on both maps, and leaving a ride re
     const rig=cameraRig({...land,height:()=>.00038});
     rig.resize(390,485);rig.update(0,.1);
     const home=rig.project(...land.sites[0]);
-    for(const card of hands[0])for(let lane=0;lane<3;lane++){
+    for(const card of hands[0])for(let lane=0;lane<land.sites.length;lane++){
       rig.toggle(true,lane,true);
       for(let i=0;i<=40;i++){
         rig.ride({lane,card,id:11,rank:1},i/40);
@@ -204,10 +204,10 @@ test('the C3 auto camera holds a moving piece, skips queued and nearly finished 
 });
 
 test('a ride orbits its current piece, shares the angle and eases back without turning the table',()=>{
-  const land={...festival,height:()=>.00038},unit={lane:1,id:3,card:2,rank:0};
+  const land={...festival,height:()=>.00038},unit={lane:0,id:3,card:2,rank:0};
   const [camera,remote]=[cameraRig(land),cameraRig(land)];
   for(const rig of [camera,remote]){
-    rig.resize(390,450);rig.toggle(true,1,true);
+    rig.resize(390,450);rig.toggle(true,0,true);
     rig.ride(unit,.37);rig.update(0,.03);
   }
   const before=camera.walk;
@@ -223,12 +223,12 @@ test('a ride orbits its current piece, shares the angle and eases back without t
   assert.equal(camera.walk.turn,0);
 });
 
-test('each Marina beacon stays in frame during the glide from a phone or desktop table',()=>{
+test('the floating stage stays in frame during the glide from a phone or desktop table',()=>{
   const land={...festival,height:()=>.00038};
   for(const [w,h] of [[390,437],[320,254],[760,305],[988,731]]){
     const rig=cameraRig(land);
     rig.resize(w,h);rig.frameGame(true);
-    for(let lane=0;lane<3;lane++){
+    for(let lane=0;lane<land.sites.length;lane++){
       rig.toggle(false,lane,true);rig.update(0,.02);
       rig.toggle(true,lane);
       const start=performance.now();

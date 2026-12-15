@@ -307,7 +307,7 @@ test('Changing maps preserves all five seats, drops old views and marks, and inv
   room.advance(then+90000);
   const done=room.snapshot(then+90000);
   assert.equal(done.phase,'results');
-  assert.deepEqual(replay(done.orders,done.game.tick),done.game);
+  assert.deepEqual(replay(done.orders,done.game.tick,null,done.map),done.game);
   room.command(host,{type:'rematch',heat:room.heat,swap:true},then+92000);
   assert.equal(room.phase,'lobby');assert.equal(room.map,'marina');assert.equal(room.round,2);
   assert.deepEqual(room.pilots.map(p=>p.team),before.players.map(p=>1-p.team));

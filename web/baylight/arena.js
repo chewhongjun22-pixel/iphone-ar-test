@@ -1,5 +1,6 @@
 import {loadReach,reachDetail,distance,clamp,toRad} from './reach.js';
-import {STEP,HEALTH,names,cards,fraction} from './game.js';
+import {STEP,maxLights,laneName,cards,fraction} from './game.js';
+import {isShow} from './festival.js';
 import {warm,cool,artReady,loadPieces} from './art.js';
 import {cameraRig,nextRide} from './camera.js';
 import {landscape,device} from './landscape.js';
@@ -105,6 +106,10 @@ export function arena(container,pick,share){
     el('unfollow').setAttribute('aria-label','Stop riding and return to table');
   }
   function tap(x,y,unit){
+    if(aim?.choosing){
+      if(!rig.ground&&!rig.transition)draw.place(hud.dockAt(x,y));
+      return;
+    }
     if(rider){view(false);return}
     if(unit){
       const current=state.phase==='playing'&&state.g.drones.find(d=>d.id===unit.id);
@@ -147,14 +152,14 @@ export function arena(container,pick,share){
     const auto=state.phase==='playing'&&!reduce.matches;
     const unit=auto&&!pinned&&!current&&nextRide(state.g,focus,featured);
     featured=unit?.id||0;
-    const key=JSON.stringify([focus,auto,...active.map(p=>[p.id,p.name])]);
+    const key=JSON.stringify([mapId,focus,auto,...active.map(p=>[p.id,p.name])]);
     if(key!==choices){
       choices=key;
-      source.replaceChildren(new Option('Auto',''),new Option(names[focus]+' · Beacon','beacon'),
+      source.replaceChildren(new Option('Auto',''),new Option(laneName(state.g,focus)+' · View','beacon'),
         ...active.map(p=>new Option(p.name,p.id)));
     }
     if(!pinned){
-      const label=current?.name||(unit?cards[unit.card].name+' · '+names[unit.lane]:names[focus]);
+      const label=current?.name||(unit?cards[unit.card].name+' · '+laneName(state.g,unit.lane):laneName(state.g,focus));
       txt(source.options[0],'Auto · '+label);
     }else txt(source.options[0],'Auto');
     if(source.value!==pinned)source.value=pinned;
@@ -186,7 +191,7 @@ export function arena(container,pick,share){
     }
     const subject=player?.view?.[4]||featured;
     const ride=subject&&g.drones.find(d=>d.id===subject);
-    const key=[table,w,h,focus,lastLamp,player?.id,player?.name,player?.view,subject,ride?Math.floor(time*3):''].join('/');
+    const key=[table,w,h,focus,phase,lastLamp,player?.id,player?.name,player?.view,subject,ride?Math.floor(time*3):''].join('/');
     if(key!==lastLens){
       lastLens=key;lensActor=player?.id;
       if(!ride||!detail.ground||detail.mount?.id!==ride.id)detail.toggle(!table,focus,true);
@@ -195,10 +200,11 @@ export function arena(container,pick,share){
         else if(player)detail.follow(player.view,1);
         else detail.visit(focus);
       }
+      detail.frameGame(land.marina&&(phase==='playing'||phase==='countdown'));
       lastShot=now;detail.update(now,1);
       scene.render(detail,g,inset);
-      const vista=land.vista?names[focus]+' · '+land.vista[focus]:names[focus];
-      const name=table?maps[mapId].name:player?.name||(ride?cards[ride.card].name+' · '+names[ride.lane]:vista);
+      const vista=laneName(g,focus)+(land.vista?' · '+land.vista[focus]:'');
+      const name=table?maps[mapId].name:player?.name||(ride?cards[ride.card].name+' · '+laneName(g,ride.lane):vista);
       txt('lensKind',table?'Shared table':featured?'Ride along':'First person');
       txt('lensTitle',name);
       lens.setAttribute('aria-label',table?'Return to table':player?'Follow '+name+' in first person':featured?'Ride '+name:'Step into '+name);
@@ -246,7 +252,7 @@ export function arena(container,pick,share){
     const moving=!who&&!rider&&input.step(now);
     const update=changed||rig.transition||moving;
     if(update){
-      rig.frameGame(!watching&&(state.phase==='countdown'||state.phase==='playing'));
+      rig.frameGame((!watching||land.marina)&&(state.phase==='countdown'||state.phase==='playing'));
       rig.update(now,dt);
       if(land.marina){
         // Edge arrows and floor labels trade places at the horizon.
@@ -330,7 +336,7 @@ export function arena(container,pick,share){
       if(globalThis.scheduler?.yield)await scheduler.yield();
       else await new Promise(resolve=>setTimeout(resolve,0));
       if(signal.aborted||!renderer)throw Error('Map changed');
-      if(!document.hidden&&!input?.busy&&!rig?.transition&&!aim)return;
+      if(!document.hidden&&!input?.busy&&!rig?.transition&&(!aim||aim.choosing))return;
       await afterPaint();
     }while(!signal.aborted);
     throw Error('Map changed');
@@ -464,7 +470,14 @@ export function arena(container,pick,share){
   function draw(g,phase,focus,side,paused=false,room){
     if(g.tick!==state?.g.tick||phase!==state?.phase||state?.lastTick!==g.tick)arrived=performance.now();
     if(room?.key!==state?.room?.key){
-      if(rider&&rig)view(false);
+      if(rig&&phase==='setup'&&state){
+        // Returning to the menu ends the ride, walk and custom zoom.
+        // A view chosen in setup still carries into the new match.
+        if(rig.ground||rig.transition)view(false);
+        rig.toggle(false,focus,true);
+        rig.reset(focus);
+        container.style.removeProperty('--markers');
+      }else if(rider&&rig)view(false);
       personal=[];stopFollowing();lastView='';pinned='';featured=0;
       if(rig)tool(false);
     }
@@ -473,22 +486,24 @@ export function arena(container,pick,share){
       if(phase==='playing'||phase==='countdown')loadPieces().then(()=>{dirty=true;request()});
     }
     if(phase!==state?.phase&&phase==='countdown')hint('');
-    if(rig?.ground&&focus!==state?.focus&&!following){rig.visit(focus);changed=true}
+    if(rig?.ground&&room.map===mapId&&focus!==state?.focus&&!following){rig.visit(focus);changed=true}
     if(room?.publish&&lastView&&!room.players.find(p=>p.id===room.id)?.view&&performance.now()-sentAt>900)lastView='';
     state={g,phase,focus,side,paused,room,lastTick:g.tick};
     if(room.map!==mapId&&phase!=='connecting')load(room.map);
-    const key=g.lanes.map(b=>Number(!!b.hp)).join('');
+    const key=isShow(g)?'stage/'+g.lanes[0].hp:g.lanes.map(b=>Number(!!b.hp)).join('');
     if(key!==lastLamp){changed=true;lastLamp=key}
     flags.forEach((flag,i)=>{
+      flag.hidden=!g.lanes[i];
+      if(flag.hidden)return;
       const hp=g.lanes[i].hp,active=focus===i;
-      const key=[hp,active].join('/');
+      const key=[mapId,hp,active].join('/');
       if(flag.dataset.key===key)return;
       flag.dataset.key=key;
       flag.setAttribute('aria-pressed',String(active));
-      flag.setAttribute('aria-label',names[i]+', '+(hp?hp+' of '+HEALTH+' lights':'flipped'));
+      flag.setAttribute('aria-label',laneName(g,i)+', '+(hp?hp+' of '+maxLights(g)+' lights':isShow(g)?'dark':'flipped'));
       flag.classList.toggle('claimed',!hp);
-      flag.querySelector('span').textContent=names[i];
-      flag.querySelector('i').style.setProperty('--health',(hp?hp/HEALTH:1)*100+'%');
+      flag.querySelector('span').textContent=laneName(g,i)+(isShow(g)?' · '+hp:'');
+      flag.querySelector('i').style.setProperty('--health',(hp?hp/maxLights(g):isShow(g)?0:1)*100+'%');
     });
     dirty=true;request();
   }
@@ -500,6 +515,12 @@ export function arena(container,pick,share){
     const hit=document.elementFromPoint(x,y);
     if(!hit||!container.contains(hit)||hit.closest('#navView,#walkPad,#mapCredit,#spot,#unfollow'))return;
     if(document.body.classList.contains('compactPlay')&&y<container.getBoundingClientRect().top+52)return;
+    if(isShow(state.g)&&cards[card].team){
+      if(rider||rig.ground||rig.transition)return;
+      const rect=canvas.getBoundingClientRect();
+      const pad=hud.dockAt(x-rect.left,y-rect.top,previous);
+      return pad===undefined?undefined:{lane:0,pad};
+    }
     if(rider)return {lane:state.focus};
     // While the view is travelling, only a labelled beacon is unambiguous.
     if(rig.transition){
@@ -513,8 +534,9 @@ export function arena(container,pick,share){
     if(value&&!aim){if(drawing)tool(false);else touch()}
     aim=value;
     flags.forEach((flag,i)=>{
-      flag.classList.toggle('dropTarget',aim?.lane===i&&aim.valid);
-      flag.classList.toggle('dropBlocked',aim?.lane===i&&!aim.valid);
+      const hover=aim?.lane===i&&!(isShow(state.g)&&aim.team);
+      flag.classList.toggle('dropTarget',hover&&aim.valid);
+      flag.classList.toggle('dropBlocked',hover&&!aim.valid);
     });
     dirty=true;request();
   };

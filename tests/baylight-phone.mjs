@@ -89,7 +89,7 @@ test('visiting the water and disposing a table restore its full geometry and lea
   assert.equal(disposed,1);assert.equal(a.geometry,g);assert.equal(b.geometry,g);
 });
 
-test('all three opening routes fit between the floating score and the camera controls after phone rotation',()=>{
+test('each map’s opening routes fit between the floating score and camera controls after phone rotation',()=>{
   for(const map of [festival,{sites,at,frame:1.13}]){
     const rig=cameraRig({...map,height:()=>.00038});
     rig.frameGame(true);
@@ -97,7 +97,7 @@ test('all three opening routes fit between the floating score and the camera con
       const old=rig.revision;
       rig.resize(width,height);rig.update(1,.016);
       assert.ok(rig.revision>old);
-      for(let lane=0;lane<3;lane++)for(let j=0;j<=40;j++){
+      for(let lane=0;lane<map.sites.length;lane++)for(let j=0;j<=40;j++){
         const [x,y,front]=rig.project(...map.at(lane,j/40),.003);
         assert.ok(front&&x>=12&&x<=width-12&&y>54&&y<height-52,
           JSON.stringify({map:map.marina?'marina':'reach',lane,width,height,x,y}));
@@ -109,7 +109,7 @@ test('all three opening routes fit between the floating score and the camera con
 test('a held stick travels the same distance at 10 and 60 Hz and still respects narrow banks',()=>{
   function walk(frames,step,openWater=()=>true){
     const rig=cameraRig({...festival,openWater,height:()=>.00038});
-    rig.resize(390,589);rig.toggle(true,1,true);
+    rig.resize(390,589);rig.toggle(true,0,true);
     rig.follow([0,0,0,0],1);
     for(let i=0;i<frames;i++)rig.move(1,0,step);
     rig.update(0,step);

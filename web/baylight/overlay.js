@@ -1,5 +1,6 @@
 import {clamp,lerp,tau,toRad,wrap,distance} from './reach.js';
-import {cards,names,fraction,pads,pace,reach,towerPad} from './game.js';
+import {cards,laneName,fraction,pads,pace,reach,towerPad} from './game.js';
+import {docks,dockName,dockFor,tools,validPad,gustAt,nextGust} from './festival.js';
 import {warm,cool,piece,bonus} from './art.js';
 import {silhouette} from './pieces.js';
 import {dropTarget} from './gestures.js';
@@ -22,7 +23,7 @@ const coast=densify(shore);
 
 export function overlay(canvas,land,flags,pad){
   const {sites,at}=land;
-  const flight=Array.from({length:3},(_,i)=>Array.from({length:81},(_,j)=>at(i,j/80)));
+  const flight=sites.map((_,i)=>Array.from({length:81},(_,j)=>at(i,j/80)));
   const zones=sites.map(([x,z],i)=>Array.from({length:61},(_,j)=>{
     const a=tau*j/60,r=land.marina?.049+.005*cos(6*a):.075+.007*cos(3*a+i)+.012*sin(a*4+i);
     return [x+cos(a)*r,z+sin(a)*r*.84];
@@ -154,7 +155,7 @@ export function overlay(canvas,land,flags,pad){
     const entries=sites.map(([x,z],i)=>{
       // At water level keep the labels on the water and leave the skyline clear.
       const below=ground&&land.marina;
-      const [ax,ay,front]=project(x,z,below?.0006:[.033,.042,.037][i]);
+      const [ax,ay,front]=project(x,z,below?.0006:land.marina?.042:[.033,.042,.037][i]);
       const edge=!front||ax<0||ax>w||ay>h||ay<0;
       const resting=phase==='lobby'||phase==='setup';
       const lift=ground?35:land.marina?compact?(resting?24:30):36:compact?30:43;
@@ -246,7 +247,7 @@ export function overlay(canvas,land,flags,pad){
   // Tower poses live beside their pad in world space. A minimum offset on
   // the table keeps a miniature clear of units passing in front of it.
   function towerPoint(i,id,pad,ground){
-    const f=pads[pad],[x,z]=at(i,f),[a,b]=at(i,f+.035);
+    const f=land.marina?docks[pad].at:pads[pad],[x,z]=at(i,f),[a,b]=at(i,f+.035);
     const angle=atan2(a-x,z-b),side=id===3?-1:1;
     const offset=side*(land.marina?.043:.061);
     const p=[x+offset*cos(angle),z+offset*sin(angle)];
@@ -259,19 +260,19 @@ export function overlay(canvas,land,flags,pad){
   function towers(rig,g,t,ground){
     for(const [i,b] of g.lanes.entries()){
       if(!b.hp)continue;
-      for(const id of [3,4]){
-        const card=cards[id],tower=b[card.key];
+      for(const [index,tower] of (b.stations||[b.pulse,b.prism]).entries()){
         if(!tower)continue;
+        const id=tower.card??(3+index),card=cards[id];
         const slot=tower.pad??1,[x,y,ok,p]=towerPoint(i,id,slot,ground);
         const range=ground?Math.hypot(rig.walk.x-p[0],rig.walk.z-p[1]):0;
         if(!ok||x<0||x>w||y<0||y>h||range>.75)continue;
         const s=ground?clamp(.013*h*rig.camera.projectionMatrix.elements[5]/range,16,Math.min(w*.16,h*.19,104)):
           mobileSize()*(tower.level===2?40:34);
-        const [fx,fy]=project(...at(i,pads[slot]),.003);
+        const [fx,fy]=project(...at(i,b.stations?docks[slot].at:pads[slot]),.003);
         if(!ground){
           path([[x,y],[fx,fy]],'#10222c',3);path([[x,y],[fx,fy]],cool,1.4);
           circle(x,y,s*.44,'#092234d9','#caffff78',1);
-          ring(x,y,s*.44,(tower.until-t)/card.life,cool);
+          ring(x,y,s*.44,(tower.until-t)/(b.stations?tools[id].life:card.life),cool);
         }else{
           halo(x,y,s*.66,cool);
           const [a,b,front]=project(...p,.001);
@@ -284,7 +285,7 @@ export function overlay(canvas,land,flags,pad){
         if(tower.level===2){
           for(const a of [-1,1])circle(x+a*3,y+s*.31,2.5,bonus,ink,.9);
         }
-        const flash=g.effects.findLast(e=>e.lane===i&&e.kind===card.key);
+        const flash=g.effects.findLast(e=>e.lane===i&&e.kind===card.key&&(!b.stations||e.pad===slot));
         const age=flash?(t-flash.t)/5:2;
         if(age<1&&!reduce.matches){
           const unit=g.drones.find(d=>d.id===flash.unit);
@@ -301,18 +302,82 @@ export function overlay(canvas,land,flags,pad){
       }
     }
   }
+  // Snap to the displayed ribbon, including after an orbit or pan. Prefer
+  // the marker itself when a foreshortened bend is close to another dock.
+  function dockAt(x,y,previous){
+    const line=routes[0];
+    if(!land.marina||!line||x<0||y<0||x>w||y>h)return;
+    let best=compact?34:41,index=-1;
+    for(let j=0;j<line.length;j++){
+      const [u,v,visible]=line[j];
+      if(!visible)continue;
+      const dist=Math.hypot(u-x,v-y);
+      if(dist<best){best=dist;index=j}
+    }
+    if(index<0)return;
+    let closest=17,pad=dockFor(index/80);
+    for(const [i,d] of docks.entries()){
+      const [u,v]=line[round(d.at*80)];
+      const dist=Math.hypot(x-u,y-v);
+      if(dist<closest){closest=dist;pad=i}
+    }
+    const last=previous?.pad;
+    if(closest===17&&validPad(last)&&Math.abs(index/80-docks[last].at)<.138)return last;
+    return pad;
+  }
+  function festivalRoute(base,b,t,aim){
+    const radius=compact?8.5:10;
+    function range(card,pad,tint){
+      const r=tools[card].radius,f=docks[pad].at;
+      if(!r)return;
+      const line=base.slice(max(0,round(80*(f-r))),1+round(80*(f+r)));
+      path(line,tint+'56',15);path(line,tint,3);
+      for(const [x,y] of [line[0],line.at(-1)])circle(x,y,3,ink,tint,1.5);
+    }
+    if(b.frost)range(7,b.frost.pad,'#86d9ff');
+    if(aim&&validPad(aim.pad))range(aim.card,aim.pad,aim.valid?cool:'#ff837e');
+    if(gustAt(t)&&!reduce.matches){
+      for(let j=0;j<3;j++){
+        const k=round(73*((t*.088+j/3)%1));
+        const [x,y]=base[k],[u,v]=base[k+4],a=atan2(v-y,u-x);
+        for(const side of [-1,1]){
+          const dx=side*sin(a)*6,dy=-side*cos(a)*6;
+          path([[x+dx,y+dy],[u+dx,v+dy]],'#fff2aacc',1.5);
+        }
+      }
+    }
+    for(const [i,d] of docks.entries()){
+      const [x,y,front]=base[round(d.at*80)];
+      if(!front)continue;
+      const selected=aim?.pad===i,shield=b.shield?.pad===i,frost=b.frost?.pad===i;
+      const blocked=selected?!aim.valid:aim?.choosing&&!(aim.open&(1<<i));
+      const r=selected?radius+6:aim?radius+3:radius;
+      const tint=blocked?'#ff9480':shield?bonus:frost?'#90dfff':cool;
+      if(selected||shield||frost)circle(x,y,r+5,tint+'44',tint+'8c',1.3);
+      if(shield)ring(x,y,r+4,(b.shield.until-t)/tools[5].life,bonus,2.5);
+      if(frost)ring(x,y,r+2,(b.frost.until-t)/tools[7].life,'#9ddfff',2.5);
+      circle(x,y,r,selected?tint:ink,selected?white:aim||shield||frost?tint:'#d4ffffce',aim?1.8:1.1);
+      text(String(i+1),x,y+.3,aim?14:11,selected?'#071923':blocked?tint:white);
+      if(shield&&!aim){
+        const [a,l]=base[round(d.at*80)-2],[u,v]=base[round(d.at*80)+2];
+        const angle=atan2(v-l,u-a),dx=sin(angle)*19,dy=-cos(angle)*19;
+        for(const s of [1,-1])path([[x+s*dx*.55,y+s*dy*.55],[x+s*dx,y+s*dy]],bonus,3);
+      }
+    }
+  }
   function table(rig,{g,focus,phase},t,aim){
     const play=phase==='playing';
     if(!land.marina)path(outline,warm+'c9',1,'#ed54282c',[6,4]);
     for(let i=0;i<flight.length;i++){
-      const selected=aim?aim.lane===i:focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
+      const local=land.marina&&aim?.team;
+      const selected=aim&&!local?aim.lane===i:focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
       const base=routes[i],zone=gardens[i];
       path(zone,rgb+(selected?'ed':'a0'),selected?1.4:.95,rgb+(selected?'38':'1d'));
       const active=!!b.hp&&(!!aim||play);
       const paceNow=pace(b,t),frozen=paceNow===0,rush=paceNow===2;
-      const accent=aim?(selected&&!aim.valid?'#ff837e':aim.team?cool:warm):frozen?'#84e7ff':rush?bonus:'#ffedd3';
-      const focusPath=!!aim&&selected;
-      if(active&&(aim||frozen||rush)){
+      const accent=aim&&!local?(selected&&!aim.valid?'#ff837e':aim.team?cool:warm):frozen?'#84e7ff':rush?bonus:'#ffedd3';
+      const focusPath=!!aim&&selected&&!local;
+      if(active&&(aim&&!local||frozen||rush)){
         path(base,accent+(selected||!aim?'76':'42'),focusPath?20:11);
         path(base,accent+(selected||!aim?'da':'74'),focusPath?7:4);
       }
@@ -337,7 +402,7 @@ export function overlay(canvas,land,flags,pad){
       if(land.marina&&b.hp){
         const a=atan2(base[6][1]-oy,base[6][0]-ox);
         const s=mobileSize()*(focusPath?1.18:selected?1:.86);
-        const fill=b.frost||aim?.team?cool:'#ffaa67';
+        const fill=rush?bonus:'#ffaa67';
         c.save();c.translate(ox,oy);c.rotate(a);c.scale(s,s);
         path([[8,0],[-6,-6],[-3,0],[-6,6],[8,0]],'#0a2034',1.5,fill);
         c.restore();
@@ -353,7 +418,7 @@ export function overlay(canvas,land,flags,pad){
         circle(ox,oy,3,'',warm);
         path([[ox,oy-high-3],[ox+4,oy-high+3],[ox-4,oy-high+3]],null,0,warm);
       }
-      if(b.shield){
+      if(b.shield&&!land.marina){
         const dome=zones[i].map(([x,z])=>[lerp(sites[i][0],x,1.26),lerp(sites[i][1],z,1.26)]);
         path(curve(dome,.009),cool,2.1,'#58eaff4f',[5,1.5]);
       }
@@ -362,7 +427,8 @@ export function overlay(canvas,land,flags,pad){
         const radius=(compact?9:12)+(reduce.matches?0:2*Math.sin(t*.36));
         circle(p[0],p[1],radius,'',focusPath?accent:white,focusPath?3:1.15);
       }
-      if(aim&&b.hp&&cards[aim.card].period){
+      if(land.marina&&active)festivalRoute(base,b,t,local?aim:null);
+      if(!land.marina&&aim&&b.hp&&cards[aim.card].period){
         for(const f of pads){
           const [u,v]=project(...at(i,f),.003);
           circle(u,v,selected?5:3,ink,cool,1.4);
@@ -378,6 +444,7 @@ export function overlay(canvas,land,flags,pad){
   function placement(rig,g,aim){
     if(!aim||aim.lane===undefined||rig.blend>.69)return;
     const {lane,card,team,valid,pad}=aim,cost=cards[card],b=g.lanes[lane];
+    if(land.marina&&team&&(!validPad(pad)||!cost.period))return;
     const col=!valid?'#ff837e':team?cool:warm;
     const [x,y]=cost.period?towerPoint(lane,card,towerPad(b,cost,pad),false):
       project(...at(lane,team?card===5?1:.51:0),.003);
@@ -389,7 +456,7 @@ export function overlay(canvas,land,flags,pad){
     c.restore();
   }
   function bursts(g,t){
-    for(let i=0;i<3;i++){
+    for(let i=0;i<g.lanes.length;i++){
       const effects=g.effects.filter(e=>e.lane===i);
       const latest=effects.findLast(e=>['flip','hit','blocked','caught'].includes(e.kind));
       for(const e of effects){
@@ -404,7 +471,7 @@ export function overlay(canvas,land,flags,pad){
         sparks(u,v,tint,age,big?65:30,big?17:9);
         if(e===latest){
           const n=effects.filter(p=>p.kind===e.kind).reduce((a,s)=>a+s.amount,0);
-          const word=({flip:'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'+'+n})[e.kind];
+          const word=({flip:land.marina?'DARK':'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'+'+n})[e.kind];
           const half=word.length*3.7+5;
           const y=v+24+(reduce.matches?0:age*9);
           c.fillStyle=ink;c.fillRect(u-half,y-9,half*2,18);
@@ -417,7 +484,7 @@ export function overlay(canvas,land,flags,pad){
   // A fan of water follows each garden's activity. Use match time, so
   // C3, the player and a scrubbed replay see the same arc and colour.
   function fountain(i,g,t,range){
-    if(reduce.matches||range<.075||range>.56)return;
+    if(reduce.matches||!g.lanes[i].hp||range<.075||range>.56)return;
     const event=g.effects.findLast(e=>e.lane===i&&['hit','flip','caught','blocked','shield'].includes(e.kind));
     const age=event?clamp((t-event.t)/12,0,1):1;
     const pulse=sin(age*Math.PI);
@@ -445,13 +512,40 @@ export function overlay(canvas,land,flags,pad){
   function field(rig,{g,focus,phase},t){
     const play=phase==='playing';
     const p=rig.walk;
+    if(land.marina&&play){
+      const b=g.lanes[0];
+      if(!reduce.matches&&gustAt(t)){
+        // The sparse shower is clocked with the match, including when a
+        // spectator rewinds. Keep it behind the controls and moving pieces.
+        const [from,to]=nextGust(t);
+        c.save();c.globalAlpha=min(1,(t-from)/5,(to-t)/5);
+        c.fillStyle='#09294326';c.fillRect(0,0,w,h);
+        c.beginPath();
+        for(let k=0;k<min(86,w/9);k++){
+          const spread=.7+(k%7)/12;
+          const x=((k*.7284+t*.019*spread)%1)*w,y=((k*.5379+t*.163*spread)%1)*h;
+          c.moveTo(x,y);c.lineTo(x+4*spread,y+16*spread);
+        }
+        c.strokeStyle='#e0f7ff66';c.lineWidth=1;c.stroke();c.restore();
+      }
+      for(const [id,e] of [[5,b.shield],[7,b.frost]]){
+        if(!e)continue;
+        const [x,z]=at(0,docks[e.pad].at);
+        const [u,v,ok]=project(x,z,.011);
+        if(!ok||u<-40||v<-40||u>w+40||v>h+40)continue;
+        const size=clamp(h*.017/Math.hypot(p.x-x,p.z-z),20,70);
+        circle(u,v,size*.47,ink);
+        ring(u,v,size*.47,(e.until-t)/tools[id].life,id===5?bonus:cool,2);
+        piece(c,id,u,v,size);
+      }
+    }
     for(const [i,[x,z]] of sites.entries()){
       const lane=g.lanes[i],color=lane.hp?cool:warm;
-      const [cx,cy,front]=project(x,z,[.0237,.0307,.0257][i]);
+      const [cx,cy,front]=project(x,z,land.marina?.0307:[.0237,.0307,.0257][i]);
       const r=Math.hypot(p.x-x,p.z-z);
       if(!front||r>.59||cx<0||cx>w||cy<0||cy>h)continue;
       const radius=clamp(h*.003/r,3,44);
-      if(!pad||focus===i||r<.19){
+      if((!land.marina||lane.hp)&&(!pad||focus===i||r<.19)){
         const glow=c.createRadialGradient(cx,cy,0,cx,cy,radius*1.85);
         glow.addColorStop(0,'#ffffffef');glow.addColorStop(.18,color+'aa');glow.addColorStop(1,color+'00');
         circle(cx,cy,radius*1.85,glow);
@@ -462,7 +556,7 @@ export function overlay(canvas,land,flags,pad){
       if(land.marina)fountain(i,g,t,r);
       // The lantern glows at the same world point from every viewing angle.
       // Shield and arrival rings follow it as the player walks past.
-      if(lane.shield){
+      if(lane.shield&&!land.marina){
         const s=clamp(Math.abs(by-cy)*1.24,16,h*.7);
         const glow=c.createRadialGradient(bx,by,s*.1,bx,by,s);
         glow.addColorStop(0,cool+'02');glow.addColorStop(.86,cool+'19');glow.addColorStop(1,cool+'58');
@@ -498,7 +592,7 @@ export function overlay(canvas,land,flags,pad){
     c.translate(u,y);c.transform(1,angle<-.33?.028:-.028,0,1,0,0);
     c.fillStyle='#101b20b5';c.fillRect(0,0,width,height);
     c.fillStyle=tone;c.fillRect(0,height-2,width*life,2);
-    text(names[focus].toUpperCase(),10,12,10,tone,'left');
+    text((land.marina&&validPad(event.pad)?dockName(event.pad):laneName(g,focus)).toUpperCase(),10,12,10,tone,'left');
     text(event.text,10,height-15,compact?11:13,white,'left');
     c.restore();
   }
@@ -516,7 +610,7 @@ export function overlay(canvas,land,flags,pad){
       const width=ground?clamp(.5*h*rig.camera.projectionMatrix.elements[5]*size/max(.015,range),14,min(w*.36,h*.52)):
         scale*([34,23,42,0,0,0,36,0,26][id]);
       const foot=project(...pos);
-      const frozen=!!g.lanes[d.lane].frost,rush=g.lanes[d.lane].boost>g.tick&&!frozen;
+      const speed=pace(g.lanes[d.lane],g.tick,d),frozen=speed===0,rush=speed===2;
       const hue=frozen?cool:id===8||rush?bonus:warm;
       const stride=reduce.matches?0:[1,0,-1,0][Math.floor(f*(id===8?48:30))%4];
       if(rig.solidRide===d.id)continue;
@@ -646,10 +740,10 @@ export function overlay(canvas,land,flags,pad){
     if(ground){
       if(state.phase==='playing'&&!aim&&!rig.walk.ride)callout(rig,state.g,state.focus,t);
       if(!rig.walk.ride&&(!phone||h>385))bearing(rig);
-      mini(rig,state.g,t,stick,marks,players);
+      if(!aim?.choosing)mini(rig,state.g,t,stick,marks,players);
     }
   }
-  return {resize,render,unitAt(x,y){
+  return {resize,render,dockAt,unitAt(x,y){
     let best=Infinity,unit;
     for(const p of hits){
       const dist=Math.hypot(p.x-x,p.y-y);
