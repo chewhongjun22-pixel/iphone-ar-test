@@ -171,13 +171,15 @@ export function cameraRig(land){
     const subject=mount||walk,wx=subject.x,wz=subject.z;
     const groundY=land.height(walk.x,walk.z);
     eyeHeight=Math.max(groundY-.0006,lerp(eyeHeight,groundY,1-Math.exp(-30*dt)));
-    // Ease the last part of the descent to human height. Move the look
-    // direction toward the horizon only after clearing the near ridge.
+    // Approach along the new view's heading. Turning in place while
+    // descending in the old direction used to point past the table rim.
     const t=blend,drop=(1-t)**(land.marina?1.28:2);
-    const px=lerp(orbit.x-Math.sin(heading)*(cos*d-margin),wx,t),pz=lerp(orbit.z+Math.cos(heading)*(cos*d-margin),wz,t);
-    const py=Math.max(land.marina?eye:land.height(px,pz)+eye,lerp(mount?.y??eyeHeight+eye,-sin*d-.065,drop));
-    const horizon=lerp(pitch,subject.pitch,t*t);
     const yaw=heading+wrap(subject.heading-heading)*t;
+    const sweep=land.marina?yaw:heading;
+    const reach=(cos*d-margin)*(land.marina?drop:1-t);
+    const px=lerp(orbit.x,wx,t)-Math.sin(sweep)*reach,pz=lerp(orbit.z,wz,t)+Math.cos(sweep)*reach;
+    const py=Math.max(land.marina?eye:land.height(px,pz)+eye,lerp(mount?.y??eyeHeight+eye,-sin*d-.065,drop));
+    const horizon=lerp(pitch,subject.pitch,land.marina?t*t*t:t*t);
     camera.position.set(px,py,pz);
     camera.rotation.set(horizon,-yaw,0,'YXZ');
     const fov=land.marina?clamp(62/Math.sqrt(aspect),46,75):clamp(77/Math.sqrt(aspect),57,84);

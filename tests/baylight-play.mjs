@@ -222,3 +222,26 @@ test('a ride orbits its current piece, shares the angle and eases back without t
   camera.ride({...unit,id:12},.37);camera.update(0,.03);
   assert.equal(camera.walk.turn,0);
 });
+
+test('each Marina beacon stays in frame during the glide from a phone or desktop table',()=>{
+  const land={...festival,height:()=>.00038};
+  for(const [w,h] of [[390,437],[320,254],[760,305],[988,731]]){
+    const rig=cameraRig(land);
+    rig.resize(w,h);rig.frameGame(true);
+    for(let lane=0;lane<3;lane++){
+      rig.toggle(false,lane,true);rig.update(0,.02);
+      rig.toggle(true,lane);
+      const start=performance.now();
+      let previous;
+      for(let i=0;i<=54;i++){
+        rig.update(start+i*20,.02);
+        const [x,y,ok]=rig.project(...land.sites[lane],.009);
+        assert.ok(ok&&x>0&&x<w&&y>0&&y<h,'glide left the bay');
+        const point=[x/w,y/h];
+        if(previous)assert.ok(distance(previous,point)<.05,'abrupt camera movement');
+        previous=point;
+      }
+      assert.equal(rig.transition,false);
+    }
+  }
+});
