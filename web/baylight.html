@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="theme-color" content="#12171a">
   <meta name="robots" content="noindex">
   <title>Baylight · Skyport</title>
   <link rel="icon" href="icons/icon.svg">
@@ -11,7 +11,12 @@
   <link rel="stylesheet" href="baylight/style.css">
   <link rel="modulepreload" href="baylight/game.js">
   <link rel="modulepreload" href="baylight/arena.js">
-  <link rel="modulepreload" href="baylight/art.js">
+  <script type="importmap">
+    {"imports":{"three":"./vendor/three.module.js","three/addons/utils/BufferGeometryUtils.js":"./vendor/BufferGeometryUtils.js"}}
+  </script>
+  <link rel="modulepreload" href="vendor/three.module.js">
+  <link rel="preload" as="image" href="baylight/reach.webp">
+  <link rel="preload" as="image" href="baylight/relief.png">
   <script type="module" src="baylight/app.js"></script>
 </head>
 <body>
@@ -30,7 +35,7 @@
   </header>
 
   <main>
-    <section id="stage" aria-label="Beacon map">
+    <section id="stage" aria-label="Kestrel Reach, shared 3D map">
       <div id="score" hidden>
         <div class="points atk"><i data-icon="dart"></i><span>Attack</span><b id="flipped">0</b><small>flipped</small></div>
         <div id="round"><span id="wave">Wave 1 / 3</span><time id="clock">1:12</time></div>
@@ -39,10 +44,28 @@
       </div>
       <div id="field">
         <canvas id="sea" aria-hidden="true"></canvas>
-        <canvas id="motion" aria-hidden="true"></canvas>
+        <canvas id="motion" aria-label="Drag to turn, pinch or scroll to zoom. Tap terrain for a closer look."></canvas>
+        <div id="loading" role="status"><b>Kestrel Reach</b><span>Preparing terrain…</span></div>
+        <div id="mapTitle" aria-hidden="true"><small>Baylight</small>Kestrel Reach</div>
         <button class="beacon" aria-pressed="false"><span>Pearl</span><i></i><em hidden></em></button>
         <button class="beacon" aria-pressed="false"><span>Bloom</span><i></i><em hidden></em></button>
         <button class="beacon" aria-pressed="false"><span>Crown</span><i></i><em hidden></em></button>
+        <div id="spot" hidden>
+          <button id="enterHere" data-icon="walk">Step in</button>
+          <button id="placePin" data-icon="pin" aria-label="Mark this spot"></button>
+        </div>
+        <div id="navView" role="group" aria-label="Map view" hidden>
+          <div id="views">
+            <button id="table" aria-pressed="true" data-icon="table">Table</button>
+            <button id="fieldView" aria-pressed="false" data-icon="walk">First person</button>
+          </div>
+          <button id="draw" class="icon" aria-pressed="false" data-icon="pencil" aria-label="Draw on the map" title="Draw on the map"></button>
+          <button id="clearMark" class="icon" data-icon="undo" aria-label="Clear my mark" title="Clear my mark" hidden></button>
+          <button id="resetView" class="icon" data-icon="home" aria-label="Recenter view" title="Recenter view"></button>
+        </div>
+        <button id="walkPad" hidden aria-label="Drag to walk. You can also use arrow keys." title="Drag to walk"></button>
+        <button id="unfollow" hidden></button>
+        <div id="tip" hidden></div>
         <div id="announce" hidden role="status"><strong></strong><span></span></div>
         <div id="notice" hidden role="status"></div>
         <div id="ticker" hidden></div>
@@ -50,16 +73,19 @@
     </section>
 
     <aside id="panel" aria-label="Game controls">
+      <div id="feedView" hidden>
+        <button id="lens" aria-label="Open first-person view">
+          <canvas id="inset" width="512" height="288"></canvas>
+          <canvas id="insetOverlay" width="512" height="288"></canvas>
+          <span><small id="lensKind">First person</small><b id="lensTitle"></b></span><i data-icon="expand"></i>
+        </button>
+        <select id="source" aria-label="First-person preview" title="Choose a player or the selected beacon" hidden></select>
+      </div>
       <section id="intro" class="stack">
-        <div class="heading"><h2>Pick a side</h2><span class="tag">Tower defence</span></div>
+        <div class="heading"><h2>Choose a side</h2><span class="tag">Tower defence</span></div>
         <div class="seg" id="roles" role="group" aria-label="Choose a side">
           <button id="attack" data-icon="dart" aria-pressed="true">Attack</button>
           <button id="defend" data-icon="shield" aria-pressed="false">Defence</button>
-        </div>
-        <div id="pieces" aria-hidden="true">
-          <figure><canvas></canvas><figcaption></figcaption></figure>
-          <figure><canvas></canvas><figcaption></figcaption></figure>
-          <figure><canvas></canvas><figcaption></figcaption></figure>
         </div>
         <p id="mission">Send light drones to turn two beacons amber.</p>
         <div class="row">
@@ -69,7 +95,7 @@
         <a id="watchLink" class="textLink" target="_blank" rel="noopener" href="/c3/baylight">Watch on C3 <i data-icon="arrow"></i></a>
       </section>
       <section class="stack" id="waiting" hidden>
-        <div class="heading"><h2 id="waitingTitle">Invite players</h2><span class="tag" id="count">0 / 5</span></div>
+        <div class="heading"><h2 id="waitingTitle">Invite players</h2><button id="crewToggle" aria-controls="participants" aria-expanded="false"><span id="count">0 / 5</span></button></div>
         <div id="quick" hidden>
           <div id="quickQR"></div>
           <div><strong id="quickCode"></strong><p>Scan to play or enter the room code in Baylight.</p>
@@ -94,7 +120,7 @@
           <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
           <button class="card"><canvas></canvas><b></b><span></span><em></em><i></i></button>
         </div>
-        <p id="coach">Tap a lane, then a card.</p>
+        <p id="coach">Tap a beacon, then a card.</p>
       </section>
 
       <section id="watching" class="stack" hidden>
@@ -166,7 +192,7 @@
       <button id="join" class="primary">Join room</button>
       <button id="create">Create a room</button>
       <p id="joinInfo">Up to five players. Each side shares its charge.</p>
-      <small id="privacy">People with the code can see your player name and plays.</small>
+      <small id="privacy">Everyone in the room can see your name, plays, map marks and in-game viewpoint.</small>
     </div>
   </dialog>
   <dialog id="invite" aria-labelledby="shareTitle">
@@ -183,9 +209,12 @@
   <dialog id="rules" aria-labelledby="ruleTitle">
     <div class="heading"><h2 id="ruleTitle">How to play</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
     <p>Three waves. 72 seconds. Drones in flight get to land after time runs out. Each beacon starts with five blue lights.</p>
-    <p><b>Tap a lane, then a card.</b> Your team shares ten charge. It refills faster each wave. You can play once a second. Dots by a beacon show which lane your teammates selected.</p>
+    <p><b>Tap a beacon, then a card.</b> Your team shares ten charge. It refills faster each wave. You can play once a second. Dots show your teammates’ choices.</p>
+    <p><b>Explore together.</b> Drag the table to turn it. Pinch or scroll to zoom. Tap the land to step in or mark a spot. Use the pencil to draw a line. Each new mark replaces your last one.</p>
+    <p><b>First person.</b> Drag to look around and steer with the round map or arrow keys. Tap another beacon to visit it. Table brings you back.</p>
+    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Marks and viewpoints are live only.</p>
     <div id="guide"></div>
-    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select lanes. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play cards.</p>
+    <p class="keys">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> play cards.</p>
     <button id="got" class="primary">Got it</button>
   </dialog>
   <dialog id="confirm" aria-labelledby="leaveTitle">

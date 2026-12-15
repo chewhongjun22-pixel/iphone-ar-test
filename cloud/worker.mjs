@@ -158,7 +158,9 @@ export class RaceHub extends DurableObject {
     if(!this.game)return this.reject(ws,'This room has closed.');
     const message=this.game.command(a,m,now);
     if(message)say(ws,{type:'error',message});
-    if(this.game.revision!==this.revision)this.sync(now,true);
+    const viewChanged=this.game.viewChanged;
+    if(viewChanged)this.game.viewChanged=false;
+    if(this.game.revision!==this.revision||viewChanged&&!this.game.active)this.sync(now,true);
   }
   drop(ws,now,leave=false){
     const actor=this.clients.get(ws);

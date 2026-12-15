@@ -8,7 +8,11 @@ Tour Marina Bay or race through seven gates with up to four friends. The browser
 
 During a floating light festival, Attack wants two amber beacons. Defence wants at least two blue beacons when the last drone lands. Each beacon has five lights. An amber beacon stays amber for the round. The three waves last 24 seconds each. Your team starts with seven charge and can store ten. Charge builds faster each wave. After 72 seconds Attack stops launching, but Defence can still stop drones in flight.
 
-Tap a lane and then one card. Dots on a beacon show teammates’ selections. Players on a team share the same charge and each player has a one-second cooldown. A keyboard can use **A**, **S**, **D** to select lanes and **1**, **2**, **3** for cards.
+Start on the shared table. Drag to turn, pinch or scroll to zoom, and use the corner-bracket button to recenter. Tap a beacon, then choose **First person** to visit it. Tap other land and choose **Step in** to start there. Drag the scene to look and steer with the round map or the arrow keys. **Table** returns to your previous angle and zoom.
+
+Use the pencil to sketch or tap for a ring. In a room, each player and the C3 host can keep one mark on the map at a time. Undo clears yours. Guests can make private annotations. A fresh round clears shared marks. On smaller phones, tap the team count to show or hide the roster.
+
+Tap a beacon and then one card. Dots on a beacon show teammates’ selections. Players on a team share the same charge and each player has a one-second cooldown. A keyboard can use **A**, **S**, **D** to select lanes and **1**, **2**, **3** for cards.
 
 | Attack | Charge | Defence | Charge |
 | --- | ---: | --- | ---: |
@@ -18,11 +22,11 @@ Tap a lane and then one card. Dots on a beacon show teammates’ selections. Pla
 
 Play Pulse or Prism twice in a lane to upgrade that tower. The second play refreshes its timer. A level two tower can be renewed when 2.5 seconds remain. Shields protect the beacon at the end of the lane.
 
-The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a lane to see incoming drones and active defences. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
+The [C3 board](https://chewhongjun.com/c3/baylight) and [mobile board](https://chewhongjun.com/ar/baylight.html) use the same room code. A spectator uses no player seat. On a wide display, **Projector view** puts the table and a first-person view side by side. Choose a player or the selected beacon from the name below the preview. Tap the preview to swap the views. **Follow** in Teams also opens a player's view. Drag to look away, or tap **Table** to go back. Each player controls their own view. C3 shows both charge banks, player lanes, beacon ownership and server-confirmed moves. Select a lane to see incoming drones and active defences. Choose **Replay** to scrub the full round, or select a highlight to start just before that play. Replay controls only affect your own view.
 
 The host and first connected player can start a round and offer a rematch. A dropped connection holds its seat for 20 seconds. If everyone on one team drops during play, a CPU plays for them until someone returns. When a player leaves the countdown the room goes back to ready checks. Mid-round arrivals can watch on C3.
 
-Use a nickname. Anyone with the code can watch player names, choices and the result. The Worker keeps the current round’s accepted choices for replay until the room resets. The room expires after 30 minutes without connections. Practice stays on the device. The iPhone app opens the online board in WebKit and accepts invitations in the form `skyport-bay://baylight?room=ABC123`.
+Use a nickname. Anyone with the code can see player names, choices, map drawings, in-game viewpoints and the result. Viewpoints are positions inside a fictional game. The room receives no device camera frames, GPS or motion data. Drawings and viewpoints are excluded from replay. The Worker keeps the current round’s accepted choices for replay until the room resets. The room expires after 30 minutes without connections. Practice stays on the device. The iPhone app opens the online board in WebKit and accepts invitations in the form `skyport-bay://baylight?room=ABC123`.
 
 ## Live races on Cloudflare
 

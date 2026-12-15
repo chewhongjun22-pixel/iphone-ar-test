@@ -1,10 +1,11 @@
 import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js';
 import {inviteQR} from '../skyport/invite.js';
-import {STEP,LAST,names,sides,cards,state,denied,dispatch,step,cpu,replay} from './game.js';
-import {arena,drawCard} from './arena.js';
+import {STEP,LAST,names,sides,state,denied,dispatch,step,cpu,replay} from './game.js';
+import {arena} from './arena.js';
 import {initUI,el,txt,show,icon,label,pressed,chime,notice} from './ui.js';
 import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,stamp} from './display.js';
 
+const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px)');
 const watch=location.pathname.startsWith('/c3/');
 const params=new URLSearchParams(location.search);
 const native=params.get('app')==='ios';
@@ -25,7 +26,11 @@ if(watch)document.title='Baylight · Skyport C3';
 show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch);show('title',!watch);
 
 el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
-const draw=arena(el('field'),choose);
+const draw=arena(el('field'),choose,send);
+el('roster').addEventListener('click',event=>{
+  const button=event.target.closest('.follow');
+  if(button)draw.follow(button.dataset.id);
+});
 function choose(lane){
   if(focus!==lane)chime('select');
   focus=lane;render();
@@ -41,10 +46,6 @@ function chooseTeam(t){
   team=t;
   pressed('attack',!t);pressed('defend',!!t);
   txt('mission',lesson[t]);
-  [...el('pieces').children].forEach((figure,i)=>{
-    drawCard(figure.firstElementChild,t*3+i);
-    txt(figure.lastElementChild,cards[t*3+i].name);
-  });
   if(phase==='setup')draw(game,phase,focus,team);
 }
 function urlRoom(value){
@@ -97,7 +98,7 @@ function linkState(status){
   txt('connection',status==='live'?'Live':status==='connecting'?'Connecting':'Reconnecting…');
   el('connection').classList.toggle('retry',status!=='live');
   if(status==='retry'){pending=false;notice('Reconnecting to your room…')}
-  if(status==='live'){notice('');if(watch)linkGames('baylight',code)}
+  if(status==='live'){notice('');draw.reconnected();if(watch)linkGames('baylight',code)}
 }
 function join(value,create=false){
   if(!validCode(value))return;
@@ -143,7 +144,8 @@ function send(type,extra={}){
   return false;
 }
 function localMatch(t){
-  clearSession();solo=true;phase='countdown';urlRoom('');
+  const selected=focus;
+  clearSession();focus=selected;solo=true;phase='countdown';urlRoom('');
   team=t;
   const start=performance.now()+3000,seed=crypto.getRandomValues(new Uint16Array(1))[0];
   const first={id:'me',name:'You',online:true,ready:true,team,focus};
@@ -193,7 +195,7 @@ function receive(s,id){
   game=s.game;
   if(s.startAt!==lastStart||phase==='lobby'){
     lastStart=s.startAt;observed=lastCount=0;pending=false;
-    if(phase==='lobby'){hidePop();projector(false);focus=1}
+    if(phase==='lobby'&&previous!==phase){hidePop();projector(false);focus=1;roster(!compactRoster.matches)}
     else if(me?.focus>=0)focus=me.focus;
   }
   if(phase==='playing'&&previous!=='playing'){
@@ -248,7 +250,10 @@ function pop(title,desc,ms){
 }
 function projector(enabled){
   document.body.classList.toggle('projector',enabled);
+  draw.refresh();
   pressed('screen',enabled);icon(el('screen'),enabled?'shrink':'expand');
+  const title=enabled?'Show controls':watch?'Projector view':'Expand map';
+  el('screen').title=title;el('screen').setAttribute('aria-label',title);
   if(phase==='results'&&!recap&&game.winner!==null){
     if(enabled)pop(sides[game.winner]+' wins',game.reason);else hidePop();
   }
@@ -273,7 +278,8 @@ function render(){
     };
     sections.forEach(id=>show(id,visible[id]));
     show('score',!!(results||countdown||playing||recap));
-    show('screen',watch&&(playing||results||countdown)&&!recap);
+    show('screen',view==='setup'||watch&&(playing||results||countdown||waiting)&&!recap);
+    if(!waiting)roster(false);
     show('tabs',watch&&(playing||results||!!recap));
     show('heat',!visible.stopDemo);
     show('ticker',projected&&(playing||!!recap));
@@ -314,7 +320,12 @@ function render(){
     button.title=crews.map(p=>p.name+' · '+sides[p.team]).join(', ');
     dots.hidden=!crews.length;
   });
-  draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,!!recap&&!recap.running);
+  const shared=!recap&&!solo&&!!snapshot&&phase!=='results';
+  draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,!!recap&&!recap.running,{
+    key:shared?code+'/'+snapshot.heat:recap?'review':solo?'practice':phase,
+    id:me?.id||'watch',write:shared&&(!!me||!!session?.host),publish:shared&&!!me&&session?.connected,
+    players:shared?snapshot.players:[],marks:shared?snapshot.marks||[]:[]
+  });
 }
 
 function stopReview(){
@@ -369,7 +380,7 @@ el('roomInput').oninput=e=>{
   el('join').disabled=!validCode(field.value);
 };
 el('lobby').addEventListener('keydown',e=>{
-  if(e.key==='Enter'&&e.target.tagName==='INPUT'){
+  if(e.key==='Enter'&&e.target.matches('input,select')){
     e.preventDefault();
     if(!el('join').disabled)el('join').click();else el('roomInput').focus();
   }
@@ -416,10 +427,18 @@ function details(teams){
   el('panel').classList.toggle('showTeams',teams);
   pressed('activity',!teams);pressed('teams',teams);
 }
+function roster(open){
+  el('panel').classList.toggle('showLobbyTeams',open);
+  el('crewToggle').setAttribute('aria-expanded',String(open));
+  if(!open)el('panel').scrollTop=0;
+}
+compactRoster.addEventListener('change',()=>{if(phase==='lobby')roster(!compactRoster.matches)});
+el('crewToggle').onclick=()=>roster(!el('panel').classList.contains('showLobbyTeams'));
 el('activity').onclick=()=>details(false);
 el('teams').onclick=()=>details(true);
 el('screen').onclick=()=>projector(!document.body.classList.contains('projector'));
 el('back').onclick=()=>{
+  if(phase==='setup'&&document.body.classList.contains('projector'))return projector(false);
   if(phase==='setup'){location.assign('./');return}
   if(phase==='results'||phase==='error'||phase==='connecting'){setup();return}
   txt('leaveTitle',phase==='lobby'?'Leave this room?':'Leave this round?');
@@ -430,7 +449,7 @@ el('back').onclick=()=>{
 el('leave').onclick=()=>{el('confirm').close();setup()};
 [...el('hand').children].forEach((card,i)=>card.onclick=()=>play(i));
 document.addEventListener('keydown',e=>{
-  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.tagName==='INPUT')return;
+  if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
   const key=e.key.toLowerCase();
   if(key==='escape'&&document.body.classList.contains('projector'))projector(false);
   const lane=['a','s','d'].indexOf(key);

@@ -1,4 +1,4 @@
-import {drawCard} from './arena.js';
+import {drawCard} from './art.js';
 import {cards} from './game.js';
 
 export const el=id=>document.getElementById(id);
@@ -28,6 +28,12 @@ const paths={
   swap:'M3 7h17l-4-4M21 17H4l4 4',play:'M6 3v18l14-9z',pause:'M8 4v16m8-16v16',
   skip:'M4 4v16l12-8zM20 4v16',
   close:'M5 5l14 14M19 5 5 19',
+  table:'M2 9l10-6 10 6-10 6zM2 13l10 6 10-6M2 17l10 6 10-6',
+  walk:'M16 4a2 2 0 1 1-4 0 2 2 0 1 1 4 0M5 12l2-4 5-1 4 4 4 1M12 7l-2 7 5 3 1 5M10 14l-2 5-4 3',
+  home:'M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  pencil:'M4 15 16 3l5 5-12 12-6 1 1-6M13 6l5 5M4 15l5 5',
+  undo:'M9 5l-6 6 6 6M3 11h11q7 0 7 8',
+  pin:'M19 9c0 5-7 12-7 12S5 14 5 9a7 7 0 1 1 14 0M14 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
   copy:'M9 9h12v12H9zM5 15H3V3h12v2'
 };
 export function icon(node,name){

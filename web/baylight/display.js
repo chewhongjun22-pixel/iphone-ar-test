@@ -1,6 +1,6 @@
 import {HEALTH,STEP,LAST,CAP,names,sides,bots,cards,wave,waves,denied,highlights} from './game.js';
 import {el,txt,show,tag,label,teamBadge} from './ui.js';
-import {drawCard} from './arena.js';
+import {drawCard} from './art.js';
 
 export function stamp(tick){
   const s=Math.max(0,Math.floor(tick*STEP/1000));
@@ -31,7 +31,8 @@ export function teamList(s,g,id,reviewing=false){
       const value=g.stats[p.id]?.points||0;
       const presence=!p.online?(p.until?'Rejoining':'Left'):p.ready?'Ready':'Choosing';
       const activity=p.focus<0?'Watching':names[p.focus];
-      list.push([p.team,p.name,p.id===id,final||reviewing?value+' pts':active&&p.online?activity:presence,!p.online?'away':lobby&&p.ready?'ok':'']);
+      list.push([p.team,p.name,p.id===id,final||reviewing?value+' pts':active&&p.online?activity:presence,!p.online?'away':lobby&&p.ready?'ok':'',
+      !id&&!final&&!reviewing&&p.online&&p.view?p.id:null]);
     }
     if(s.auto[side]||lobby&&s.players.length===1&&s.players[0].team!==side||
         (active||final)&&g.stats['cpu'+side]){
@@ -39,19 +40,25 @@ export function teamList(s,g,id,reviewing=false){
     }
   }
   const target=el('roster'),key=JSON.stringify(list);
-  txt('legend',final||reviewing?'Scored / saved':active?'Selected lane':s.players.length+' of 5 players');
+  txt('legend',final||reviewing?'Scored / saved':active?'Selected beacon':s.players.length+' of 5 players');
   if(target.dataset.rows===key)return;
   target.dataset.rows=key;
-  target.replaceChildren(...list.map(([side,name,me,status,cls])=>{
+  target.replaceChildren(...list.map(([side,name,me,status,cls,view])=>{
     const row=tag('li'),role=teamBadge(side);
     role.setAttribute('aria-label',sides[side]);role.title=sides[side];
     row.append(role,tag('b',name+(me?' (you)':''),me?'me':''),tag('span',status,cls));
+    if(view){
+      const btn=tag('button','Follow','follow');
+      btn.dataset.id=view;btn.setAttribute('aria-label','Follow '+name+' in first person');
+      btn.setAttribute('aria-pressed',String(target.dataset.following===view));row.append(btn);
+    }
     return row;
   }));
 }
 export function lobby(s,me,host){
   const empty=!s.players.length;
-  txt('count',s.players.length+' / 5');
+  txt('count',empty?'0 / 5':'Teams · '+s.players.length+'/5');
+  el('crewToggle').disabled=empty;
   txt('waitingTitle',me?sides[me.team]+' team':empty?'Invite players':'Ready check');
   show('quick',empty);
   show('demo',empty&&host);
@@ -180,11 +187,11 @@ export function hand(g,focus,me,pending){
   const first=!g.stats[me.id]?.plays;
   const ally=g.events.find(e=>e.team===side&&e.actor!==me.id&&e.key==='play'&&e.t>g.tick-19);
   const teamNote=ally&&el('coach').clientWidth>=260?ally.text+' · '+names[ally.lane]:'';
-  const hint=!b.hp?'Beacon flipped. Select another lane.':g.tick>=LAST&&side===0?'Last drones in flight…':
-    first?(side?'Tap a lane, then build a tower.':'Tap a lane, then send a drone.'):
+  const hint=!b.hp?'Beacon flipped. Select another beacon.':g.tick>=LAST&&side===0?'Last drones in flight…':
+    first?(side?'Tap a beacon, then build a tower.':'Tap a beacon, then send a drone.'):
     teamNote?'Ally · '+teamNote:side&&b.shield?'Shield · '+b.shield.left+' left'+urgent:
     !side&&status(g,focus)?status(g,focus):
-    names[focus]+' · '+b.hp+' lights'+urgent+(urgent?'':' · Tap any lane');
+    names[focus]+' · '+b.hp+' lights'+urgent+(urgent?'':' · Tap a beacon');
   txt('coach',hint);
 }
 export function outcome(s,host,solo){

@@ -3,8 +3,22 @@ import {STEP,state,step,cpu,dispatch} from '../web/baylight/game.js';
 
 const team=n=>n===0||n===1;
 const lane=n=>Number.isInteger(n)&&n>=0&&n<3;
-const fresh=()=>({ready:false,seq:-1,focus:-1,lastFocus:0});
-const reset=()=>({phase:'lobby',startAt:0,endAt:0,demo:false,orders:[],game:state(),auto:[false,false],seed:1});
+// Map space is a unit disk expressed in thousandths of a radius. Never accept
+// player-supplied identities, raw screen coordinates, markup or labels.
+function point(x,z){
+  return Number.isInteger(x)&&Number.isInteger(z)&&x*x+z*z<=1000**2;
+}
+function validLine(line){
+  if(!Array.isArray(line)||line.length>48||line.length%2)return false;
+  for(let i=0;i<line.length;i+=2)if(!point(line[i],line[i+1]))return false;
+  return true;
+}
+function validView(v){
+  return v===null||Array.isArray(v)&&v.length===4&&point(v[0],v[1])&&
+    Number.isInteger(v[2])&&Math.abs(v[2])<=180&&Number.isInteger(v[3])&&Math.abs(v[3])<=75;
+}
+const fresh=()=>({ready:false,seq:-1,focus:-1,lastFocus:0,view:null,lastView:0,mark:null});
+const reset=()=>({phase:'lobby',hostMark:null,startAt:0,endAt:0,demo:false,orders:[],game:state(),auto:[false,false],seed:1});
 
 // One code, one match. The room owns time, teams, shared energy and every
 // accepted move. The two spectator roles never occupy a playable seat.
@@ -42,7 +56,7 @@ export class BaylightRoom {
     if(m.role!=='pilot')return {error:'Choose a team or spectate.'};
     const back=this.pilots.find(p=>p.token===m.resume&&(p.online||p.until>now));
     if(back){
-      back.online=true;back.seq=-1;back.until=0;
+      back.online=true;back.seq=-1;back.until=0;back.view=null;back.lastView=0;
       if(this.active)this.auto[back.team]=false;
       this.revision++;
       return {id:back.id};
@@ -64,7 +78,7 @@ export class BaylightRoom {
     this.advance(now);
     const p=this.pilots.find(p=>p.id===id&&p.online);
     if(!p)return;
-    p.online=false;p.ready=false;p.focus=-1;p.until=leave?0:now+GRACE;
+    p.online=false;p.ready=false;p.focus=-1;p.view=null;p.mark=null;p.until=leave?0:now+GRACE;
     if(this.phase==='countdown')this.reset();
     if(this.phase==='lobby'&&leave)this.pilots.splice(this.pilots.indexOf(p),1);
     if(this.phase==='playing'&&!this.pilots.some(u=>u.team===p.team&&u.online)){
@@ -104,6 +118,21 @@ export class BaylightRoom {
       case 'rematch':
         if(!host||this.phase!=='results')return 'Wait for the host to open a rematch.';
         this.reset(!this.demo,m.swap===true);return;
+      case 'mark':{
+        if((!p&&!actor.host)||m.heat!==this.heat||this.phase==='results'||!validLine(m.line))return;
+        const old=p?p.mark:this.hostMark;
+        if(!old&&!m.line.length||old&&m.line.length&&now-old.at<260)return;
+        const mark=m.line.length?{line:m.line,at:now}:null;
+        if(p)p.mark=mark;else this.hostMark=mark;
+        this.revision++;return;
+      }
+      case 'view':
+        if(!p||m.heat!==this.heat||this.phase==='results'||!validView(m.view))return;
+        if(m.view===null&&!p.view||m.view&&now-(p.lastView||0)<140)return;
+        p.view=m.view;p.lastView=now;
+        // Live viewpoints are disposable. The worker can fan them out in a
+        // quiet lobby without persisting each step to Durable Object storage.
+        this.viewChanged=true;return;
       case 'focus':
         if(!p||this.phase!=='playing'||m.heat!==this.heat||!lane(m.lane)||m.lane===p.focus||now-p.lastFocus<180)return;
         p.focus=m.lane;p.lastFocus=now;return;
@@ -137,10 +166,15 @@ export class BaylightRoom {
     }
   }
   snapshot(now){
-    const players=this.pilots.map(({id,name,online,until,ready,team,focus})=>({id,name,online,until,ready,team,focus}));
+    const players=this.pilots.map(({id,name,online,until,ready,team,focus,view})=>({
+      id,name,online,until,ready,team,focus,...(view?{view}:{})
+    }));
+    const marks=[];
+    if(this.hostMark)marks.push({id:'watch',line:this.hostMark.line});
+    for(const p of this.pilots)if(p.online&&p.mark)marks.push({id:p.id,line:p.mark.line});
     return {type:'state',mode:this.mode,phase:this.phase,heat:this.heat,revision:this.revision,
       startAt:this.startAt,endAt:this.endAt,now,captain:this.captain,canStart:this.canStart,
-      players,auto:this.auto,demo:this.demo,game:this.game,
+      players,marks,auto:this.auto,demo:this.demo,game:this.game,
       orders:this.phase==='results'?this.orders:undefined};
   }
 }

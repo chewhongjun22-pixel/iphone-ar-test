@@ -186,3 +186,65 @@ test('A player-created match has a captain, room isolation, and no guest control
   assert.equal(other.phase,'lobby');
   assert.equal(other.game.tick,0);
 });
+
+test('Shared marks and viewpoints stay bounded, attributed and independent of the match',()=>{
+  const {room,host,players,watch}=group();
+  const initial=structuredClone(room.game),a=players[0],b=players[1];
+  const cmd=(actor,type,options,ms=0)=>room.command(actor,{type,heat:room.heat,...options},then+ms);
+  const shot=()=>room.snapshot(then+1000);
+  const line=[-434,0,1,-32,270,-306],view=[215,-146,162,-11];
+  for(const invalid of [null,'bad',{},[0],[1.3,0],[NaN,1],[0,Infinity],[0,'5'],[900,900],Array(50).fill(0)]){
+    cmd(a,'mark',{line:invalid});
+  }
+  for(const invalid of [[],[1,2,3],[5,5,181,1],[11,11,0,77],[1001,0,1,2],[0,0,NaN,0],[0,0,'0',0]]){
+    cmd(a,'view',{view:invalid});
+  }
+  for(const actor of [watch,{id:'stranger'}]){
+    cmd(actor,'mark',{line});cmd(actor,'view',{view});
+  }
+  cmd(host,'view',{view});cmd(a,'mark',{line,heat:0});
+  cmd(b,'view',{view,heat:0});
+  assert.deepEqual(shot().marks,[]);
+  assert.ok(shot().players.every(p=>!p.view));
+  cmd(a,'mark',{line,id:b.id});cmd(host,'mark',{line:[0,0]});cmd(a,'view',{view});
+  cmd(a,'mark',{line:[1,2]},40);cmd(a,'view',{view:[0,0,0,0]},40);
+  assert.deepEqual(shot().marks,[{id:'watch',line:[0,0]},{id:a.id,line}]);
+  assert.deepEqual(shot().players[0].view,view);
+  assert.deepEqual(room.game,initial);
+  assert.deepEqual(room.orders,[]);
+  const back=new BaylightRoom(room.save());
+  assert.deepEqual(back.snapshot(then+70).marks,shot().marks);
+  assert.equal(new BaylightRoom().snapshot(then).marks.length,0);
+  cmd(host,'mark',{line:[]},80);
+  cmd(a,'view',{view:null},90);
+  assert.equal(shot().marks.length,1);
+  assert.ok(!shot().players[0].view);
+  for(const player of players)cmd(player,'mark',{line},350);
+  ready(room,players,then+400);cmd(host,'start',{},420);
+  room.advance(then+3500);
+  assert.equal(room.phase,'playing');
+  assert.equal(shot().marks.length,5);
+  cmd(a,'view',{view},3600);
+  room.disconnect(a.id,then+3800);
+  assert.equal(shot().marks.length,4);assert.ok(!shot().players[0].view);
+  room.advance(then+120000);
+  cmd(b,'mark',{line:[]},120010);assert.equal(shot().marks.length,4);
+  assert.deepEqual(room.game,replay(room.orders,room.game.tick));
+  cmd(host,'rematch',{},120020);
+  assert.deepEqual(shot().marks,[]);assert.ok(shot().players.every(p=>!p.view));
+});
+
+test('A resumed seat starts with no stale viewpoint and empty updates do not advance the room',()=>{
+  const {room,players:[seat]}=group();
+  const revision=room.revision;
+  const send=view=>room.command(seat,{type:'view',heat:room.heat,view},then);
+  send(null);
+  room.command(seat,{type:'mark',heat:room.heat,line:[]},then);
+  assert.equal(room.revision,revision);
+  assert.ok(!room.viewChanged);
+  send([100,-50,90,12]);
+  assert.ok(room.snapshot(then).players[0].view);
+  const resume=room.pilots[0].token;
+  assert.equal(room.join({role:'pilot',resume},then+1,'new').id,seat.id);
+  assert.ok(!room.snapshot(then+1).players[0].view);
+});

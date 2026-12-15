@@ -44,6 +44,9 @@ visit('invite.js'); // C3 renders invitation QR codes locally.
 // An explicit list also keeps unrelated local files out of the offline cache.
 const site = [
   'baylight.html', 'baylight/app.js', 'baylight/arena.js', 'baylight/art.js', 'baylight/ui.js',
+  'baylight/beacons.js', 'baylight/camera.js', 'baylight/gestures.js', 'baylight/landscape.js', 'baylight/overlay.js',
+  'baylight/reach.js', 'baylight/relief.js', 'baylight/reach.webp', 'baylight/relief.png',
+  'baylight/canopy.webp', 'baylight/floor.webp', 'baylight/tufts.webp',
   'baylight/game.js', 'baylight/display.js', 'baylight/style.css', 'baylight/fonts/Geist-Regular.woff2',
   'baylight/fonts/Geist-SemiBold.woff2', 'baylight/fonts/GeistMono-Medium.woff2', 'baylight/fonts/OFL.txt',
   'index.html', 'classic.html', 'manifest.webmanifest', 'assets/dl01.svg', 'assets/marina.webp', 'data/marina.json',

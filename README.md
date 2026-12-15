@@ -18,7 +18,9 @@ Skyport includes a Marina Bay tour, drone racing and Baylight tower defence. All
 4. Choose Pearl, Bloom or Crown and play a card. Attack wins by turning two beacons amber. Defence wins by keeping at least two blue through the last arrival. [The game guide](SKYPORT.md#baylight) explains charge, towers, reconnecting and replay.
 5. On C3, check the team roster, watch the match log or expand the map for a projector. After the round, choose a highlight to replay the decisive play. The host can swap sides for a rematch.
 
-Baylight uses a fictional three-lane island board. It needs no camera, motion, location permission or 3D city download. The game shares its [fixed-step simulation](web/baylight/game.js) between practice, the [Cloudflare room](cloud/baylight.mjs) and replay. The [original board art](web/baylight/art.js) uses Canvas 2D. The interface follows Better BMS Lite’s Harbour layout and uses [Geist and Geist Mono under the SIL Open Font License](web/baylight/fonts/OFL.txt).
+The [Kestrel Reach table](web/baylight/landscape.js) and first-person view share one fictional landscape. Drag or pinch the table, tap the land for **Step in**, or choose **First person** at a beacon. Draw a shared mark with the pencil. In first person, drag to look and steer with the round map. In C3, choose a live player or beacon using the preview's name. **Projector view** shows both perspectives side by side on wide screens. Tap the preview to swap them. No camera, motion or location permission is needed.
+
+The [fixed-step simulation](web/baylight/game.js) drives practice, the [Cloudflare room](cloud/baylight.mjs) and replay. The original elevation, forest, ground and foliage files are baked with [Python, NumPy and Pillow](scripts/baylight-landscape.py) and checked into the app. Run `python scripts/baylight-landscape.py` from the repository to regenerate them. The phone loads the baked files and uses a WebGL 2 scene with a software fallback. The interface follows Better BMS Lite’s Harbour layout and uses [Geist and Geist Mono under the SIL Open Font License](web/baylight/fonts/OFL.txt).
 
 ## Race with friends
 

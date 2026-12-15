@@ -44,6 +44,22 @@ export async function checkBaylight(origin){
     assert.match(sixth.errors[0],/five/);
     assert.equal(sixth.state,null);
     assert.equal(host.state.demo,false);
+    // A room host and each seat can sketch. Spectators read the same world
+    // without writing to it, occupying seats or advancing the match clock.
+    host.send({type:'mark',heat:1,line:[300,-171,444,-120,296,124]});
+    viewer.send({type:'mark',heat:1,line:[0,0]});
+    for(const [i,p] of players.entries()){
+      p.send({type:'mark',heat:1,line:[i*40,110]});
+      p.send({type:'view',heat:1,view:[i*40,110,90,-5]});
+    }
+    await until(()=>[viewer,host,...players].every(p=>p.state.marks?.length===6&&
+      p.state.players.every(u=>u.view)),'six shared drawings and five views');
+    assert.deepEqual(viewer.state.marks[0],{id:'watch',line:[300,-171,444,-120,296,124]});
+    assert.equal(viewer.state.game.tick,0);
+    for(const p of [host,...players])p.send({type:'mark',heat:1,line:[]});
+    for(const p of players)p.send({type:'view',heat:1,view:null});
+    await until(()=>[viewer,host,...players].every(p=>!p.state.marks.length&&
+      p.state.players.every(u=>!u.view)),'return to clean map');
     const ready=async()=>{
       for(const p of players)p.send({type:'ready',ready:true});
       await until(()=>host.state.canStart,'five ready');

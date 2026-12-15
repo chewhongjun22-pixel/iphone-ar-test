@@ -72,18 +72,81 @@ try{
   code=await board.textContent('#code');
   const link=await board.getAttribute('.joinLink','href');
   assert.equal(link,origin+'/ar/baylight.html?room='+code);
+  await board.waitForSelector('#navView');
+  await board.waitForSelector('#lens');
   await shot(board,'01-invite');
   await board.reload();await board.waitForSelector('#demo:visible');
   assert.equal(code,await board.textContent('#code'));
   await Promise.all(sizes.map((_,i)=>phone(i,link)));
   await until(()=>latest.canStart,'ready for everyone');
   assert.equal(latest.players.length,5);
+  // Verify the visible terrain, not just the overlaid labels. A resized
+  // WebKit canvas once lost the map while the DOM and socket kept working.
+  async function visibleMap(p){
+    await p.waitForSelector('#navView:visible');
+    await p.waitForFunction(()=>{
+      const c=document.querySelector('#sea');
+      if(c.width<100)return false;
+      const data=c.getContext('2d').getImageData(c.width*.35,c.height*.35,
+        Math.floor(c.width*.3),Math.floor(c.height*.3)).data;
+      let opaque=0;
+      for(let i=3;i<data.length;i+=256)if(data[i]>170)opaque++;
+      return opaque>data.length/512;
+    });
+  }
+  await Promise.all([board,...pages].map(visibleMap));
+  const first=latest.players.find(p=>p.name===names[0]);
+  await board.click('#draw');
+  const box=await board.locator('#motion').boundingBox();
+  const move=(x,y)=>board.mouse.move(box.x+box.width*x,box.y+box.height*y,{steps:8});
+  await move(.32,.57);await board.mouse.down();await move(.45,.43);await move(.54,.51);await board.mouse.up();
+  await until(()=>latest.marks?.some(m=>m.id==='watch'&&m.line.length>=6),'host sketch',7000);
+  await board.waitForSelector('#clearMark:visible');
+  await pages[0].tap('#fieldView');
+  await until(()=>latest.players.find(p=>p.id===first.id)?.view,'ground camera',9500);
+  await board.waitForFunction(name=>document.getElementById('lensTitle').textContent===name,names[0]);
+  const other=latest.players.find(p=>p.name===names[1]);
+  await select(1,2);await pages[1].tap('#fieldView');
+  await until(()=>latest.players.some(p=>p.id===other.id&&p.view),'second camera',9500);
+  await board.selectOption('#source',other.id);
+  await board.waitForFunction(name=>document.getElementById('lensTitle').textContent===name,names[1]);
+  await board.click('#screen');
+  await board.waitForFunction(()=>{
+    const c=document.getElementById('inset'),bounds=c.getBoundingClientRect();
+    const pixel=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;
+    return bounds.width>500&&bounds.left>=document.getElementById('field').getBoundingClientRect().right&&pixel[3]===255;
+  });
+  await shot(board,'02-paired');
+  await board.click('#lens');
+  await board.waitForSelector('#unfollow:visible');
+  assert.match(await board.textContent('#unfollow'),new RegExp(names[1]));
+  assert.equal(await board.textContent('#lensKind'),'Shared table');
+  await pause(1250);await shot(board,'02-reverse');
+  await board.click('#lens');
+  await pages[1].tap('#table');
+  await board.waitForFunction(name=>document.getElementById('lensTitle').textContent===name,names[0]);
+  await board.click('#screen');
+  await board.click('.follow[data-id="'+first.id+'"]');
+  await board.waitForSelector('#unfollow:visible');
+  const original=latest.players.find(p=>p.id===first.id).view.slice();
+  await pages[0].keyboard.down('ArrowUp');
+  await until(()=>latest.players.some(p=>p.id===first.id&&p.view&&p.view[1]!==original[1]),'walking position',6500);
+  await pages[0].keyboard.up('ArrowUp');
+  await pause(1150);await visibleMap(board);
+  await shot(board,'02-follow');await shot(pages[0],'02-walk');
+  await board.click('#unfollow');await board.click('#table');await pages[0].tap('#table');
+  await until(()=>!latest.players.find(p=>p.id===first.id)?.view,'return to table',5000);
+  await board.click('#clearMark');
+  await until(()=>!latest.marks.length,'remove shared mark',5000);
+  assert.equal(latest.game.tick,0);
+  await pause(1350);
   await shot(board,'02-ready');
   await shot(pages[3],'03-compact-ready');
   await board.click('#start');await until(()=>latest.phase==='playing','round');
   await Promise.all([play(0,0,0),play(1,0,0)]);
   await Promise.all([play(2,0,1),play(3,0,1)]);
   await tick(13);
+  await Promise.all([board,...pages].map(visibleMap));
   await shot(board,'04-playing');
   await shot(pages[3],'05-compact-defence');
   await shot(pages[2],'06-widescreen');

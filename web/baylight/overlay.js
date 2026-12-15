@@ -1,0 +1,411 @@
+import {at,sites,clamp,lerp,tau,toRad,wrap,distance} from './reach.js';
+import {cards,names,progress} from './game.js';
+import {warm,cool,glyph} from './art.js';
+
+const {min,max,cos,sin,atan2,round}=Math;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const white='#f3f8f5',ink='#07161cd9';
+const flight=Array.from({length:3},(_,i)=>Array.from({length:81},(_,j)=>at(i,j/80)));
+const zones=sites.map(([x,z],i)=>Array.from({length:61},(_,j)=>{
+  const a=tau*j/60,r=.075+.007*cos(3*a+i)+.012*sin(a*4+i);
+  return [x+cos(a)*r,z+sin(a)*r*.84];
+}));
+const shore=[[-.795,.34],[-.567,.47],[-.295,.56],[-.15,.559],[.117,.57],[.35,.48],[.465,.56],
+  [.347,.729],[.065,.806],[-.258,.805],[-.566,.674],[-.752,.51],[-.795,.34]];
+
+function densify(points){
+  const path=[points[0]];
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],steps=Math.ceil(distance(a,b)*75);
+    for(let k=1;k<=steps;k++)path.push([lerp(a[0],b[0],k/steps),lerp(a[1],b[1],k/steps)]);
+  }
+  return path;
+}
+const coast=densify(shore);
+
+export function overlay(canvas,land,flags,pad){
+  let w=1,h=1,compact=false,centers=[],dial={},project;
+  const c=canvas.getContext('2d');
+  function resize(width,height){
+    w=width;h=height;compact=w<570||h<380;
+    const dpr=min(devicePixelRatio,2,Math.sqrt(2800000/(w*h)));
+    canvas.width=round(w*dpr);canvas.height=round(h*dpr);
+    c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+    c.lineWidth=1;c.lineJoin=c.lineCap='round';
+    const r=clamp(min(w,h)*.14,30,73);
+    dial={x:r+(compact?12:26),y:h-r-(compact?12:22),r};
+    if(!pad)return;
+    pad.style.width=pad.style.height=round(2*r)+'px';
+    pad.style.left=round(dial.x-r)+'px';pad.style.top=round(dial.y-r)+'px';
+  }
+  function path(points,color,width=1,fill='',dash=[]){
+    if(!points.length)return;
+    c.beginPath();let first=true,clip=false;
+    for(const [x,y,visible] of points){
+      if(visible===false||Math.abs(x)>w*10||Math.abs(y)>h*10){
+        first=clip=true;continue;
+      }
+      if(first)c.moveTo(x,y);else c.lineTo(x,y);
+      first=false;
+    }
+    if(fill&&!clip){c.fillStyle=fill;c.fill()}
+    if(!color)return;
+    c.strokeStyle=color;c.lineWidth=width;c.setLineDash(dash);c.stroke();c.setLineDash([]);
+  }
+  function circle(x,y,r,color,stroke='',width=1){
+    if(r<=0)return;
+    c.beginPath();c.arc(x,y,r,0,tau);
+    if(color){c.fillStyle=color;c.fill()}
+    if(stroke){c.strokeStyle=stroke;c.lineWidth=width;c.stroke()}
+  }
+  function text(str,x,y,size=11,color=white,align='center'){
+    c.font=size+'px GeistMono, monospace';c.textAlign=align;c.textBaseline='middle';
+    c.shadowColor='#051011';c.shadowBlur=3;c.fillStyle=color;c.fillText(str,x,y);c.shadowBlur=0;
+  }
+  const curve=(points,up=0)=>points.map(([x,z])=>project(x,z,up));
+  function bearing(rig){
+    const heading=rig.walk.heading/toRad;
+    const center=w*.5,span=min(w*.43,344),y=compact?23:32;
+    const step=span/43;
+    c.save();
+    const haze=c.createLinearGradient(0,0,0,compact?62:96);
+    haze.addColorStop(0,'#0812167d');haze.addColorStop(1,'#08121600');
+    c.fillStyle=haze;c.fillRect(0,0,w,96);
+    for(let i=Math.floor(heading/2)*2-42;i<heading+43;i+=2){
+      const dx=(i-heading)*step,a=y-(dx/span)**2*11;
+      c.globalAlpha=clamp((span-Math.abs(dx))*8/span,0,1);
+      const n=(i+360)%360;
+      if(Math.abs(dx)<25)continue;
+      path([[center+dx,a],[center+dx,a+(n%10===0?8:3)]],'#ffffffcf',1);
+      if(n%30===0)text(({0:'N',90:'E',180:'S',270:'W'})[n]||String(n),center+dx,a-8,11);
+    }
+    c.globalAlpha=1;
+    text(String(round(heading+360)%360).padStart(3,'0')+'°',center,y-1,13);
+    path([[center-4,y+9],[center,y+14],[center+4,y+9]],'',0,white);
+    c.restore();
+  }
+  function mini(rig,g,t,stick,marks,players){
+    const {x,y,r}=dial,p=rig.walk;
+    const a=p.heading;
+    c.save();c.translate(x,y);
+    circle(0,0,r,'#091416a6','#d8e8ef99',1);
+    for(let i=0;i<90;i++){
+      const v=i*tau/90-a,n=r-(i%5?4:8);
+      path([[sin(v)*n,-cos(v)*n],[sin(v)*(r-1),-cos(v)*(r-1)]],'#fff9',1);
+    }
+    const crop=r*.81,scale=r*1.11;
+    c.save();circle(0,0,crop,'#192a34','#f2f7ff88');
+    c.clip();
+    c.rotate(-a);c.scale(scale,scale);c.translate(-p.x,-p.z);
+    c.globalAlpha=.92;c.drawImage(land.map,-1,-1,2,2);c.globalAlpha=1;
+    for(const m of marks){
+      path(m.points,m.color,2/scale);
+      circle(...m.points.at(-1),2.5/scale,m.color);
+    }
+    flight.forEach((points,i)=>{
+      path(points,'#ffffffbb',.9/scale);
+      circle(...sites[i],3.5/scale,g.lanes[i].hp?cool:warm,'#11212d',1/scale);
+    });
+    for(const d of g.drones)if(d.start<=t)circle(...at(d.lane,progress(d,t)),2/scale,warm);
+    for(const q of players)if(q.view)circle(q.view[0]*.001,q.view[1]*.001,2/scale,'#fff');
+    c.restore();
+    path([[0,0],[-crop*.58,-crop*.75],[crop*.58,-crop*.75]],'',0,'#ffffff30');
+    path([[0,-9],[6,6],[0,3],[-6,6],[0,-9]],ink,1.4,'white');
+    text('N',-sin(a)*(r-6),-cos(a)*(r-6),11);
+    if(stick.active)circle(stick.x*r*.64,-stick.y*r*.64,14,'#ffffff68','white',1.2);
+    c.restore();
+  }
+  function labels(rig,{g,focus}){
+    const ground=rig.blend>.69;
+    const size=flags[0].offsetWidth||74,boxHeight=flags[0].offsetHeight||44;
+    const lower=max(boxHeight/2+3,h-(ground?76:63)-boxHeight/2);
+    const upper=min(lower,boxHeight/2+(ground?45:6));
+    const entries=sites.map(([x,z],i)=>{
+      const [ax,ay,front]=project(x,z,[.033,.042,.037][i]);
+      const edge=!front||ax<0||ax>w||ay>h||ay<0;
+      let dx=ax,dy=ay-(ground?35:compact?30:43);
+      // On a narrow or low table, pull side labels away from the flight paths.
+      // The connecting line, not the centre of the text, locates each light.
+      if(!ground&&compact&&!edge&&Math.abs(ax-w*.5)>10){
+        dx+=Math.sign(ax-w*.5)*clamp(88-h*.17,6,42);
+      }
+      if(edge&&ground){
+        const dir=wrap(atan2(x-rig.walk.x,rig.walk.z-z)-rig.walk.heading);
+        dx=dir<0?0:w;dy=h*.48;
+      }
+      return {i,edge,ax,ay,range:ground?distance([x,z],[rig.walk.x,rig.walk.z]):0,x:clamp(dx,size/2+5,w-size/2-5),y:clamp(dy,upper,lower)};
+    });
+    // Keep a distant label clear of a nearby beacon on the same sightline.
+    if(ground)for(const a of entries){
+      if(a.edge||a.range<.3)continue;
+      const near=entries.find(b=>!b.edge&&b.range<.2&&Math.abs(a.x-b.ax)<size*.7&&
+        a.y>=b.ay-boxHeight&&a.y<=b.ay+h*.22);
+      if(near)a.x=clamp(near.ax+(a.ax<near.ax?-1:1)*(size+14),size/2+5,w-size/2-5);
+    }
+    // Preserve a finger-sized target and a connector back to the correct
+    // position even on an edge-on orbit with all three labels in a line.
+    centers=[];
+    for(const a of [...entries].sort((u,v)=>(v.i===focus)-(u.i===focus))){
+      let best=Infinity,bx=a.x,by=a.y;
+      // Reserve the entire route. Moving a button in reaction to each drone
+      // would make it jump out from under the player's finger.
+      const avoid=!ground&&compact&&flight.some(points=>points.some(([x,z],j)=>{
+        if(j%8!==0||j>=78)return false;
+        const [px,py]=project(x,z,.032);
+        return Math.abs(px-a.x)<size*.55&&Math.abs(py-a.y)<boxHeight*.5;
+      }));
+      for(const y of [a.y,a.y+boxHeight+4,a.y-boxHeight-4,upper,lower]){
+        for(const x of [a.x,a.x+size+4,a.x-size-4,size/2+5,w-size/2-5,w/2]){
+          const u=clamp(x,size/2+4,w-size/2-4),v=clamp(y,upper,lower);
+          const overlap=centers.some(b=>b&&Math.abs(b.x-u)<size+2&&Math.abs(b.y-v)<boxHeight+2);
+          const d=Math.hypot(u-a.x,v-a.y)+(overlap?5000:0)+
+            (!ground&&v>a.ay-7?110:0)+(avoid&&Math.abs(v-a.y)<20&&Math.abs(u-a.x)<size*.5?90:0);
+          if(d<best){best=d;bx=u;by=v}
+        }
+      }
+      const {i,ax,ay}=a,flag=flags[i],color=g.lanes[i].hp?cool:warm;
+      const key=round(bx)+','+round(by);
+      if(flag.dataset.point!==key){
+        flag.style.left=round(bx)+'px';flag.style.top=round(by)+'px';flag.dataset.point=key;
+      }
+      const dir=a.edge&&ground?(bx<w/2?'left':'right'):'';
+      if(flag.dataset.edge!==dir)flag.dataset.edge=dir;
+      if(!a.edge){
+        path([[ax,ay],[bx,by]],i===focus?'#ffffffca':'#ffffff91',.9);
+        circle(ax,ay,i===focus?3:2.3,color,'#132025aa',1.2);
+      }
+      centers[i]={x:bx,y:by,ax,ay};
+    }
+  }
+  function table(rig,{g,focus,phase},t){
+    const play=phase==='playing';
+    path(curve(coast),warm+'c9',1,'#ed54282c',[6,4]);
+    for(const [i,points] of flight.entries()){
+      const selected=focus===i,b=g.lanes[i],rgb=b.hp?cool:warm;
+      const base=curve(points,.003);
+      const zone=curve(zones[i],.001);
+      path(zone,rgb+(selected?'f4':'be'),selected?1.6:1,rgb+(selected?'4b':'2a'));
+      path(base,'#09202268',2.8);
+      path(base,selected?'#fffef0e8':'#fffef093',selected?1.45:1.15,'',[5,4]);
+      const [ox,oy]=base[0];
+      const high=compact?9:16;
+      path([[ox,oy],[ox,oy-high]],warm,1.25);
+      circle(ox,oy,3,'',warm);
+      path([[ox,oy-high-3],[ox+4,oy-high+3],[ox-4,oy-high+3]],null,0,warm);
+      if(b.shield){
+        const halo=zones[i].map(([x,z])=>[lerp(sites[i][0],x,1.26),lerp(sites[i][1],z,1.26)]);
+        path(curve(halo,.009),cool,2.1,'#58eaff1f',[5,1.5]);
+      }
+      const [x,z]=sites[i],p=project(x,z);
+      if(selected){
+        const radius=(compact?9:12)+(reduce.matches?0:2*Math.sin(t*.36));
+        circle(p[0],p[1],radius,'',white,1.15);
+      }
+      for(const [j,k] of ['pulse','prism'].entries()){
+        if(!b[k])continue;
+        const [u,v]=project(...at(i,.35+.3*j),.004);
+        const px=u+(j?1:-1)*(compact?12:17),r=compact?9:12;
+        path([[px,v],[u,v]],cool,1.4);
+        circle(px,v,r+3,ink,cool);
+        glyph(c,3+j,px,v,r);
+        if(b[k].level===2)circle(px+r*.8,v-r*.8,2.6,white);
+      }
+      if(!play||!b.hp)continue;
+      // Aggregate successive arrivals so a swarm leaves a single caption.
+      const effects=g.effects.filter(e=>e.lane===i),last=effects.findLast(e=>['flip','hit','blocked','caught'].includes(e.kind));
+      if(last){
+        const age=clamp((t-last.t)/12,0,1),[u,v]=project(...at(i,last.pos),.01);
+        const n=effects.filter(e=>e.kind===last.kind).reduce((a,e)=>a+e.amount,0);
+        c.globalAlpha=min(1,(1-age)*3);
+        const color=last.kind==='hit'||last.kind==='flip'?warm:cool;
+        circle(u,v,reduce.matches?10:9+age*29,'',color,2);
+        text(({flip:'FLIPPED',hit:'−'+n,blocked:'SAVED',caught:'CAUGHT'})[last.kind],u,v+18,12);
+        c.globalAlpha=1;
+      }
+    }
+  }
+  function field(rig,{g,focus,phase},t){
+    const play=phase==='playing';
+    const p=rig.walk;
+    for(const [i,[x,z]] of sites.entries()){
+      const lane=g.lanes[i],color=lane.hp?cool:warm;
+      const [cx,cy,front]=project(x,z,[.0237,.0307,.0257][i]);
+      const r=Math.hypot(p.x-x,p.z-z);
+      if(!front||r>.59||cx<0||cx>w||cy<0||cy>h)continue;
+      const radius=clamp(h*.003/r,3,44);
+      if(!pad||focus===i||r<.19){
+        const glow=c.createRadialGradient(cx,cy,0,cx,cy,radius*1.85);
+        glow.addColorStop(0,'#ffffffef');glow.addColorStop(.18,color+'aa');glow.addColorStop(1,color+'00');
+        circle(cx,cy,radius*1.85,glow);
+        path([[cx-radius,cy],[cx+radius,cy]],color+'ad',1);
+      }
+      if(!play)continue;
+      const [bx,by]=project(x,z);
+      // The lantern glows at the same world point from every viewing angle.
+      // Shield and arrival rings follow it as the player walks past.
+      if(lane.shield){
+        const s=clamp(Math.abs(by-cy)*1.24,16,h*.7);
+        const glow=c.createRadialGradient(bx,by,s*.1,bx,by,s);
+        glow.addColorStop(0,cool+'02');glow.addColorStop(.86,cool+'19');glow.addColorStop(1,cool+'58');
+        c.beginPath();c.arc(bx,by,s,Math.PI,tau);
+        c.ellipse(bx,by,s,s*.066,0,0,Math.PI);c.strokeStyle=cool+'a8';c.lineWidth=1.3;
+        c.fillStyle=glow;c.fill();c.stroke();
+      }
+      const e=g.effects.findLast(e=>e.lane===i&&['hit','blocked','flip','shield','caught','launch','pulseUp','prismUp'].includes(e.kind));
+      if(!e||r>.33)continue;
+      const k=clamp((t-e.t)/12,0,1);
+      const tint=['hit','flip','launch'].includes(e.kind)?warm:cool;
+      const word=({hit:'−'+e.amount+' LIGHT',blocked:'SAVED',flip:'FLIPPED',caught:'CAUGHT',launch:'IN FLIGHT',
+        pulseUp:'PULSE',prismUp:'PRISM',shield:'SHIELD'})[e.kind];
+      c.globalAlpha=min(1,3*(1-k));
+      circle(cx,cy,radius*(reduce.matches?1.35:1+3*k),'',tint,1.5);
+      text(word,cx,max(cy+26,by+13),compact?11:13,tint);
+      c.globalAlpha=1;
+    }
+  }
+  // A small light courier, projected from a local 3D frame. Its silhouette
+  // banks around bends. At distance the lane glyph takes over.
+  function courier(d,f,pos,up){
+    const next=at(d.lane,f+.01),heading=atan2(next[0]-pos[0],pos[1]-next[1]);
+    const ahead=at(d.lane,f+.045);
+    const bank=clamp(wrap(atan2(ahead[0]-next[0],next[1]-ahead[1])-heading),-.36,.36);
+    const scale=[.0027,.0018,.0037][d.card];
+    const altitude=land.height(...pos)+up;
+    const point=(x,z,h=0)=>{
+      const a=pos[0]+scale*(x*cos(heading)-z*sin(heading));
+      const b=pos[1]+scale*(x*sin(heading)+z*cos(heading));
+      return project(a,b,altitude-land.height(a,b)+scale*(h-x*bank));
+    };
+    const v=point(0,0),edge=point(1,0);
+    if(Math.hypot(v[0]-edge[0],v[1]-edge[1])<3)return false;
+    for(const x of [-1,1])for(const z of [-.72,.72]){
+      path([v,point(x,z)],'#253438',2.4);
+      const rotor=[];
+      for(let i=0;i<=14;i++)rotor.push(point(x+.48*cos(i*tau/14),z+.48*sin(i*tau/14),.09));
+      path(rotor,'#fff8',1,'#f5feff5b');
+      const [a,b]=point(x,z);
+      circle(a,b,1.75,warm);
+    }
+    path([point(-.52,-.4),point(0,-.91),point(.52,-.4),point(.45,.69),point(-.45,.69)],'#243044',1.1,'#ebe2d2');
+    path([point(-.35,.44),point(.35,.44)],warm,2.6);
+    return true;
+  }
+  function callout(rig,g,focus,t){
+    if(h<285||w<300)return;
+    const event=g.events.find(e=>e.lane===focus&&e.t>t-29);
+    if(!event)return;
+    const {x,z,heading}=rig.walk,[a,b]=sites[focus];
+    const angle=wrap(atan2(a-x,z-b)-heading),inset=compact?12:28;
+    const width=compact?141:183,height=compact?44:52;
+    const y=clamp(h*.61,h*.54,h-110);
+    const u=angle<-.33?inset:w-width-inset;
+    const tone=event.team?cool:warm;
+    const life=clamp(1-(t-event.t)/29,0,1);
+    c.save();
+    c.globalAlpha=min(1,life*4);
+    c.translate(u,y);c.transform(1,angle<-.33?.028:-.028,0,1,0,0);
+    c.fillStyle='#101b20b5';c.fillRect(0,0,width,height);
+    c.fillStyle=tone;c.fillRect(0,height-2,width*life,2);
+    text(names[focus].toUpperCase(),10,12,10,tone,'left');
+    text(event.text,10,height-15,compact?11:13,white,'left');
+    c.restore();
+  }
+  function traffic(rig,g,t){
+    for(const d of g.drones){
+      if(t<d.start)continue;
+      const f=progress(d,t),pos=at(d.lane,f);
+      const up=.027+.013*Math.sin(f*Math.PI);
+      const [x,y,visible]=project(...pos,up);
+      if(!visible||x<0||y<0||x>w||y>h)continue;
+      if(rig.blend>.69&&courier(d,f,pos,up))continue;
+      const [u,v]=project(...at(d.lane,min(f+.016,1)),up);
+      const size=[8,5,11][d.card]*(compact?.92:1.13);
+      if(rig.blend<.65){
+        const foot=project(...pos);
+        path([[x,y],foot],'#ffb485ac');
+        circle(...foot.slice(0,2),2,warm);
+        const trail=[];
+        for(let k=9;k>=0;k--)trail.push(project(...at(d.lane,f-k*.012),up));
+        path(trail,'#ff9965ae',1.8);
+      }
+      circle(x,y,size+3,'#2c110fe0','#ff956c',1);
+      glyph(c,d.card,x,y,size,rig.blend>.65?0:atan2(u-x,y-v));
+      if(d.hp<cards[d.card].hp){
+        c.strokeStyle=white;c.lineWidth=2;c.beginPath();c.arc(x,y,size+4,-tau/4,tau*(d.hp/cards[d.card].hp-.25));c.stroke();
+      }
+    }
+  }
+  function viewMarker(camera){
+    const {x,z,heading}=camera;
+    const [u,v,ok]=project(x,z,.006);
+    if(!ok)return;
+    const [a,b]=project(x+.035*sin(heading),z-.035*cos(heading),.006);
+    const size=compact?34:52,angle=atan2(b-v,a-u);
+    c.save();c.translate(u,v);c.rotate(angle);
+    const tint=c.createRadialGradient(0,0,0,0,0,size);
+    tint.addColorStop(0,'#efffffcb');tint.addColorStop(1,'#efffff00');
+    c.beginPath();c.moveTo(0,0);c.arc(0,0,size,-.65,.65);c.closePath();c.fillStyle=tint;c.fill();
+    circle(0,0,10,ink,white,1.2);
+    path([[7,0],[-4,-4],[-2,0],[-4,4],[7,0]],'',0,white);
+    c.restore();
+  }
+  function annotations(rig,marks,players,spot,camera){
+    for(const {points,color,name} of marks){
+      const p=curve(densify(points),.004);
+      path(p,'#00151dac',4.6);path(p,color,2.25);
+      const [x,y,front]=p.at(-1);
+      if(!front||x<0||x>w||y<0||y>h)continue;
+      circle(x,y,10,color+'24',color,1.6);circle(x,y,2.3,white);
+      if(name)text(name,x,y+19,11,color);
+    }
+    if(spot){
+      const [x,y]=project(...spot);
+      circle(x,y,16,'#ffffff15',white,1.4);circle(x,y,2,white);
+    }
+    // Several phones can share a starting point. Keep individual dots while
+    // grouping their labels, with the previewed player first.
+    const groups=[];
+    for(const p of players){
+      if(!p.view)continue;
+      const [x,z,degrees]=p.view,[u,v,ok]=project(x*.001,z*.001,.006);
+      if(!ok||u<0||u>w||v<0||v>h)continue;
+      const color=p.team?cool:warm;
+      if(rig.blend<.63){
+        const a=degrees*toRad-rig.heading;
+        c.beginPath();c.moveTo(u,v);c.arc(u,v,25,a-2.05,a-1.09);c.closePath();
+        c.fillStyle=color+'7a';c.fill();
+      }
+      circle(u,v,5,color,ink,1.8);
+      const group=groups.find(q=>Math.abs(q.x-u)<max(52,4*(p.name.length+q.name.length))&&Math.abs(q.y-v)<20);
+      if(group)group.others++;
+      else groups.push({x:u,y:v,name:p.name,others:0});
+    }
+    if(camera&&rig.blend<.63)viewMarker(camera);
+    for(const q of groups){
+      const name=q.name+(q.others?' +'+q.others:'');
+      const half=min(w/2,3.6*name.length+7);
+      text(name,clamp(q.x,half,w-half),min(q.y+18,h-8),11);
+    }
+  }
+  function render(rig,state,t,{marks,players,stick,spot,camera}){
+    project=rig.project;c.clearRect(0,0,w,h);
+    const ground=rig.blend>.69;
+    if(!ground)table(rig,state,t);else field(rig,state,t);
+    annotations(rig,marks,players,spot,camera);
+    traffic(rig,state.g,t);
+    if(!pad){
+      if(ground&&w>=480)bearing(rig);
+      return;
+    }
+    labels(rig,state);
+    if(ground){
+      if(state.phase==='playing')callout(rig,state.g,state.focus,t);
+      bearing(rig);
+      mini(rig,state.g,t,stick,marks,players);
+    }
+  }
+  return {resize,render,near(x,y){
+    const i=centers.findIndex(p=>Math.hypot(p.ax-x,p.ay-y)<23||Math.hypot(p.x-x,p.y-y)<32);
+    return i<0?null:i;
+  }};
+}
