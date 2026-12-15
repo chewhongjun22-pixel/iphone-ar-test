@@ -45,13 +45,17 @@ try{
   assert.ok(repeatTraffic.includes('/ar/'),'the page still checks the release');
   assert.ok(!repeatTraffic.some(path=>path.endsWith('/fly.js')||path.endsWith('/marina.json')),
     'same-release code and map data should come from the installed copy');
+  network.length=0;
   await context.setOffline(true);
   const offline=await launch('?offline=1');
   await page.locator('#launch').click();
   await page.waitForFunction(()=>document.getElementById('hangar').hidden);
   await page.goto(new URL('/ar/baylight.html?map=marina',base).href,{waitUntil:'domcontentloaded'});
   await page.waitForSelector('#practice:enabled',{timeout:45000,state:'attached'});
-  console.log('Offline map tour and Baylight are ready',offline);
+  console.log('Offline map tour and Baylight are ready',offline,'network attempts',network);
+  assert.ok(network.includes('/ar/')&&network.includes('/ar/baylight.html'));
+  assert.ok(!network.some(path=>path.startsWith('/ar/skyport/')||path.startsWith('/ar/data/')||
+    path.startsWith('/ar/baylight/')),'the offline shell should open without retrying every module and map');
   assert.deepEqual(errors,[]);
   await context.close();
 

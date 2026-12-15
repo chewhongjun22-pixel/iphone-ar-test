@@ -97,24 +97,31 @@ test('offline paths work under /ar/ without claiming other portfolio requests or
 test('only a confirmed same-release tab can reuse its offline modules without a round trip',async()=>{
   let handler,failCache=false;
   const self={registration:{scope},addEventListener(type,fn){if(type==='fetch')handler=fn}};
-  let network=0,version='old';
+  let network=0,opens=0,offline=false,version='old';
   const context=vm.createContext({self,URL,Response,
     importScripts(path){vm.runInContext(read(path),context)},
     fetch:async()=>{
       network++;
+      if(offline)throw Error('Offline');
       return new Response('online',{headers:{'X-Skyport-Shell':version}});
     },
     caches:{open:async()=>{
+      opens++;
       if(failCache)throw Error('No storage');
-      return {match:async key=>key.endsWith('fly.js')?new Response('local'):undefined};
+      return {match:async key=>{
+        if(failCache)throw Error('Evicted');
+        if(key.endsWith('index.html'))return new Response('offline page',{headers:{'X-Skyport-Shell':self.skyportCache.name}});
+        if(key.endsWith('fly.js')||key.endsWith('city-bake.js'))return new Response('local');
+      }};
     }}
   });
   vm.runInContext(read('sw.js'),context);
-  const get=async(path,clientId,resultingClientId)=>{
+  const get=async(path,clientId,resultingClientId,destination='')=>{
     let result;
-    const request={url:new URL(path,scope).href,method:'GET',mode:resultingClientId?'navigate':'cors'};
+    const request={url:new URL(path,scope).href,method:'GET',destination,mode:resultingClientId&&!destination?'navigate':'cors'};
     handler({request,clientId,resultingClientId,respondWith:r=>result=r});
-    return (await result).text();
+    const response=await result;
+    return response.type==='error'?'network error':response.text();
   };
   assert.equal(await get('','', 'old'),'online');
   assert.equal(await get('skyport/fly.js','old'),'online');
@@ -128,8 +135,21 @@ test('only a confirmed same-release tab can reuse its offline modules without a 
   version='new';
   assert.equal(await get('','current','upgrade'),'online');
   assert.equal(await get('skyport/fly.js','upgrade'),'online');
+  offline=true;
+  assert.equal(await get('skyport/fly.js','upgrade'),'network error','never mix two confirmed versions');
+  assert.equal(await get('?tour=skyline','upgrade','offline'),'offline page');
+  const atNavigation=network;
+  assert.equal(await get('skyport/city-bake.js','offline','baker','worker'),'local');
+  assert.equal(await get('skyport/fly.js','baker'),'local');
+  assert.equal(await get('skyport/fly.js','offline'),'local');
+  assert.equal(network,atNavigation,'no per-file connection attempts once the offline page is known');
+  assert.equal(opens,1,'share the cache handle across modules');
+  offline=false;
   failCache=true;
   assert.equal(await get('skyport/fly.js','current'),'online','storage failure permits online play');
+  failCache=false;
+  assert.equal(await get('skyport/fly.js','current'),'local','reopen storage after eviction');
+  assert.equal(opens,2);
 });
 
 test('offline upgrades copy matching assets, refetch changes and keep the old release on failure',async()=>{

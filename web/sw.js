@@ -4,18 +4,21 @@ importScripts('./skyport/precache.js');
 const { name: CACHE, paths } = self.skyportCache;
 const scope = self.registration.scope;
 const local = new Set(paths.map(path => new URL(path, scope).href));
-// Only navigations confirmed by the server can opt a tab into local assets.
-// A new release, a restarted service worker or a different mount without
-// this header all use the ordinary network-first path.
-const current = new Set();
-function remember(id) {
-  if (!id) return;
-  if (current.size >= 64) current.delete(current.values().next().value);
-  current.add(id);
+// Track the release of each navigation, including cached documents. An
+// unknown tab stays network-first. A confirmed newer page cannot fall back
+// to older scripts if the phone goes offline partway through its load.
+const matching = new Map();
+function remember(id, same) {
+  if (!id || same === undefined) return;
+  if (matching.size >= 64) matching.delete(matching.keys().next().value);
+  matching.set(id, same);
 }
+let opened;
 async function cached(key) {
-  try { return await (await caches.open(CACHE)).match(key); }
-  catch { return undefined; }
+  try {
+    opened ??= caches.open(CACHE);
+    return await (await opened).match(key);
+  } catch { opened = undefined; }
 }
 
 async function installShell() {
@@ -80,21 +83,23 @@ self.addEventListener('fetch', event => {
   if (!local.has(key)) return;
   const page = key.endsWith('.html');
   event.respondWith((async () => {
-    if (plain && !page && current.has(event.clientId)) {
-      const localCopy = await cached(key);
-      if (localCopy) {
-        if (request.destination === 'worker') remember(event.resultingClientId);
-        return localCopy;
+    const same = matching.get(event.clientId);
+    let response = plain && !page && same ? await cached(key) : undefined;
+    if (!response) {
+      try { response = await fetch(request); }
+      catch {
+        if (!page && same === false) return Response.error();
+        // Offline mission bookmarks share the cached page and keep their query.
+        response = await cached(key);
+        if (!response) return Response.error();
       }
     }
-    try {
-      const response = await fetch(request);
-      if (page && request.mode === 'navigate' && response.ok &&
-          response.headers.get('X-Skyport-Shell') === CACHE) remember(event.resultingClientId);
-      return response;
-    } catch {
-      // Offline mission bookmarks share the cached page and keep their query.
-      return (await cached(key)) || Response.error();
+    if (page && request.mode === 'navigate' && response.ok) {
+      const release = response.headers.get('X-Skyport-Shell');
+      if (release) remember(event.resultingClientId, release === CACHE);
+    } else if (request.destination === 'worker') {
+      remember(event.resultingClientId, same);
     }
+    return response;
   })());
 });
