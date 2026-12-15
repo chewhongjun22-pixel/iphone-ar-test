@@ -8,6 +8,10 @@ import {radius,festival,basin,orientation} from './marina.js';
 function backdrop(scene){
   const sky=createSky(),mat=sky.material;
   sky.scale.setScalar(1/radius);
+  // The sky sphere encloses the district. Test the opaque skyline and
+  // ground first so covered pixels can skip the cloud shader entirely.
+  sky.renderOrder=1;
+  mat.depthTest=true;
   sky.rotation.y=festival.headingOffset;
   mat.uniforms.seconds.value=13;
   mat.uniforms.night.value=.31;

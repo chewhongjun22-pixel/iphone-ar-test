@@ -28,7 +28,7 @@ export function overlay(canvas,land,flags,pad){
     const a=tau*j/60,r=land.marina?.049+.005*cos(6*a):.075+.007*cos(3*a+i)+.012*sin(a*4+i);
     return [x+cos(a)*r,z+sin(a)*r*.84];
   }));
-  let w=1,h=1,compact=false,centers=[],dial={},project,phone=false,chart;
+  let w=1,h=1,compact=false,centers=[],dial={},project,phone=false,chart,extent;
   const c=canvas.getContext('2d');
   // One projection per camera pose. The moving pieces, targets and drag
   // hit-testing must all use the paths that were actually painted.
@@ -38,7 +38,8 @@ export function overlay(canvas,land,flags,pad){
     revision=-1;labelKey='';labelSize=null;
     // Match the device grid on small screens. Scaling a transparent HUD
     // over the city on every paint is costly on high-density WebKit.
-    const dpr=min(max(land.marina?1.35:1,devicePixelRatio),pad&&land.marina?3:2,Math.sqrt(2800000/(w*h)));
+    const density=land.marina&&(!pad||w*h<1200000)?1.35:1;
+    const dpr=min(max(density,devicePixelRatio),pad&&land.marina?3:2,Math.sqrt(2800000/(w*h)));
     canvas.width=round(w*dpr);canvas.height=round(h*dpr);
     c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
     c.lineWidth=1;c.lineJoin=c.lineCap='round';
@@ -115,10 +116,17 @@ export function overlay(canvas,land,flags,pad){
     // its rotating chart once, leaving the full map for roofs and relief.
     if(!chart){
       chart=document.createElement('canvas');
-      chart.width=chart.height=Math.min(land.map.width,448);
-      chart.getContext('2d').drawImage(land.map,0,0,chart.width,chart.height);
+      // Keep even the corners of the rotating clip inside the cached
+      // texture. Crossing a texture edge mid-turn can stall the GPU while
+      // it compiles another clipping path. The board still spans [-1,1].
+      const size=Math.min(land.map.width,448);
+      const reach=(land.marina?.51:1)+Math.SQRT2*crop/scale;
+      const border=Math.ceil((reach-1)*size/2)+2;
+      chart.width=chart.height=size+2*border;
+      extent=chart.width/size;
+      chart.getContext('2d').drawImage(land.map,border,border,size,size);
     }
-    c.globalAlpha=.92;c.drawImage(chart,-1,-1,2,2);c.globalAlpha=1;
+    c.globalAlpha=.92;c.drawImage(chart,-extent,-extent,2*extent,2*extent);c.globalAlpha=1;
     for(const m of marks){
       path(m.points,m.color,2/scale);
       circle(...m.points.at(-1),2.5/scale,m.color);

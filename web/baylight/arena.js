@@ -2,7 +2,7 @@ import {loadReach,reachDetail,distance,clamp,toRad} from './reach.js';
 import {STEP,maxLights,laneName,cards,fraction} from './game.js';
 import {isShow} from './festival.js';
 import {warm,cool,artReady,loadPieces} from './art.js';
-import {cameraRig,nextRide} from './camera.js';
+import {cameraRig,nextRide,viewInterval} from './camera.js';
 import {landscape,device} from './landscape.js';
 import {maps} from './maps.js';
 import {relief} from './relief.js';
@@ -89,14 +89,14 @@ export function arena(container,pick,share){
     const p=state.room.players.find(p=>p.id===id);
     txt('unfollow','Following '+p.name+'  ×');show('unfollow',true);
     el('unfollow').setAttribute('aria-label','Stop following '+p.name);
-    rig.follow(p.view,1);rig.followKey='';
+    rig.follow(p.view,true);rig.followKey='';
     for(const b of document.querySelectorAll('.follow'))b.setAttribute('aria-pressed',String(b.dataset.id===id));
     refresh();
   }
   function choose(i){
     if(rider)view(false);
     touch();pick(i);
-    if(rig?.ground){rig.visit(i);refresh()}
+    if(rig?.ground){input.clear();rig.visit(i);refresh()}
   }
   function rideUnit(unit){
     pick(unit.lane);view(true);hint('');rider=unit.id;
@@ -192,12 +192,16 @@ export function arena(container,pick,share){
     const subject=player?.view?.[4]||featured;
     const ride=subject&&g.drones.find(d=>d.id===subject);
     const key=[table,w,h,focus,phase,lastLamp,player?.id,player?.name,player?.view,subject,ride?Math.floor(time*3):''].join('/');
-    if(key!==lastLens){
+    const cut=!lastLens||player?.id!==lensActor||!detail.ground||!!detail.mount;
+    // The small live feed follows the same path as the full camera, but
+    // needs at most 30 draws per second. Stop at the last received pose.
+    if(key!==lastLens||detail.tracking&&now-lastShot>=30){
       lastLens=key;lensActor=player?.id;
+      detail.tracking=false;
       if(!ride||!detail.ground||detail.mount?.id!==ride.id)detail.toggle(!table,focus,true);
       if(!table){
         if(ride)detail.ride(ride,fraction(g,ride,time),player?.view,(now-lastShot)/1000);
-        else if(player)detail.follow(player.view,1);
+        else if(player)detail.tracking=detail.follow(player.view,cut,now);
         else detail.visit(focus);
       }
       detail.frameGame(land.marina&&(phase==='playing'||phase==='countdown'));
@@ -209,10 +213,12 @@ export function arena(container,pick,share){
       txt('lensTitle',name);
       lens.setAttribute('aria-label',table?'Return to table':player?'Follow '+name+' in first person':featured?'Ride '+name:'Step into '+name);
     }
+    if(detail.tracking)request();
     const visible=annotations.players.filter(p=>p.id!==lensActor);
     if(table){
       const who=room?.players.find(p=>p.id===following);
-      visible.unshift({view:pack(rig.walk),name:who?.name||'You',team:who?.team??1});
+      const {x,z,heading}=rig.walk;
+      visible.unshift({view:[x*1000,z*1000,heading/toRad],name:who?.name||'You',team:who?.team??1});
     }
     lensHUD.render(detail,state,time,{...annotations,spot:null,players:visible,camera:table?rig.walk:null});
     if(!table){
@@ -225,31 +231,32 @@ export function arena(container,pick,share){
     if(!state||!scene||!width||document.hidden)return;
     const dt=clamp((now-last)/1000,0,.06);
     const live=state.phase==='playing'&&!state.paused;
-    // Keep idle overlays at 30 Hz. A moving camera, including a live
-    // rider or joystick, can use each display frame up to 60 Hz.
-    const steering=rig.transition||input.steering||rider||following&&rig.tracking;
-    const interval=reduce.matches?89:steering?15:29;
-    if(!changed&&!dirty&&live&&now-last<interval){request();return}
+    // Only throttle passive overlays. A millisecond gate on active control
+    // skips uneven numbers of frames at 90/120/144 Hz. Reduced motion still
+    // skips automatic flights, but turning and walking stay responsive.
+    const steering=rig.transition||input.steering||rider||following&&(rig.tracking||rig.mount);
+    const interval=reduce.matches?89:29;
+    if(!steering&&!changed&&!dirty&&(live||detail?.tracking)&&now-last<interval){request();return}
     last=now;
     const {room,g}=state;
-    const time=g.tick+(live&&!reduce.matches?clamp((now-arrived)/STEP,0,1):0);
     const players=room?.players||[],marks=room?.marks||[];
     const who=following&&players.find(p=>p.id===following&&p.online&&p.view);
     if(following&&!who)stopFollowing();
     let tracking=false;
     const keyId=rider||who?.view?.[4];
+    const time=g.tick+(live&&(!reduce.matches||keyId)?clamp((now-arrived)/STEP,0,1):0);
     const unit=keyId&&state.phase==='playing'&&g.drones.find(d=>d.id===keyId&&d.start<=time);
     if(rider&&!unit)view(false);
+    const moving=!who&&input.step(now);
     if(unit){
-      rig.ride(unit,fraction(g,unit,time),who?.view,input.busy?0:dt);changed=true;
+      rig.ride(unit,fraction(g,unit,time),who?.view,input.busy||moving?0:dt);changed=true;
     }else if(who){
       rig.ride(null);
       const key=who.view.join('/');
       if(key!==rig.followKey||rig.tracking){
-        rig.followKey=key;tracking=rig.tracking=rig.follow(who.view,dt);changed=true;
+        rig.followKey=key;tracking=rig.tracking=rig.follow(who.view,false,now);changed=true;
       }
     }
-    const moving=!who&&!rider&&input.step(now);
     const update=changed||rig.transition||moving;
     if(update){
       rig.frameGame((!watching||land.marina)&&(state.phase==='countdown'||state.phase==='playing'));
@@ -271,7 +278,7 @@ export function arena(container,pick,share){
     if(rig.ground&&room?.publish&&!rig.transition){
       const v=pack(rig.walk),key=v.join('/');
       if(key!==lastView){
-        if(now-sentAt>=216){
+        if(now-sentAt>=viewInterval){
           share('view',{view:v});sentAt=now;lastView=key;
         }else request();
       }
@@ -451,7 +458,7 @@ export function arena(container,pick,share){
     el('table').onclick=()=>rig.ground?view(false):el('resetView').click();
     el('draw').onclick=()=>tool(!drawing);
     el('clearMark').onclick=()=>mark([]);
-    el('resetView').onclick=()=>{if(rider)view(false);else{touch();tool(false);rig.reset(state.focus);refresh()}};
+    el('resetView').onclick=()=>{if(rider)view(false);else{input.clear();touch();tool(false);rig.reset(state.focus);refresh()}};
     el('unfollow').onclick=()=>rider?view(false):stopFollowing();
     el('placePin').onclick=()=>{if(spot)mark(spot.map(v=>Math.round(v*999)))};
     el('enterHere').onclick=()=>{

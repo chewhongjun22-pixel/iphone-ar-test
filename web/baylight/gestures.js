@@ -51,10 +51,42 @@ export function dropTarget(x,y,centers,routes,radius,previous,build=false){
   if(lane!==undefined)return {lane,pad};
 }
 
+// Distribute each drag sample over two sample intervals. Overlapping linear
+// ramps add up to constant speed during a steady drag, even on a 144 Hz
+// display receiving 25 Hz pointer events. Each delta is consumed exactly
+// once, including the last few pixels after the pointer lifts.
+export function lookMotion(look){
+  const pending=[];
+  let previous;
+  function add(x,y,at){
+    const gap=at-previous;
+    previous=at;
+    const span=gap>0&&gap<100?clamp(gap,12,40):16;
+    pending.push({x,y,at,span,used:0});
+  }
+  function step(now){
+    if(!pending.length)return false;
+    let dx=0,dy=0;
+    for(let i=pending.length-1;i>=0;i--){
+      const p=pending[i],t=clamp((now-p.at)/p.span,0,2);
+      // A synchronous resize can run a little ahead of the next RAF time.
+      const consumed=Math.max(p.used,t<1?t*t*.5:1-(2-t)**2*.5);
+      dx+=p.x*(consumed-p.used);dy+=p.y*(consumed-p.used);
+      p.used=consumed;
+      if(t===2)pending.splice(i,1);
+    }
+    if(dx||dy)look(dx,dy);
+    return true;
+  }
+  function clear(){pending.length=0;previous=undefined}
+  return {add,step,clear,get active(){return !!pending.length}};
+}
+
 export function gestures(canvas,pad,rig,actions){
   const pointers=new Map(),keys=new Set();
   const controller=new AbortController(),{signal}=controller;
   const stick={active:false,x:0,y:0};
+  const turn=lookMotion(rig.look);
   let mode='idle',origin,stroke=[],dragging=false;
   const local=e=>{
     const rect=canvas.getBoundingClientRect();
@@ -117,11 +149,13 @@ export function gestures(canvas,pad,rig,actions){
     // drag origin on a close table, and reverse both orbit and look deltas.
     // Two-finger gestures and drawing still track the contact points.
     if(mode==='slide')rig.grab(p,from);
+    else if(rig.ground)turn.add(from[0]-p[0],from[1]-p[1],performance.now());
     else rig.look(from[0]-p[0],from[1]-p[1]);
     actions.changed();
   };
   function finish(e){
     if(!pointers.delete(e.pointerId))return;
+    if(e.type!=='pointerup')turn.clear();
     if(pointers.size){
       if(pointers.size===1)mode=rig.close?'slide':'pan';
       return;
@@ -149,9 +183,9 @@ export function gestures(canvas,pad,rig,actions){
     rig.grab(p,p,Math.exp(-delta*.0017));actions.changed();
   },{passive:false,signal});
   canvas.oncontextmenu=e=>e.preventDefault();
-  let padId=-1,steeredAt=0;
+  let padId=-1,steeredAt=0,vx=0,vy=0;
   function startSteering(){
-    if(!keys.size&&!stick.x&&!stick.y)steeredAt=performance.now();
+    if(!keys.size&&!stick.x&&!stick.y){steeredAt=performance.now();vx=vy=0}
   }
   function steer(e){
     if(e.pointerId!==padId)return;
@@ -163,6 +197,7 @@ export function gestures(canvas,pad,rig,actions){
     actions.changed();
   }
   function clear(){
+    turn.clear();
     if(pointers.size){
       pointers.clear();mode='idle';stroke=[];actions.preview([]);
     }
@@ -179,9 +214,17 @@ export function gestures(canvas,pad,rig,actions){
   };
   addEventListener('keydown',e=>{
     if(!rig.ground||!e.key.startsWith('Arrow')||e.target.tagName==='INPUT'||document.querySelector('dialog[open]'))return;
-    e.preventDefault();startSteering();keys.add(e.key);actions.touch();actions.changed();
+    e.preventDefault();
+    if(keys.has(e.key))return;
+    startSteering();keys.add(e.key);actions.touch();actions.changed();
   },{signal});
-  addEventListener('keyup',e=>keys.delete(e.key),{signal});
+  addEventListener('keyup',e=>{
+    if(!keys.delete(e.key))return;
+    // Opposite arrows can cancel to a stop in an otherwise idle room.
+    // Releasing just one of them must wake the remaining direction.
+    if(!vx&&!vy)steeredAt=performance.now();
+    actions.changed();
+  },{signal});
   addEventListener('blur',clear,{signal});
   document.addEventListener('visibilitychange',clear,{signal});
   function dispose(){
@@ -194,16 +237,26 @@ export function gestures(canvas,pad,rig,actions){
   }
   function step(now){
     if(!rig.ground)return false;
+    const looking=turn.step(now);
+    if(rig.mount)return looking;
     const x=stick.x+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
     const y=stick.y+Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'));
-    if(!x&&!y)return false;
-    // Use elapsed input time. The camera smoothing clock deliberately
-    // clamps long frames, which would otherwise slow continuous steering.
-    rig.move(x,y,(now-steeredAt)/1000);steeredAt=now;
+    if(!x&&!y){vx=vy=0;return looking}
+    // Integrate the velocity ramp over the frame. Direction changes ease
+    // in, but releasing the controls or losing focus stops immediately.
+    const dt=clamp((now-steeredAt)/1000,0,.1);
+    if(!dt)return true;
+    steeredAt=now;
+    const magnitude=Math.max(1,Math.hypot(x,y));
+    const tx=x/magnitude,ty=y/magnitude;
+    const tau=.042,k=1-Math.exp(-dt/tau);
+    const dx=(tx-vx)*k,dy=(ty-vy)*k;
+    rig.move(tx-dx*tau/dt,ty-dy*tau/dt,dt);
+    vx+=dx;vy+=dy;
     return true;
   }
   return {stick,clear,dispose,step,
     get busy(){return !!pointers.size||stick.active},
-    get steering(){return stick.active||keys.size>0}
+    get steering(){return turn.active||stick.active||keys.size>0}
   };
 }

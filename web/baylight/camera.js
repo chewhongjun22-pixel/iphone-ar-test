@@ -5,6 +5,7 @@ import {sites as islandSites,overlooks,clamp,lerp,wrap,toRad} from './reach.js';
 
 const reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')||{matches:false};
 const vec=new Vector3();
+export const viewInterval=216;
 
 // Keep a shot until its subject leaves. Avoid cutting to a straggler
 // that's about to disappear. Prefer the selected path for the next shot.
@@ -26,7 +27,7 @@ export function cameraRig(land){
   const orbit={...home,x:0,z:0};
   const walk={x:0,z:0,heading:0,pitch:0};
   let ground=false,blend=0,from=0,start=-1,site=-1,w=1,h=1;
-  let mount,glideTurn;
+  let mount,glideTurn,track;
   let moving=false,eyeHeight=0,focused,playing=false,manualZoom=false,revision=0;
   function frameGame(on){
     if(playing&&!on&&!manualZoom)orbit.x=orbit.z=0;
@@ -53,14 +54,25 @@ export function cameraRig(land){
     walk.x=x;walk.z=z;
     walk.heading=Math.atan2(a-x,z-b);walk.pitch=land.marina?.13:.035;eyeHeight=land.height(x,z);
   }
-  function follow([x,z,heading,pitch],dt){
-    const t=reduce.matches?1:1-Math.exp(-dt*15);
-    const snap=Math.hypot(walk.x-x/1000,walk.z-z/1000)>.05;
-    walk.x=lerp(walk.x,x/1000,snap?1:t);walk.z=lerp(walk.z,z/1000,snap?1:t);
-    walk.heading=wrap(walk.heading+wrap(heading*toRad-walk.heading)*(snap?1:t));
-    walk.pitch=lerp(walk.pitch,pitch*toRad,t);
-    if(snap)eyeHeight=land.height(walk.x,walk.z);
-    return Math.abs(walk.x-x/1000)+Math.abs(walk.z-z/1000)+Math.abs(wrap(heading*toRad-walk.heading))+Math.abs(walk.pitch-pitch*toRad)>.00008;
+  // A constant-speed walk should also look constant on C3. Blend from
+  // the displayed pose over one publication interval. Never extrapolate
+  // beyond the last known pose if a player stops, drops out or changes view.
+  function sampleTrack(now){
+    const {from,start,x,z,heading,pitch}=track,t=clamp((now-start)/viewInterval,0,1);
+    walk.x=lerp(from.x,x,t);walk.z=lerp(from.z,z,t);
+    walk.heading=wrap(from.heading+wrap(heading-from.heading)*t);
+    walk.pitch=lerp(from.pitch,pitch,t);
+    return t<1;
+  }
+  function follow([u,v,yaw,tilt],cut=false,now=performance.now()){
+    const x=u/1000,z=v/1000,heading=yaw*toRad,pitch=tilt*toRad;
+    if(cut||!track||track.x!==x||track.z!==z||track.heading!==heading||track.pitch!==pitch){
+      const jump=cut||!track||reduce.matches||Math.hypot(walk.x-x,walk.z-z)>.05;
+      if(!jump)sampleTrack(now);
+      track={x,z,heading,pitch,from:{...walk},start:jump?now-viewInterval:now};
+      if(jump)eyeHeight=land.height(x,z);
+    }
+    return sampleTrack(now);
   }
   // A short, optional ride on a game piece. Aim along a chord of the
   // curved path, so tight bends do not whip the horizon back and forth.

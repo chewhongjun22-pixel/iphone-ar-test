@@ -9,7 +9,9 @@ After changing only the stage or camera, run `node scripts/baylight-marina.mjs -
 1. Fetch the selected chart and the height image first. The height channels describe the surface, the level beneath the SkyPark and the deck. The software view uses the live camera, room and input handlers. A player can select a light or send a card immediately.
 2. Fetch the ground and compact model while creating the WebGL context. Decode the model once. Wait for a gap between gestures before handing the same camera to the 3D view. If the download fails or stream decompression is unavailable, use the original district builder. A lost or unavailable WebGL context leaves the software view playable.
 3. The table draws the city, ground, dial, contact shadow and [one twelve-petal festival stage](baylight-last-light.md) in five calls. The close view adds details to the existing mesh. Water level adds the horizon, sky and a reflection of the major structures. The reflection reuses the city buffers and the projection of the last capture between updates. A lens or viewpoint cut refreshes it immediately.
-4. During movement, render the terrain into a smaller viewport. Keep the paths and touch controls sharp and restore full detail when motion stops. The camera can update independently of the shared game clock. Steering uses elapsed input time in steps of up to 50 ms, with 200 ms of catch-up at most.
+4. During movement, limit the Marina terrain pass to 1.12 million pixels on desktop and 560,000 on compact or touch displays. Keep paths and controls on their own layer and restore the full still after 140 ms. The rotating chart has a transparent margin so its texture edges stay outside the circular clip throughout the turn.
+5. Apply first-person input on display frames independently of the shared game clock. A drag spreads each delta over two sampling intervals, up to 80 ms total. Steering integrates a 42 ms velocity ramp and stops on release. It accepts at most 100 ms of elapsed input per frame, split into collision checks of at most 50 ms each.
+6. The C3 feed and the full follow camera interpolate a player's walk and turn over one 216 ms publication interval. They stop at the last received pose. Selecting a different person or jumping to another viewpoint cuts directly to the new position.
 
 If a phone refuses a multisampled WebGL buffer, try a single-sample buffer before settling on the software view. Each map waits only for the shaders it started. When a player switches maps during compilation, the old scene can finish linking in the background before releasing its programs. Polling ends after 1.6 seconds even when the graphics driver never signals completion. The next draw can then finish linking synchronously.
 
@@ -33,6 +35,14 @@ After a material or detail change that leaves the source height field unchanged,
 The BAY3 file is gzip-compressed. Its nine little-endian 32-bit header words give the format tag, vertex count, total index count, three cumulative index limits for the board, close view and skyline, glazing texture dimensions, and the index limit for reflections. The texture precedes the delta-coded signed 16-bit coordinate columns in eighths of a metre. Each vertex has four finish bytes. Named towers use their sky probe row, bay width, storey height and facade profile. Other surfaces use display RGB and a finish code. Aligned 32-bit index deltas follow. The tail after the skyline limit holds the water mesh.
 
 ## Checking a release
+
+Use the optional Playwright installation for a repeatable walk, 25 Hz turn and stick pass in an empty room. The check measures scene copies, verifies the steering chart reaches the requested angle and checks for idle redraws after release. Run each separately to avoid competing for graphics time.
+
+```sh
+node scripts/baylight-motion-check.mjs http://127.0.0.1:8836 smoke-out/motion/desktop desktop
+node scripts/baylight-motion-check.mjs http://127.0.0.1:8836 smoke-out/motion/phone phone
+node scripts/baylight-motion-check.mjs http://127.0.0.1:8836 smoke-out/motion/webkit webkit-phone
+```
 
 Run the phone, layout, input, ready, ride and five-player tests listed in the [project guide](../README.md). The phone test records the first usable board and the first detailed paint separately. Compare the same browser, device scale, dimensions, connection and script across builds. The 16 zoom samples count actual GPU submissions, including instanced geometry. The test also checks that the terrain returns to its full pixel count after movement stops.
 

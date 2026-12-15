@@ -324,10 +324,12 @@ export function landscape(renderer,land,display){
       // to a 3x phone screen here adds a full-frame copy during steering.
       if(display.width!==canvas.width)display.width=canvas.width;
       if(display.height!==canvas.height)display.height=canvas.height;
-      // Full-density text and units live on the separate HUD. During camera
-      // motion shade a smaller tile, then restore the still image in place.
-      motionScale=low?Math.min(1,1.15/dpr):
-        land.marina?Math.min(1,Math.max(1,devicePixelRatio)/dpr):1;
+      // The original CSS pixel limit still shaded the entire multisampled
+      // buffer on a large monitor. Cap moving terrain by area as well. No
+      // buffer resize or change to the HUD, inset or the final still frame.
+      const densityLimit=low?1.15/dpr:land.marina?Math.max(1,devicePixelRatio)/dpr:1;
+      const budget=land.marina?(low?560000:1120000):Infinity;
+      motionScale=Math.min(1,densityLimit,Math.sqrt(budget/(canvas.width*canvas.height)));
     },
     render(rig,game,inset=null,moving=false){
       // Render the C3 window into the corner of the same drawing buffer.
