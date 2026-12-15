@@ -3,7 +3,7 @@
 import { registerHooks } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
-import {raceGates,raceStart,raceColors,raceLanes} from '../public/js/race.js';
+import {raceGates,raceStart,raceColors,raceLanes,raceBots,raceProtocol} from '../public/js/race.js';
 import {mapStops as stops} from '../public/js/cinema.js';
 import {encodeField} from '../cloud/terrain.mjs';
 import {fields,lawns,walks} from '../public/js/civic-plan.js';
@@ -44,7 +44,7 @@ const landmarks = buildLandmarks(data, city.field);
 city.addGrove?.(landmarks.group.userData.grovePlan);
 landmarks.setNight(false);
 const course={gates:raceGates,start:raceStart,colors:raceColors.map(s=>parseInt(s.slice(1),16)),
-  lanes:raceLanes,stops,field:encodeField(city.field)};
+  lanes:raceLanes,bots:raceBots,protocolVersion:raceProtocol,stops,field:encodeField(city.field)};
 writeFileSync(new URL('Circuit.json',destination),JSON.stringify(course));
 landmarks.update(1.5, 0);
 

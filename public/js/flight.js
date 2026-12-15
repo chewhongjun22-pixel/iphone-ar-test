@@ -135,8 +135,8 @@ export class Flight {
       this.sprint = new Sprint(options);
       this.route = this.sprint.route;
     }
-    if(mission==='race')this.race=options.seat!=null?new RoomRace(this,options.seat):
-      new RivalRace(this,new Flight('rival',{},field,options),!!options.gentle);
+    if(mission==='race')this.race=options.seat!=null?new RoomRace(this,options.seat,options.gates):
+      new RivalRace(this,()=>new Flight('rival',{},field,options),!!options.gentle);
     this.timed=this.race||this.sprint;
     this.checkpoint = this.route[0];
     if (mission==='lesson') {

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {chromium,webkit,devices} from 'playwright-core';
 import {mkdir,writeFile} from 'node:fs/promises';
+import {raceGates} from '../public/js/race.js';
 const root=process.argv[2]||'http://127.0.0.1:8796', out=process.argv[3]||'smoke-out/course';
 const web=process.argv.includes('webkit'),phone=process.argv.includes('phone');
 await mkdir(out,{recursive:true});
@@ -67,7 +68,7 @@ try{
  await p.locator('#stage[data-layer="3d"]').waitFor();
  await p.evaluate(()=>document.fonts.ready);await settle();
  console.log('3D renderer',await p.locator('#stage').getAttribute('data-renderer'));
- const layouts=phone?[['portrait',390,744],['turn',844,390],['back',390,744]]:[['desktop',1703,1107],['notebook',1072,640],['SE',320,568],['iPhone',390,744],['landscape',844,390],['short',568,320],['mini',360,640],['tablet',768,1024]];
+ const layouts=phone?[['portrait',390,744],['turn',844,390],['back',390,744]]:[['desktop',1703,1107],['tall',1024,1060],['notebook',1072,640],['SE',320,568],['iPhone',390,744],['landscape',844,390],['short',568,320],['mini',360,640],['tablet',768,1024]];
  for(const [name,width,height] of layouts){
    await p.setViewportSize({width,height});
    await click('home');await settle();
@@ -76,6 +77,12 @@ try{
      const rect=q=>get(q).getBoundingClientRect();
      const header=rect('header'),panel=rect('#panel');
      const collisions=[];
+     const tabs=rect('.games'),room=rect('#room'),share=rect('#share');
+     for(const box of [room,share]){
+       if(Math.abs(box.top-tabs.top)>.6||Math.abs(box.bottom-tabs.bottom)>.6)collisions.push('header alignment');
+     }
+     if(Math.abs(share.right-rect('nav.panel').right)>.6)collisions.push('toolbar alignment');
+     if(Math.abs(rect('#raceTab').top-rect('#bayTab').top)>.6)collisions.push('tab alignment');
      const tops=[...document.querySelectorAll('header a,header button,#collapse,nav button')].filter(n=>n.offsetWidth);
      for(const n of tops){
        const box=n.getBoundingClientRect();
@@ -92,6 +99,28 @@ try{
    });
    report.push(info);console.log(name,info.panel,info.collisions,info.gates.filter(v=>v[2]!=='bay'));
    await save(name);
+   if(name==='SE'){
+     const drag=async(x,y,endX,endY)=>{
+       await p.mouse.move(x,y);await p.mouse.down();
+       await p.mouse.move(endX,endY,{steps:8});await p.mouse.up();await settle();
+     };
+     await drag(140,85,140,480);
+     const upper=await path();
+     await drag(140,400,140,376);
+     assert.notEqual(await path(),upper,'portrait orbit stuck at maximum tilt');
+     await click('home');await settle();
+     for(let n=0;n<3;n++)await p.keyboard.press('-');
+     await settle();await drag(166,307,64,142);
+     const discs=await p.locator('#course circle').evaluateAll(els=>els.map(el=>{
+       const r=el.getBoundingClientRect();
+       return {x:r.x+r.width/2,y:r.y+r.height/2,r:r.width/2+1};
+     }));
+     for(const [i,a] of discs.entries()){
+       assert.ok(a.r>1);
+       for(const b of discs.slice(i+1))assert.ok(Math.hypot(a.x-b.x,a.y-b.y)>a.r+b.r,'overlapping gates at shallow zoom');
+     }
+     await save('shallow');await click('home');await settle();
+   }
    if(phone){
      const before=await path();
      const surface=p.locator('#bay');
@@ -136,8 +165,11 @@ try{
     assert.equal(it.bar,'rgba(0, 0, 0, 0)');
     assert.equal(it.background,'rgba(0, 0, 0, 0)');
     assert.deepEqual(it.collisions,[]);
-    assert.equal(it.gates.length,8);
+    assert.equal(it.gates.length,raceGates.length+1);
     assert.deepEqual(it.gates.filter(gate=>gate[2]!=='bay'),[]);
+    for(const [i,[x,y]] of it.gates.entries())for(const [a,b] of it.gates.slice(i+1)){
+      assert.ok(Math.hypot(x-a,y-b)>=(it.width<670||it.height<415?21:26),'overlapping markers at '+it.width+'×'+it.height);
+    }
  }
  assert.deepEqual(issues,[]);
  console.log('PASS',report.length,'layouts, rendered terrain, transparent controls, full-height course, invitation, keyboard access, '+(phone?'rotation':'orbit, projector, dusk'));

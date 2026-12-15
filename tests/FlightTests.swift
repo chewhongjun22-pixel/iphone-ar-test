@@ -197,7 +197,10 @@ private func verifyTag() {
 private func verifyBayRace() {
     guard let course = BayCircuit.bundled else { preconditionFailure("Missing Circuit.json") }
     precondition(BayCircuit.grid?.count == 539760)
-    precondition(course.gates.count == 7 && course.stops.last?.name == "Fullerton Bay")
+    precondition(BayCircuit.gateCount == 12 && BayCircuit.version == 2 && course.stops.last?.name == "Fullerton Bay")
+    precondition(course.bots.map(\.name) == ["Kite", "Echo"])
+    precondition(course.bots.map(\.lane) == [21, -21])
+    precondition(Set((0...2).map(BayCircuit.color)).count == 3)
     precondition(course.stops.compactMap(\.frame).count == 5)
     guard let home = course.stops.first else { preconditionFailure("Missing Marina Bay") }
     precondition(home.name == "Marina Bay" && abs(home.yaw + 2.064) < 0.0001)
@@ -246,8 +249,11 @@ private func verifyBayRace() {
         precondition(abs(f.yaw - (gentle ? -1.2433241 : -1.1352642)) < 0.0001 && f.speed == 0)
         for hz in [30, 60, 120] {
             let player = Flight(mission: "race", gentle: gentle)
-            let kite = Flight(mission: "race", gentle: gentle, lane: 21)
-            for _ in 0..<(hz * 99) {
+            let rivals = course.bots.map { Flight(mission: "race", gentle: gentle, lane: $0.lane) }
+            for _ in 0..<(hz * 110) {
+                for (profile, rival) in zip(course.bots, rivals) where !rival.finished {
+                    rival.step(dt: 1 / Float(hz), input: rival.botInput(profile, against: player), peers: [], me: nil)
+                }
                 if let gate = player.currentGate {
                     let dx = gate.center.x - 14 * sin(gate.yaw) - player.position.x
                     let dz = gate.center.z - 14 * cos(gate.yaw) - player.position.z
@@ -255,14 +261,17 @@ private func verifyBayRace() {
                     let stick = Sticks(lift: lift, travel: SIMD2(dx, dz) / max(0.001, hypot(dx, dz)))
                     player.step(dt: 1 / Float(hz), input: stick, peers: [], me: nil)
                 }
-                kite.step(dt: 1 / Float(hz), input: kite.kiteInput(against: player), peers: [], me: nil)
-                if player.finished && kite.finished { break }
+                if player.finished && rivals.allSatisfy(\.finished) { break }
             }
-            precondition(player.finished && kite.finished && player.stage == 7 && kite.sprintSplits.count == 7)
-            precondition(player.raceProgress == 1 && kite.raceProgress == 1)
+            for craft in [player] + rivals {
+                precondition(craft.finished && craft.stage == course.gates.count && craft.sprintSplits.count == craft.stage)
+                precondition(craft.raceProgress == 1)
+            }
+            precondition(rivals.allSatisfy { $0.sprintTime > player.sprintTime })
+            print("PASS · \(hz) Hz gentle=\(gentle)", ([player] + rivals).map(\.sprintTime))
         }
     }
-    print("PASS · seven-gate Bay Circuit, WebGL physics parity, standard and gentle Kite races")
+    print("PASS · \(course.gates.count)-gate Bay Circuit, WebGL physics parity, standard and gentle three-pilot races")
 }
 
 @main

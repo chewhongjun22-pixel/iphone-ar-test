@@ -52,7 +52,7 @@ final class RaceLink {
         socket = ws
         lastSeen = uptime
         ws.resume()
-        var hello: [String: Any] = ["type": "join", "v": 1, "role": "pilot", "name": invite.name,
+        var hello: [String: Any] = ["type": "join", "v": BayCircuit.version, "role": "pilot", "name": invite.name,
                                     "gentle": invite.gentle, "create": invite.create && resumeToken == nil]
         if let resumeToken { hello["resume"] = resumeToken }
         send(hello)

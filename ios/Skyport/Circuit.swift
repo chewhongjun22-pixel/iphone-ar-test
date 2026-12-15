@@ -37,6 +37,11 @@ struct BayCircuit: Decodable {
         let x, y, z, yaw, radius, leg, end: Float
         let name: String
     }
+    struct Bot: Decodable {
+        let name: String
+        let seat: Int
+        let lane, offset, cruise, gentle, corner: Float
+    }
     struct Stop: Decodable {
         // The shared map tour specifies a footprint in city metres. SceneKit
         // uses a horizontal lens, while the web renderer uses a vertical lens.
@@ -78,6 +83,8 @@ struct BayCircuit: Decodable {
     let lanes: [Float]
     let colors: [UInt32]
     let gates: [Gate]
+    let bots: [Bot]
+    let protocolVersion: Int
     let stops: [Stop]
     let field: Field
     static let bundled: BayCircuit? = {
@@ -88,11 +95,14 @@ struct BayCircuit: Decodable {
         #endif
         guard let bytes = try? Data(contentsOf: url),
               let course = try? JSONDecoder().decode(BayCircuit.self, from: bytes),
-              course.gates.count == 7, course.stops.count == 10,
+              (course.gates.last?.end ?? 0) > 0, course.stops.count == 10,
+              course.bots.map(\.seat) == [1, 2],
               course.lanes.count == 5, course.colors.count == 5 else { return nil }
         return course
     }()
     static let grid = bundled?.field.decode()
+    static let gateCount = bundled?.gates.count ?? 0
+    static let version = bundled?.protocolVersion ?? 0
     static func color(_ seat: Int) -> UInt32 {
         guard let c = bundled?.colors, c.indices.contains(seat) else { return 0xff803e }
         return c[seat]
@@ -135,7 +145,7 @@ struct RacePilot: Decodable, Identifiable, Equatable {
     var position: SIMD3<Float> { SIMD3(x, y, z) }
     var velocity: SIMD3<Float> { SIMD3(vx, vy, vz) }
     var valid: Bool {
-        (0..<5).contains(seat) && (0...7).contains(gate) && (0...1).contains(progress)
+        (0..<5).contains(seat) && (0...BayCircuit.gateCount).contains(gate) && (0...1).contains(progress)
             && abs(x) <= 1530 && abs(z) <= 1360 && (0...390).contains(y) && splits.count == gate
     }
 }

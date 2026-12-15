@@ -7,7 +7,7 @@ import {join,dirname,resolve,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {encodeField,decodeField} from '../cloud/terrain.mjs';
-import {raceGates,raceStart,raceColors,raceLanes} from '../public/js/race.js';
+import {raceGates,raceStart,raceColors,raceLanes,raceBots,raceProtocol} from '../public/js/race.js';
 import {chapters} from '../public/js/cinema.js';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
@@ -73,6 +73,8 @@ assert.deepEqual(native.gates,raceGates,stale);
 assert.deepEqual(native.start,raceStart,stale);
 assert.deepEqual(native.colors,raceColors.map(color=>parseInt(color.slice(1),16)),stale);
 assert.deepEqual(native.lanes,raceLanes,stale);
+assert.deepEqual(native.bots,raceBots,stale);
+assert.equal(native.protocolVersion,raceProtocol,stale);
 assert.deepEqual(native.stops.map(stop=>stop.name),chapters.slice(1,-1).map(([name])=>name),stale);
 assert.deepEqual(native.field,field,stale);
 const check=decodeField(field);

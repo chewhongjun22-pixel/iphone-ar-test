@@ -37,7 +37,7 @@ struct CloudRace {
         let ws = URLSession.shared.webSocketTask(with: address)
         ws.resume()
         defer { ws.cancel(with: .normalClosure, reason: nil) }
-        try await ws.send(.string(#"{"type":"join","v":1,"role":"watch"}"#))
+        try await ws.send(.string(#"{"type":"join","v":\#(BayCircuit.version),"role":"watch"}"#))
         for _ in 0..<2 {
             if case let .string(text) = try await ws.receive(),
                let state = try? JSONDecoder().decode(RaceSnapshot.self, from: Data(text.utf8)),
@@ -127,16 +127,16 @@ struct CloudRace {
             }
             try await Task.sleep(nanoseconds: 75_000_000)
         }
-        guard moving.count == 5, observed.count == 7,
+        guard moving.count == 5, observed.count == circuit.gates.count,
               let rows = lead.snapshot?.players, rows.count == 5, lead.snapshot?.phase == .results,
-              rows.allSatisfy({ $0.gate == 7 && $0.splits.count == 7 && $0.finish != nil && !$0.dnf }),
+              rows.allSatisfy({ $0.gate == circuit.gates.count && $0.splits.count == $0.gate && $0.finish != nil && !$0.dnf }),
               links.allSatisfy({ $0.snapshot?.players == rows }) else {
             throw Failure("The five pilots did not finish with identical results. Gates " +
                           String(describing: lead.snapshot?.players.map(\.gate)))
         }
         let board = try await observe(lead.invite.socketURL)
         guard board == rows else { throw Failure("C3 differs from the pilot displays.") }
-        print("PASS: five seven-gate Swift finishes agree with C3.", rows.compactMap(\.finish))
+        print("PASS: five \(circuit.gates.count)-gate Swift finishes agree with C3.", rows.compactMap(\.finish))
         lead.ready()
         try await waitFor("Rematch", links: links) {
             links.allSatisfy { $0.snapshot?.heat == 2 && $0.me?.gate == 0 && $0.me?.ready == false }

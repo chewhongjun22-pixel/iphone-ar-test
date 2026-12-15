@@ -1,35 +1,45 @@
-// A short side-by-side race through the bay. The existing clock trial,
+// One circuit for the phone, native app, race room and C3. The clock trial,
 // personal bests and event-room scores are independent of this game.
 import {crossing,racingTime} from './sprint.js';
 
-const start={x:-610,y:112,z:-114};
-const route=[];
-let length=0;
-for(const [name,x,y,z] of [
+export const raceProtocol=2;
+const start=Object.freeze({x:-610,y:112,z:-114});
+export function makeGates(points){
+  const gates=[];
+  let end=0;
+  for(const [name,x,y,z] of points){
+    const prev=gates.at(-1)||start;
+    const yaw=Math.atan2(prev.x-x,prev.z-z);
+    const leg=Math.hypot(prev.x-x,prev.z-z);
+    end+=leg;
+    gates.push(Object.freeze({name,x,y,z,yaw,leg,end,radius:46,points:100}));
+  }
+  return Object.freeze(gates);
+}
+const route=makeGates([
   ['Bay straight',-337,109,-182],
   ['ArtScience',-88,120,-330],
   ['Helix Bridge',142,105,-465],
   ['Flyer bend',385,118,-357],
-  ['Flower Dome',468,96,-63],
-  ['Supertree Grove',398,115,246],
-  ['Gardens finish',88,112,377]
-]){
-  const prev=route.at(-1)||start;
-  const yaw=Math.atan2(prev.x-x,prev.z-z);
-  const leg=Math.hypot(prev.x-x,prev.z-z);
-  length+=leg;
-  route.push(Object.freeze({name,x,y,z,yaw,leg,end:length,radius:46,points:100}));
-}
-Object.freeze(route);
+  ['Flower Dome',660,103,-224],
+  ['Cloud Forest',848,122,38],
+  ['Gardens bend',740,108,349],
+  ['Meadow',462,116,532],
+  ['South turn',164,131,712],
+  ['Marina South',-142,109,638],
+  ['Promontory',-279,98,353],
+  ['Bay finish',-425,112,102]
+]);
+const length=route.at(-1).end;
 export {route as raceGates, start as raceStart};
 // Alternate left and right from the centre. All five lanes fit gate one.
 export const raceLanes=Object.freeze([0,18,-18,36,-36]);
 export const raceColors=Object.freeze(['#ff803e','#20c7ee','#a68aff','#43d394','#f3c046']);
 
-function place(flight,lane){
-  const yaw=flight.yaw=route[0].yaw;
-  flight.route=route;
-  flight.checkpoint=route[0];
+function place(flight,lane,gates=route){
+  const yaw=flight.yaw=gates[0].yaw;
+  flight.route=gates;
+  flight.checkpoint=gates[0];
   flight.p.x=start.x+lane*Math.cos(yaw);
   flight.p.y=start.y;
   flight.p.z=start.z-lane*Math.sin(yaw);
@@ -39,7 +49,7 @@ function place(flight,lane){
 // to the finish can never advance a pilot past a missed ring.
 function progress(flight){
   const gate=flight.checkpoint;
-  if(!gate)return length;
+  if(!gate)return flight.route.at(-1).end;
   const {x,y,z}=flight.p;
   const remaining=(x-gate.x)*Math.sin(gate.yaw)+(z-gate.z)*Math.cos(gate.yaw);
   // A pilot who missed the disk still needs to get back to it. The
@@ -51,7 +61,7 @@ function progress(flight){
 
 function pass(flight){
   flight.points+=flight.checkpoint.points;
-  flight.checkpoint=route[++flight.stage];
+  flight.checkpoint=flight.route[++flight.stage];
 }
 
 function stopAt(pos,old,fraction){
@@ -59,23 +69,23 @@ function stopAt(pos,old,fraction){
 }
 
 function raceGuidance(player,race){
-  const {stage,goal}=player;
+  const {stage,goal,route}=player;
   const mode='Race · '+Math.min(route.length,stage+1)+' / '+route.length;
   let hint='Steer through the orange rings.';
-  if(race.countdown)hint=race.room?'Hold forward to launch.':'Hold forward. Beat Kite through seven gates.';
+  if(race.countdown)hint=race.room?'Hold forward to launch.':'Hold forward. Beat Kite and Echo through all '+route.length+' gates.';
   else if(race.missed)hint='Missed gate. Turn back through the ring.';
   else if(player.elapsed<player.blockedUntil)hint='Path blocked. Climb or turn.';
   else if(player.elapsed<player.verticalUntil)hint=player.verticalHint;
   else if(goal&&Math.cos(player.bearing(goal)-player.yaw)<.7)hint='Tap Line up to face the gate.';
-  return {mode,title:goal?'Gate '+(stage+1)+' · '+goal.name:'Finish',hint,progress:race.playerProgress};
+  return {mode,title:goal?'Gate '+(stage+1)+'/'+route.length+' · '+goal.name:'Finish',hint,progress:race.playerProgress};
 }
 
 // Room flights have no simulated rival. Only the room runs advance(), using
 // the same velocity limits, wall clearance, gate disks and clock as solo.
 export class RoomRace {
-  constructor(player,seat){
+  constructor(player,seat,gates=route){
     this.room=true;
-    place(player,raceLanes[seat]);
+    place(player,raceLanes[seat],gates);
     this.previous={...player.p};
     this.countdown=0;
     this.missed=false;
@@ -95,43 +105,51 @@ export class RoomRace {
       }
     }
     player.elapsed+=dt;
-    this.playerProgress=progress(player)/length;
+    this.playerProgress=progress(player)/player.route.at(-1).end;
     Object.assign(this.previous,player.p);
   }
   guidance(player){return raceGuidance(player,this)}
 }
 
+// Solo pilots keep their own stick, airframe and gate history. The same
+// profiles are baked into Circuit.json for the iPhone simulation. Kite
+// takes the inside line. Echo carries more speed through the outer lane.
+export const raceBots=Object.freeze([
+  Object.freeze({name:'Kite',seat:1,lane:21,offset:17,cruise:.975,gentle:.96,corner:.2}),
+  Object.freeze({name:'Echo',seat:2,lane:-21,offset:-14,cruise:.997,gentle:.98,corner:.09})
+]);
+
 export class RivalRace {
-  constructor(player,rival,gentle=false){
-    this.rival=rival;
+  constructor(player,makeFlight,gentle=false){
     this.gentle=gentle;
     place(player,0);
-    place(rival,21);
     this.previous={...player.p};
-    this.other={...rival.p};
-    this.stick={travel:{x:0,z:0},lift:0,yaw:0};
+    this.rivals=raceBots.map(profile=>{
+      const flight=makeFlight();
+      place(flight,profile.lane);
+      return {...profile,flight,previous:{...flight.p},progress:0,gap:0,
+        stick:{travel:{x:0,z:0},lift:0,yaw:0}};
+    });
     this.countdown=3;
-    this.gap=this.playerProgress=this.rivalProgress=0;
+    this.gap=this.playerProgress=0;
+    this.rank=1;
     this.winner=null;
     this.missed=false;
   }
   racingTime(dt){return racingTime(this,dt)}
-  steer(dt){
-    const {rival:b,stick}=this;
+  steer(pilot,dt){
+    const {flight:b,stick,offset}=pilot;
     const gate=b.checkpoint;
-    // Aim through the plane, slightly to the right of centre. Ease into
-    // bends and turn the nose with the same input limits as the pilot.
     const s=Math.sin(gate.yaw),c=Math.cos(gate.yaw);
-    const dx=gate.x+18*c-9*s-b.p.x,dz=gate.z-18*s-9*c-b.p.z;
+    const dx=gate.x+offset*c-9*s-b.p.x,dz=gate.z-offset*s-9*c-b.p.z;
     const range=Math.max(.001,Math.hypot(dx,dz));
     const delta=Math.atan2(-dx,-dz)-b.yaw;
     const headingError=Math.atan2(Math.sin(delta),Math.cos(delta));
-    // Kite eases off when comfortably ahead. It still has to fly the
-    // course and can never exceed the same full-stick speed as the player.
-    const advantage=Math.max(0,Math.min(1,(-this.gap-8)/100));
+    // Ease off a little when ahead. Neither pilot can exceed full stick.
+    const advantage=Math.max(0,Math.min(1,(-pilot.gap-8)/100));
     const bend=Math.min(1,Math.abs(headingError));
-    const corner=b.stage<3?.075:.22;
-    const cruise=b.stage<3?1:this.gentle?.93:.965;
+    const corner=b.stage<3?.075:pilot.corner;
+    const cruise=b.stage<3?1:this.gentle?pilot.gentle:pilot.cruise;
     const pace=cruise-.22*advantage-corner*bend-(b.stage===route.length-1?.045:0);
     stick.travel.x=dx/range*pace;
     stick.travel.z=dz/range*pace;
@@ -140,33 +158,47 @@ export class RivalRace {
     b.integrate(dt,stick);
   }
   advance(player,dt){
-    const {rival,previous,other}=this;
-    this.steer(dt);
+    const {previous,rivals}=this;
     const mine=crossing(previous,player.p,player.checkpoint);
-    const theirs=crossing(other,rival.p,rival.checkpoint);
     if(mine===-1)this.missed=true;
-    const cleared=mine!==null&&mine>=0;
-    const passed=theirs!==null&&theirs>=0;
     const last=route.length-1;
-    const a=cleared&&player.stage===last?mine:Infinity;
-    const b=passed&&rival.stage===last?theirs:Infinity;
-    const fraction=Math.min(1,a,b);
-    if(cleared&&mine<=fraction){pass(player);this.missed=false}
-    if(passed&&theirs<=fraction)pass(rival);
-    if(a<=1||b<=1){
-      // A photo finish uses the same instant for both positions, regardless
-      // of frame rate or which vehicle happened to be integrated first.
-      this.winner=a===b?'draw':a<b?'player':'rival';
+    let finish=mine!=null&&mine>=0&&player.stage===last?mine:Infinity;
+    let leader=null,tied=false;
+    // Collect all three intersections before committing any gate. A rival
+    // crossing later in this step cannot score after the winning instant.
+    for(const pilot of rivals){
+      this.steer(pilot,dt);
+      const {flight}=pilot;
+      const t=pilot.crossed=crossing(pilot.previous,flight.p,flight.checkpoint);
+      if(t==null||t<0||flight.stage!==last)continue;
+      if(t<finish){finish=t;leader=pilot;tied=false}
+      else if(t===finish)tied=true;
+    }
+    const fraction=Math.min(1,finish);
+    if(mine!=null&&mine>=0&&mine<=fraction){pass(player);this.missed=false}
+    if(finish<=1){
+      this.winner=tied?'draw':leader?'rival':'player';
+      this.winnerName=leader?.name;
       stopAt(player.p,previous,fraction);
-      stopAt(rival.p,other,fraction);
     }
     player.elapsed+=dt*fraction;
-    rival.elapsed=player.elapsed;
-    const you=progress(player),kite=progress(rival);
+    const you=progress(player);
     this.playerProgress=you/length;
-    this.rivalProgress=kite/length;
-    this.gap=you-kite;
-    Object.assign(previous,player.p);Object.assign(other,rival.p);
+    this.rank=1;
+    this.gap=Infinity;
+    Object.assign(previous,player.p);
+    for(const pilot of rivals){
+      const {flight,previous,crossed}=pilot;
+      if(crossed!=null&&crossed>=0&&crossed<=fraction)pass(flight);
+      if(finish<=1)stopAt(flight.p,previous,fraction);
+      flight.elapsed=player.elapsed;
+      const distance=progress(flight);
+      pilot.progress=distance/length;
+      pilot.gap=you-distance;
+      this.gap=Math.min(this.gap,pilot.gap);
+      if(distance>you)this.rank++;
+      Object.assign(previous,flight.p);
+    }
   }
   guidance(player){return raceGuidance(player,this)}
 }

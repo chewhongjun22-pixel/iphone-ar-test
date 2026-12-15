@@ -1,5 +1,5 @@
 import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,clock} from '/ar/js/session.js';
-import {raceGates,raceColors} from '/ar/skyport/race.js';
+import {raceGates,raceColors,raceProtocol} from '/ar/skyport/race.js';
 import {inviteQR} from '/ar/skyport/invite.js';
 import {initMap,display} from './map.js';
 
@@ -69,7 +69,7 @@ label('code',code);$('share').disabled=true;$('inviteCard').hidden=true;
 for(const b of document.querySelectorAll('.roomText'))b.textContent=code;
 for(const a of document.querySelectorAll('.launch'))a.href=link;
 for(const id of ['quickQR','qr'])$(id).append(inviteQR(link));
-label('length',(raceGates.at(-1).end/1000).toFixed(2)+' km');
+label('length',raceGates.length+' gates · '+(raceGates.at(-1).end/1000).toFixed(2)+' km');
 const gates=raceGates.map((g,i)=>{
   const li=document.createElement('li'),dot=document.createElement('i'),name=document.createElement('span');
   dot.textContent=i+1;name.textContent=g.name;li.append(dot,name);
@@ -138,7 +138,7 @@ function pilots(s){
     r.bars.forEach((el,j)=>el.classList.toggle('on',j<p.gate));
     put(r.main,p.dnf?'DNF':p.finish!=null?clock(p.finish):!p.online?'Offline':lobby?p.ready?'Ready':'Waiting':speed(p));
     r.main.className=p.dnf||!p.online?'lost':p.finish!=null||lobby&&p.ready?'ready':'';
-    put(r.sub,lobby?(p.id===s.captain?'Lead pilot':''):p.finish!=null?'Finished':p.gate+' / 7 gates');
+    put(r.sub,lobby?(p.id===s.captain?'Lead pilot':''):p.finish!=null?'Finished':p.gate+' / '+raceGates.length+' gates');
   }
 }
 function controls(s){
@@ -290,5 +290,5 @@ function onError(message,fatal,otherMode){
     $('openRoom').querySelector('p').textContent=message;
   }else notify(message);
 }
-const client=new Session({code,role:'watch',create:!validCode(requested),onState,onLink,onError});
+const client=new Session({code,role:'watch',v:raceProtocol,create:!validCode(requested),onState,onLink,onError});
 initMap(select);

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {RaceRoom,GRACE} from '../cloud/room.mjs';
-import {raceGates,raceLanes} from '../public/js/race.js';
+import {raceGates,raceLanes,raceProtocol} from '../public/js/race.js';
 import {decodeField,encodeField} from '../cloud/terrain.mjs';
 import {Session,inviteURL,boardURL} from '../web/js/session.js';
 const flat={around(x,z,y,out){out.floor=0;out.ceiling=Infinity;return out}};
@@ -21,10 +21,11 @@ test('a delayed browser timer confirms a heartbeat before disconnecting a health
     Object.defineProperty(globalThis,key,{value,configurable:true});
     t.after(()=>{if(before)Object.defineProperty(globalThis,key,before);else delete globalThis[key]});
   }
-  const code='GATE27',client=new Session({code,role:'watch',create:true,onState:()=>{}});
+  const code='GATE27',client=new Session({code,role:'watch',v:raceProtocol,create:true,onState:()=>{}});
   const ws=client.ws;
   try{
     ws.onopen();
+    assert.equal(ws.sent[0].v,raceProtocol);
     assert.equal(ws.url.href,'wss://pilot.invalid/c3/live/GATE27');
     ws.receive({type:'welcome',host:true,id:'watch',resume:'host-private'});
     assert.equal(inviteURL(code),'https://pilot.invalid/ar/?mission=race&room=GATE27');
@@ -39,6 +40,23 @@ test('a delayed browser timer confirms a heartbeat before disconnecting a health
   }finally{client.stop(false)}
 });
 const join=(room,i)=>room.join({name:'Pilot '+i,role:'pilot'},begin,'secret-'+i);
+test('a saved seven-gate room keeps its course while new clients race twelve gates',()=>{
+  const old=new RaceRoom(flat,undefined,1);
+  const players=[join(old,0),join(old,1)];
+  start(old,players);
+  const save=JSON.parse(JSON.stringify(old.save()));
+  delete save.version; // Rooms created before versioned courses.
+  const previous=new RaceRoom(flat,save);
+  assert.equal(previous.gates.length,7);
+  assert.equal(previous.pilots[0].flight.route.at(-1).name,'Gardens finish');
+  assert.equal(previous.pilots[0].flight.checkpoint,previous.gates[0]);
+  assert.match(previous.join({role:'watch',v:raceProtocol},begin,'token').error,/earlier/);
+  const current=new RaceRoom(flat);
+  assert.equal(current.gates.length,12);
+  assert.match(current.join({role:'pilot',name:'Old app',v:1},begin,'token').error,/update/);
+  assert.equal(current.pilots.length,0);
+  assert.equal(new RaceRoom(flat,current.save()).version,raceProtocol);
+});
 function lobby(count=5){
   const room=new RaceRoom(flat);
   const host=room.join({role:'watch',create:true},begin,'secret-host');
@@ -74,7 +92,7 @@ test('only normalized, fresh input moves a racer after the countdown, holding st
   const input={type:'input',heat:1,seq:1,yaw:0,lift:0,forward:1,strafe:0};
   const p=room.pilots[0].flight;
   const x=p.p.x;
-  for(const extra of [{heat:2},{yaw:Infinity},{forward:1.1},{travel:{x:0,z:NaN}},{seq:-1},{type:'pose',x:88,y:112,z:377,gate:7,points:700}]){
+  for(const extra of [{heat:2},{yaw:Infinity},{forward:1.1},{travel:{x:0,z:NaN}},{seq:-1},{type:'pose',x:-425,y:112,z:102,gate:raceGates.length,points:raceGates.length*100}]){
     room.command(actors[0],{...input,...extra},now-100);
   }
   room.advance(now+100);
@@ -206,7 +224,8 @@ test('all five fly the real gate sequence using controls only and finish on a sh
   assert.deepEqual(state.players.map(p=>p.id),actors.map(a=>a.id));
   for(const [i,p] of state.players.entries()){
     assert.equal(p.rank,i+1);assert.equal(p.gate,raceGates.length);
-    assert.ok(p.finish>24000&&p.finish<75000);
+    assert.ok(p.finish>52000&&p.finish<75000);
+    assert.equal(p.splits.length,raceGates.length);
     assert.equal(p.finish,p.splits.at(-1));
     assert.equal(p.progress,1);
   }

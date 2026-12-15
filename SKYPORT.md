@@ -1,6 +1,6 @@
 # Skyport AR 1.1 | Marina Bay
 
-Tour Marina Bay or race through seven gates with up to four friends. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
+Tour Marina Bay or race through 12 gates with up to four friends. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
 
 **On your phone.** Open [Skyport](https://chewhongjun.com/ar/) for **Map tour** and **Race**. Choose **Race** and tap **Fly in 3D** to fly without a camera. Both modes offer **Start AR** for a tabletop view with your camera.
 
@@ -84,9 +84,11 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 **Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight with Map tour selected. Tap the mode name to switch between Map tour and Race. Switching to Race starts in 3D unless you have an active AR session.
 **[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. Old Explore and Delivery links open Map tour.
 
-**[Race against Kite](https://chewhongjun.com/ar/?mission=race).** Tap **Fly in 3D** for chase view or **Start AR** to race on a camera tabletop. To race on a tabletop without the camera, start in 3D and choose **Tabletop** from **…**. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The orange bar tracks you and the blue bar tracks Kite. Return through a missed ring from either side. The first drone through all seven gates wins. **Rematch** lines both drones up again.
+**[Race against Kite and Echo](https://chewhongjun.com/ar/?mission=race).** Tap **Fly in 3D** for chase view or **Start AR** to race on a camera tabletop. To race on a tabletop without the camera, start in 3D and choose **Tabletop** from **…**. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The three coloured progress bars follow the starting grid. Echo starts on the left in violet, you start in the centre in orange and Kite starts on the right in cyan. Choosing a similar custom finish moves that rival to orange. Return through a missed ring from either side. The first drone through all 12 gates wins. **Rematch** lines all three drones up again.
 
-Kite runs locally with the same speed limits, collision checks and gate rules as the player. Gentle steering gives you more time in the bends. The game picker and flight controls pause both drones. This race works offline after the first successful installation. Sprint times and saved ghosts are separate.
+Kite and Echo run locally with the same speed limits, collision checks and gate rules as the player. Gentle steering gives you more time in the bends. The game picker and flight controls pause all three drones. This race works offline after the first successful installation. Sprint times and saved ghosts are separate.
+
+The 3.66 km Bay Circuit loops past the Flyer and the conservatories, then returns from Marina South to a finish over the bay. Cloudflare keeps older seven-gate rooms on their original course. Use the same app version for all pilots and C3. Open a fresh room after updating.
 
 In standalone tabletop, push the right stick in the direction you want to move on screen. That still works after you drag the map around or tilt the phone. Release to brake and hover. The left stick turns the nose and changes altitude. The small orange arrow marks the nose. The arrow beside the distance shows which way to push the right stick.
 
@@ -114,7 +116,7 @@ The model works without a camera. On a supported device, choose **Use camera** f
 
 **Private LAN event** — install Node.js 22.15 or newer and run `node server/start.mjs` from the extracted Skyport folder. No npm installation is necessary. On the trusted event Wi-Fi, use the printed LAN address for C3. Choose Observer and enter the terminal key to give instructions. In the room menu select the browser or installed iPhone app before scanning the QR. In the iPhone app, review the local event invitation before connecting. See [the event guide](EVENT.md) for detailed steps.
 
-**Native iPhone.** Open `ios/Skyport.xcodeproj` in Xcode, select the Skyport scheme, choose an available bundle identifier and signing team, and run on an iPhone using iOS 17 or later. The app opens on Map tour. Race works solo against Kite or with other players in a Cloudflare room. **Start AR** requests camera access. Scan a textured tabletop, place the bay, then pinch and rotate to adjust the model. Use the 3D option if placement is unavailable. Local event invitations open the separate event hangar. The unsigned SDK check does not install the app.
+**Native iPhone.** Open `ios/Skyport.xcodeproj` in Xcode, select the Skyport scheme, choose an available bundle identifier and signing team, and run on an iPhone using iOS 17 or later. The app opens on Map tour. Race works solo against Kite and Echo or with other players in a Cloudflare room. **Start AR** requests camera access. Scan a textured tabletop, place the bay, then pinch and rotate to adjust the model. Use the 3D option if placement is unavailable. Local event invitations open the separate event hangar. The unsigned SDK check does not install the app.
 
 ## Student missions in the event app
 

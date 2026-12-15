@@ -1,5 +1,5 @@
 import {Session,validCode,newCode,stored,boardURL,inviteURL,copy,clock,place} from './session.js';
-import {raceColors} from '../skyport/race.js';
+import {raceColors,raceGates,raceProtocol} from '../skyport/race.js';
 
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value};
@@ -12,7 +12,7 @@ let leaving=null;
 function select(id){
   $('raceWith').hidden=id!=='race';
   $('missionHint').hidden=id==='race';
-  text('partyName',room?'Room '+room.code:'Solo vs Kite');
+  text('partyName',room?'Room '+room.code:'2 AI rivals · '+raceGates.length+' gates');
   text('friends',room?'Edit pilot':'Race friends');
   $('friends').setAttribute('aria-label',room?'Edit pilot '+name+' or play solo':'Race friends in a room for up to five pilots');
 }
@@ -91,7 +91,7 @@ function begin(flight,gentle,leave,flash){
       const li=document.createElement('li'),b=document.createElement('b'),info=document.createElement('span');
       li.style.setProperty('--pilot',raceColors[p.seat]);
       b.textContent=(waiting?'':(p.rank||'–')+'  ')+p.name+(p.id===me.id?' · You':'');
-      info.textContent=p.dnf?'DNF':p.finish!=null?clock(p.finish):!p.online?'Offline':waiting?p.ready?'Ready':'Waiting':p.gate+'/7';
+      info.textContent=p.dnf?'DNF':p.finish!=null?clock(p.finish):!p.online?'Offline':waiting?p.ready?'Ready':'Waiting':p.gate+'/'+raceGates.length;
       li.classList.toggle('ready',waiting?p.ready:p.finish!=null);
       li.append(b,info);return li;
     });
@@ -157,7 +157,7 @@ function begin(flight,gentle,leave,flash){
     action.hidden=false;action.disabled=false;invite.hidden=true;
     text('gridAction','Edit room');action.onclick=()=>{leave();$('friends').click()};
   }
-  session=new Session({code:roomCode,role:'pilot',create:room.create,name,gentle,onState:sync,onLink:link,onError:error});
+  session=new Session({code:roomCode,role:'pilot',v:raceProtocol,create:room.create,name,gentle,onState:sync,onLink:link,onError:error});
   function send(stick){
     const {forward,strafe,yaw,lift,travel}=stick;
     const sent=session.send({type:'input',heat,seq:++seq,forward:clamp(forward),strafe:clamp(strafe),

@@ -164,8 +164,23 @@ private struct BayOverlay: View {
             }.font(.caption).foregroundStyle(Color.bayTeal)
             Text(hud.title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
             if !hud.hint.isEmpty { Text(hud.hint).font(.caption) }
-            ProgressView(value: min(1, max(0, hud.progress))).tint(Color.pilot(hud.seat))
-            ProgressView(value: min(1, max(0, hud.rival))).tint(Color.pilot(hud.rivalSeat))
+            if session.link == nil {
+                HStack(spacing: 7) {
+                    ForEach(hud.lines, id: \.seat) { line in
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 4) {
+                                Circle().fill(Color.pilot(line.seat)).frame(width: 8, height: 8)
+                                Text(line.name).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            ProgressView(value: line.progress).tint(Color.pilot(line.seat))
+                        }.accessibilityElement(children: .combine)
+                    }
+                }
+            } else {
+                ForEach(hud.lines, id: \.seat) { line in
+                    ProgressView(value: line.progress).tint(Color.pilot(line.seat)).accessibilityLabel(line.name)
+                }
+            }
         }.padding(10).background(Color.bayPaper, in: RoundedRectangle(cornerRadius: 14))
     }
     private var instruments: some View {
@@ -236,7 +251,7 @@ private struct BayOverlay: View {
         if let time = p.finish { return BaySession.time(Double(time) / 1000) }
         if !p.online { return "Offline" }
         if phase == .lobby { return p.ready ? "Ready" : "Waiting" }
-        return "\(p.gate) / 7"
+        return "\(p.gate) / \(BayCircuit.gateCount)"
     }
     private func message(_ link: RaceLink) -> String {
         if !link.notice.isEmpty { return link.notice }

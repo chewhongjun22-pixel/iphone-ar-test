@@ -101,7 +101,8 @@ const raceTime=seconds=>{
   const ticks=Math.round(seconds*100);
   return clock(Math.floor(ticks/100))+'.'+String(ticks%100).padStart(2,'0');
 };
-let startOnTable=false,requesting=false,requestId=0,ghost,rivalModel,course,staging=false;
+let startOnTable=false,requesting=false,requestId=0,ghost,course,staging=false;
+const rivalModels=[];
 const lens=new TableLens(byId('lens'),()=>{
   stopLens();
   if(mapStop!==null)flash('Camera paused. Tap AR to reconnect.');
@@ -557,12 +558,24 @@ function enter(lesson=false,keepView=false) {
   if(online){
     liveRace=rooms.begin(game,gentle,exit,flash);
   }else if(game.race){
-    rivalModel=new Drone(world.scene,{color:peerColor,trail:true,name:'Kite'});
-    rivalModel.lockHeading=rivalModel.quiet=true;
-    rivalModel.trail.width=.66;
-    rivalModel.trail.mesh.material.opacity=reduceMotion?.25:.55;
-    rivalModel.tilt={pitch:0,roll:0};
-    rivalModel.pos.copy(game.race.rival.p);
+    // Keep the chosen finish. Swap the matching AI to orange if the pilot
+    // is flying Lagoon or Orchid, so the three aircraft always read apart.
+    const track=byId('raceTrack');
+    track.style.setProperty('--you','#'+liveColor.toString(16).padStart(6,'0'));
+    for(const pilot of game.race.rivals){
+      const clash=pilot.seat===1?liveColor===finishes.lagoon:liveColor===finishes.orchid;
+      const paint=raceColors[clash?0:pilot.seat];
+      const model=new Drone(world.scene,{color:parseInt(paint.slice(1),16),trail:true,name:pilot.name,high:false});
+      model.lockHeading=model.quiet=true;
+      model.trail.width=.66;
+      model.trail.mesh.material.opacity=reduceMotion?.25:.55;
+      model.tilt={pitch:0,roll:0};
+      model.pos.copy(pilot.flight.p);
+      const key=pilot.name.toLowerCase(),badge=byId(key+'Badge');
+      badge.style.setProperty('--pilot',paint);
+      track.style.setProperty('--'+key,paint);
+      rivalModels.push({pilot,model,badge,line:byId(key+'Line')});
+    }
   }
   if(sprint && game.sprint.best){
     ghost=new Drone(world.scene,{color:peerColor,trail:true,name:'Personal best'});
@@ -596,7 +609,7 @@ function enter(lesson=false,keepView=false) {
     put('signal','Training');
     put('round','');
   } else if(game.timed){
-    put('signal',online?'Live race':game.race?'Race against Kite':'Solo time trial');put('round','');
+    put('signal',online?'Live race':game.race?'Race Kite and Echo':'Solo time trial');put('round','');
   } else connect();
   // Show the new mode immediately, even if WebGL is recovering on this frame.
   if(standalone&&game.race)guidance(0);
@@ -630,9 +643,10 @@ function clearRound() {
   clearTimeout(toastTimer);
   byId('toast').hidden=true;
   if(ghost){ghost.dispose();ghost=null}
-  if(rivalModel){
-    rivalModel.dispose();rivalModel=null;
-    byId('rivalBadge').hidden=byId('raceTrack').hidden=true;
+  if(rivalModels.length){
+    for(const {model,badge} of rivalModels){model.dispose();badge.hidden=true}
+    rivalModels.length=0;
+    byId('raceTrack').hidden=true;
     hud.classList.remove('racing');
     byId('face').classList.remove('turnNow');
   }
@@ -703,11 +717,11 @@ function finish() {
     put('finishLabel',game.race?'RACE FINISH':'MISSION COMPLETE');
   }
   if(game.race){
-    const {winner,gap}=game.race;
+    const {winner,winnerName,gap,rank}=game.race;
     const margin=Math.abs(gap)<1?'Under 1 m':Math.round(Math.abs(gap))+' m';
-    put('result',winner==='player'?'You won!':winner==='rival'?'Kite wins':'Dead heat');
-    put('summary',raceTime(game.elapsed)+' · '+(winner==='draw'?'Both drones finished together':margin+(winner==='player'?' ahead':' behind'))+
-      (winner==='rival'?' · '+game.stage+'/'+game.route.length+' gates':''));
+    put('result',winner==='player'?'You won!':winner==='rival'?winnerName+' wins':'Dead heat');
+    put('summary',raceTime(game.elapsed)+' · '+(winner==='draw'&&rank===1?'Tied for first':margin+(winner==='player'?' ahead':' behind'))+
+      (rank>1?' · '+rank+' / 3 at the finish':''));
     byId('complete').showModal();
     return;
   }
@@ -1119,8 +1133,8 @@ function positionCamera(t,dt) {
   const orbit=view===2;
   const angle=orbit?yaw+(reduceMotion ? .72 : Math.sin(t*.3)*1.05):yaw;
   const portrait=innerWidth<innerHeight;
-  // Fit both starting lanes on a narrow phone. Keep the boom fixed during
-  // overtakes so the rival cannot yank the pilot's camera left and right.
+  // Fit all three starting lanes on a narrow phone. Keep the boom fixed
+  // during overtakes so the rivals cannot yank the camera left and right.
   const racing=game.race&&!orbit;
   const arm=orbit?163:racing?clamp(38/camera.aspect,50,100):portrait?50:43;
   const rise=orbit?124:racing?arm*.58:portrait?33:26;
@@ -1205,8 +1219,7 @@ function plotPilotSize(model,other=false){
   const {mesh}=model;
   const radius=framePilot(world.camera,mesh,innerWidth,innerHeight,other);
   if(!game.race)return radius;
-  // Running at map scale, a full-size pair of navigation markers can
-  // overlap both lanes. Keep the two meshes small and correctly placed.
+  // Keep nearby airframes small and correctly placed on the tabletop.
   const cap=clamp(Math.min(innerWidth,innerHeight)*.027,8,16);
   if(radius>cap)mesh.userData.frame.scale.multiplyScalar(cap/radius);
   return Math.min(radius,cap);
@@ -1216,9 +1229,10 @@ function pilotMix(flight,stick){
     throttle:.53+.24*stick.lift+flight.speed*.003};
 }
 
-function drawRival(t,dt){
-  const {camera}=world,{rival,stick}=game.race;
-  const model=rivalModel,badge=byId('rivalBadge');
+function drawRival(t,dt,entry,other){
+  const {camera}=world,{pilot,model,badge,line}=entry;
+  const {flight:rival,stick}=pilot;
+  line.style.transform='scaleX('+pilot.progress+')';
   model.pos.copy(rival.p);model.vel.copy(rival.v);model.heading=rival.yaw;
   model.tilt.pitch=rival.pitch;model.tilt.roll=rival.roll;
   model.mix=pilotMix(rival,stick);
@@ -1228,8 +1242,11 @@ function drawRival(t,dt){
   const radius=table.active?plotPilotSize(model,true):
     model.mesh.userData.frame.userData.radius*innerHeight*.5*camera.projectionMatrix.elements[5]/Math.max(1,depth);
   const point=tmp.copy(rival.p).project(camera);
-  const x=(point.x+1)*innerWidth*.5,y=(1-point.y)*innerHeight*.5-radius*.7-8;
-  badge.hidden=point.z>1||point.z< -1||x<24||x>innerWidth-24||y<32||underControls(x,y-10,24);
+  const x=(point.x+1)*innerWidth*.5;
+  let y=(1-point.y)*innerHeight*.5-radius*.7-8;
+  if(other&&!other.badge.hidden&&Math.abs(other.x-x)<64&&Math.abs(other.y-y)<28)y=other.y-29;
+  entry.x=x;entry.y=y;
+  badge.hidden=point.z>1||point.z< -1||x<34||x>innerWidth-34||y<32||underControls(x,y-10,33);
   if(!badge.hidden)badge.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)';
 }
 
@@ -1254,7 +1271,7 @@ function guidance(t) {
     else if(compact)objective='Tag the blue drone within 45 m';
   }
   put('objective',objective);
-  put('action',staging?(game.race?'Push the right stick up to race Kite.':'Push forward to start the race.'):hint);
+  put('action',staging?(game.race?'Push the right stick up':'Push forward to start the race.'):hint);
   if(hudToggle){
     const approach=game.mission==='delivery'?2:1.55;
     const close=!game.timed && game.goal && game.range<(game.goal.radius??45)*approach;
@@ -1270,11 +1287,11 @@ function guidance(t) {
   byId('right').classList.toggle('teaching',training && game.stage===2);
   let detail='';
   if(game.race){
-    const {gap,countdown,playerProgress,rivalProgress}=game.race;
-    const position=liveRace?game.race.position||'Live':Math.abs(gap)<1?'Even':(gap>0?'1st +':'2nd −')+Math.round(Math.abs(gap))+' m';
-    put('round',staging?'1 vs 1':countdown?'Start in '+Math.ceil(countdown):game.elapsed<.65?'GO':position);
+    const {rank,countdown,playerProgress,rivalProgress}=game.race;
+    const position=liveRace?game.race.position||'Live':(rank===1?'1st':rank===2?'2nd':'3rd')+' / 3';
+    put('round',staging?'3 pilots':countdown?'Start in '+Math.ceil(countdown):game.elapsed<.65?'GO':position);
     byId('yourLine').style.transform='scaleX('+playerProgress+')';
-    byId('kiteLine').style.transform='scaleX('+rivalProgress+')';
+    if(liveRace)byId('kiteLine').style.transform='scaleX('+rivalProgress+')';
   }else if(game.sprint){
     const race=game.sprint;
     const gap=race.delta;
@@ -1463,7 +1480,9 @@ function flying(t,dt) {
   drone.orient(dt,t);
   updateParcel(dt);
   positionCamera(t,dt);
-  if(rivalModel)drawRival(t,dt);else updatePeers(t,dt);
+  if(rivalModels.length){
+    for(let i=0;i<rivalModels.length;i++)drawRival(t,dt,rivalModels[i],rivalModels[i-1]);
+  }else updatePeers(t,dt);
   guidance(t);
 }
 

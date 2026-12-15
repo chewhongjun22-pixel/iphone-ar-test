@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { RaceRoom, ROOM_TTL } from './room.mjs';
+import { raceProtocol } from '../public/js/race.js';
 import { PROTOCOL as BAYLIGHT } from '../web/baylight/game.js';
 import { BaylightRoom } from './baylight.mjs';
 import { decodeField } from './terrain.mjs';
@@ -36,7 +37,7 @@ export default {
       if(!(await env.CONNECT_LIMIT.limit({key:ip})).success)return deny(429,'Please wait before reconnecting.');
       return env.RACES.get(env.RACES.idFromName(live[1])).fetch(req);
     }
-    if(path==='/c3/status')return Response.json({ok:true,release:build.release,protocol:1,baylightProtocol:BAYLIGHT,capacity:5},
+    if(path==='/c3/status')return Response.json({ok:true,release:build.release,protocol:raceProtocol,baylightProtocol:BAYLIGHT,capacity:5},
       {headers:{'Cache-Control':'no-store'}});
     if(!/^\/(?:ar|c3)(?:\/|$)/.test(path))return deny(404,'Not found');
     if(path==='/ar'||path==='/c3'){url.pathname+='/';return Response.redirect(url.href,308)}
@@ -54,8 +55,8 @@ const validCode=code=>code===1000||code>=3000&&code<=4999?code:1000;
 
 // A room has its own Cloudflare event loop and its own clock. No shared
 // registry of pilots or rooms. Only a countdown or active game runs a timer.
-function openGame(saved,mode=saved?.mode){
-  return mode==='baylight'?new BaylightRoom(saved):new RaceRoom(flightField??=decodeField(terrain),saved);
+function openGame(saved,mode=saved?.mode,version){
+  return mode==='baylight'?new BaylightRoom(saved):new RaceRoom(flightField??=decodeField(terrain),saved,version);
 }
 export class RaceHub extends DurableObject {
   constructor(ctx,env){
@@ -122,7 +123,7 @@ export class RaceHub extends DurableObject {
     if(!m||typeof m.type!=='string')return this.reject(ws,'Invalid message.');
     a.last=now;
     if(!a.id){
-      if(m.type!=='join'||m.v!==(m.mode==='baylight'?BAYLIGHT:1))
+      if(m.type!=='join'||(m.mode==='baylight'?m.v!==BAYLIGHT:m.v!==1&&m.v!==raceProtocol))
         return this.reject(ws,m.mode==='baylight'?refresh:'Refresh to use the latest version of Skyport.');
       if(!this.game&&m.create!==true)return this.reject(ws,'Room not found. Check the six-character code.');
       if(this.game&&m.create===true)return this.reject(ws,'That room code is already in use.');
@@ -138,7 +139,7 @@ export class RaceHub extends DurableObject {
         return this.reject(ws,'The spectator gallery is full. Try again later.');
       }
       // A failed first join must never reserve a room or create a storage record.
-      const game=this.game??openGame(undefined,mode);
+      const game=this.game??openGame(undefined,mode,m.v);
       const token=crypto.randomUUID();
       const result=game.join(m,now,token);
       if(result.error)return this.reject(ws,result.error);

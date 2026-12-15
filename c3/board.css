@@ -14,14 +14,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #1689
 button[aria-pressed=true]:not(#tabs button){background:var(--wash);color:var(--blue)}
 button.primary{color:#2b1806;background:var(--accent);border-color:#d6712e88}
 @media(hover:hover){button:enabled:hover,a.launch:hover{background:var(--wash);color:var(--blue)}button.primary:enabled:hover{background:#ffac71;color:#2b1806}}
-header{position:absolute;inset:0 0 auto;pointer-events:none;z-index:3;min-height:calc(var(--bar) + env(safe-area-inset-top));display:flex;align-items:center;gap:22px;padding:env(safe-area-inset-top) max(20px,env(safe-area-inset-right)) 0 max(20px,env(safe-area-inset-left));background:transparent}
+header{position:absolute;inset:0 0 auto;pointer-events:none;z-index:3;min-height:calc(var(--bar) + env(safe-area-inset-top));display:flex;align-items:center;gap:22px;padding:env(safe-area-inset-top) max(var(--gap),env(safe-area-inset-right)) 0 max(var(--gap),env(safe-area-inset-left));background:transparent}
 header :is(button,a){pointer-events:auto}
 :root{--contrast:0 0 1px #fff,0 0 3px #fff,0 0 7px #fff,0 1px 9px #fff;--frost:#f7fcffca}
 body.dusk{--contrast:0 1px 3px #03131f,0 1px 8px #03131f,0 1px 10px #03131f}
 .brand,.location,#link,#panel:has(#panelBody[hidden]) #collapse{color:var(--ink);text-shadow:var(--contrast)}
 .brand b{text-shadow:none}
 body.dusk :is(.brand,.location,.location small,#link,#panel:has(#panelBody[hidden]) :is(#collapse,#heat)){color:white}
-header #room,header .games,header #share{background:var(--frost);box-shadow:0 1px 6px #0c22351a;border:1px solid #ffffff8a}
+header #room,header .games,header #share{height:46px;border-radius:11px;background:var(--frost);box-shadow:0 1px 6px #0c22351a;border:1px solid #ffffff8a}
 header #share{color:var(--ink)}
 header #share svg{color:var(--blue)}
 header #share:enabled:hover,header #room:enabled:hover{color:var(--blue);background:#fff}
@@ -58,17 +58,20 @@ main{position:relative;isolation:isolate;min-height:0;flex:1;overflow:hidden;--e
 #panel:has(#panelBody[hidden]),body:not(.replay) footer.panel{
   background:transparent;box-shadow:none;border-color:transparent
 }
-#panel:has(#panelBody[hidden]){width:max-content;right:auto;max-width:calc(100% - var(--edge) - var(--right) - 56px)}
+#panel:has(#panelBody[hidden]){width:max-content;left:max(0px,calc(var(--edge) - 7px));right:auto;max-width:calc(100% - var(--edge) - var(--right) - 56px)}
 #panel:has(#panelBody[hidden]) #collapse{min-height:52px;padding:5px 7px;gap:12px}
 #panel:has(#panelBody[hidden]) #collapse:hover{background:#f4faff50}
 #panel:has(#panelBody[hidden]) h1{font-size:17px;margin:1px 0 0}
 #panel:has(#panelBody[hidden]) #heat{color:#13475e}
 #collapse:focus-visible{outline-offset:-3px}
-#joinHint{display:none;font-size:12px;padding:5px 8px;border:1px solid #ffffff91;border-radius:8px;color:var(--ink);background:#f7fcff94;text-shadow:none}
-body.empty #collapse[aria-expanded=false] #joinHint{display:block}
+#joinHint{display:none;font-size:12px;align-items:center;gap:9px;padding:7px 10px;border:1px solid #ffffff91;border-radius:8px;color:var(--ink);background:var(--frost);text-shadow:none}
+#joinHint::after{content:'';width:7px;height:7px;border-right:2px solid;border-bottom:2px solid;transform:translateY(-2px) rotate(45deg)}
+body.empty #collapse[aria-expanded=false] #joinHint{display:inline-flex}
+body.empty #collapse[aria-expanded=false] i{display:none}
 body.empty :is(#raceClock,footer.panel){display:none}
 @media(max-height:520px) and (orientation:landscape){
  body.empty #collapse[aria-expanded=false] #joinHint{display:none}
+ body.empty #collapse[aria-expanded=false] i{display:block}
 }
 @media(max-width:740px) and (orientation:portrait){
  #panel:has(#panelBody[hidden]){max-width:calc(100% - var(--edge) - var(--right))}
@@ -135,14 +138,15 @@ body.replay footer.panel{padding-inline:12px}
 #leader:enabled:hover,#leader[aria-pressed=true]{background:#fff;color:var(--blue)}
 #courseHeading b{font:700 16px Space;letter-spacing:-.025em;white-space:nowrap}
 #courseHeading small{margin-top:2px}
-#gates{flex:1;display:flex;align-items:flex-start;justify-content:space-around;gap:0}
-#gates li{flex:1;position:relative;text-align:center;white-space:nowrap;font-size:12px}
+#gates{flex:1;min-width:0;display:flex;align-items:flex-start;gap:0;container-type:inline-size}
+#gates li{flex:1;min-width:0;position:relative;text-align:center;white-space:nowrap;font-size:12px}
 #gates li::before{content:'';position:absolute;left:-50%;width:100%;height:2px;background:var(--line);top:11px}
 #gates li:first-child::before{display:none}
 #gates i{z-index:1;border-radius:50%;display:grid;place-items:center;position:relative;width:24px;height:24px;margin:auto;background:#dfe9ef;color:#466172;font:700 12px Space;border:2px solid white;box-shadow:0 0 0 1px var(--line)}
 #gates li.done::before,#gates li.done i{background:var(--blue);color:white}
 #gates li.next i{background:var(--accent);color:#2e1604;box-shadow:0 0 0 1px #fc8942}
-#gates span{display:block;margin-top:4px;position:relative}
+#gates span{display:block;margin-top:4px;position:relative;overflow:hidden;text-overflow:ellipsis;padding:0 2px}
+@container (max-width:1190px){#gates span{display:none}}
 #leader{font-size:13px;gap:6px}
 #playback{align-items:center;display:flex;gap:5px;flex:1}
 #seek{min-width:56px;flex:1;accent-color:var(--blue)}
@@ -159,9 +163,9 @@ dialog p{margin:10px 0 17px}
 dialog input{width:100%;font:600 18px Space;letter-spacing:.15em;border:1px solid var(--line);background:#f3f8fa;min-height:46px;margin:6px 0;border-radius:9px;padding:0 12px;color:var(--ink)}
 #roomCode{text-transform:uppercase}
 #copyValue{font:400 14px DM;letter-spacing:0}
-@media(max-width:1160px){#gates span{display:none}footer.panel{gap:14px}}
+@media(max-width:1160px){footer.panel{gap:14px}}
 @media(max-height:640px){#collapse{padding:9px 14px;min-height:62px}#panel{max-height:calc(100% - var(--mapTop) - var(--bottom) - 74px)}#quickQR canvas{width:102px;height:102px}#inviteCard{padding:9px 16px}#roster button{padding:9px 12px}#controls{padding:10px 14px}footer.panel{padding-block:8px}}
-@media(max-width:920px){:root{--gap:12px;--bar:60px}header{gap:14px;padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}.location{display:none}#panel{width:282px}#collapse{padding-inline:12px}#inspect{width:310px}}
+@media(max-width:920px){:root{--gap:12px;--bar:60px}header{gap:14px}.location{display:none}#panel{width:282px}#collapse{padding-inline:12px}#inspect{width:310px}}
 @media(max-width:740px) and (orientation:portrait){
  :root{--gap:10px;--bar:58px}
  #panel{top:auto;bottom:var(--bottom);left:var(--edge);right:var(--right);width:auto;max-height:47%;border-radius:14px}
@@ -254,10 +258,11 @@ body.projector nav{opacity:.55;top:max(var(--gap),env(safe-area-inset-top))}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 .games{display:flex;align-items:center;background:#ecf0f3;border-radius:9px;padding:3px;gap:3px}
-.games a{display:grid;place-items:center;font-weight:700;font-size:14px;min-height:38px;border-radius:7px;padding:0 16px;color:var(--muted);text-decoration:none}
+.games a{position:relative;display:grid;place-items:center;font-weight:700;font-size:14px;min-height:38px;border-radius:7px;padding:0 16px;color:var(--muted);text-decoration:none}
+.games a::after{content:'';position:absolute;inset:-3px 0}
 .games a[aria-current]{color:var(--ink);background:white;box-shadow:0 0 0 1px #0001,0 1px 2px #0001}
 .games a:hover{color:var(--blue)}
 @media(max-width:990px){.location{display:none}}
-@media(max-width:820px){header{gap:10px}.games a{padding-inline:10px}.brand{font-size:15px;gap:4px}.brand svg{width:25px}#share span{display:none}}
+@media(max-width:820px){header{gap:10px}.games a{padding-inline:10px}.brand{font-size:15px;gap:4px}.brand svg{width:25px}#share span{display:none}#share{width:46px;padding:0}}
 @media(max-width:665px){.brand{display:none}.games a{padding-inline:9px}#room{padding-inline:8px;gap:4px}.tools{margin-left:auto}#link{margin-left:2px}}
-@media(max-width:380px){header{padding-inline:6px;gap:5px}#link{margin:0 3px}.games a{font-size:13px;padding-inline:7px}#room b{letter-spacing:.03em}}
+@media(max-width:380px){:root{--gap:7px}header{gap:5px}#link{margin:0 3px}.games a{font-size:13px;padding-inline:7px}#room b{letter-spacing:.03em}}

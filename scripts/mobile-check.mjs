@@ -38,7 +38,7 @@ async function audit(withInsets) {
     if (!el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
       problems.push(label(el) + ' obscured');
   }
-  for (const el of visible('#objective,#action,#range,#missionHint,button,.metrics,#banner,#hangar,#locationName,#counter')) {
+  for (const el of visible('#objective,#action,#range,#missionHint,#partyName,#raceTrack b,button,.metrics,#banner,#hangar,#locationName,#counter')) {
     if (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)
       problems.push(label(el) + ' clipped');
   }
@@ -151,11 +151,23 @@ try {
   };
   await launches.first().tap();
   await page.waitForSelector('body:not(.tableMode) #hud.racing #raceTrack');
+  const startingGrid=await page.locator('#raceTrack b').evaluateAll(labels=>labels
+    .map(el=>[el.getBoundingClientRect().left,el.innerText,getComputedStyle(el,'::before').backgroundColor])
+    .sort((a,b)=>a[0]-b[0]));
+  assert.deepEqual(startingGrid.map(row=>row[1]),['Echo','You','Kite']);
+  assert.equal(new Set(startingGrid.map(row=>row[2])).size,3);
+  await page.locator('#kiteBadge').waitFor();
+  await page.locator('#echoBadge').waitFor();
   assert.equal(await page.locator('#view span').textContent(),'Chase');
   assert.equal(await page.locator('#lens').evaluate(el=>el.srcObject),null);
-  for(const [width,height] of [[393,710],[393,767],[767,393],[393,710]]){
+  for(const [width,height] of [[393,710],[393,767],[767,393],[568,320],[393,710]]){
     await page.setViewportSize({width,height});
     await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.ok(await page.locator('#objective').evaluate(el=>{
+      const range=document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length===1;
+    }),'first gate title wrapped at '+width+'×'+height);
     await visibleCity();
   }
   await measure('flight');

@@ -566,18 +566,18 @@ final class Flight {
         if reset { aligning = p.align }
     }
 
-    // Kite flies the same route, moving through each gate a lane away. It
-    // uses these same dynamics and has to clear every ring with the player.
-    func kiteInput(against player: Flight) -> Sticks {
+    // Rivals take different lines through the same gate, using the same
+    // full-stick speed and acceleration limits as the player.
+    func botInput(_ bot: BayCircuit.Bot, against player: Flight) -> Sticks {
         guard let g = currentGate, let length = BayCircuit.bundled?.gates.last?.end else { return Sticks() }
         let c = cos(g.yaw), s = sin(g.yaw)
-        let dx = g.center.x + 18 * c - 9 * s - position.x
-        let dz = g.center.z - 18 * s - 9 * c - position.z
+        let dx = g.center.x + bot.offset * c - 9 * s - position.x
+        let dz = g.center.z - bot.offset * s - 9 * c - position.z
         let bearing = atan2(-dx, -dz) - yaw
         let angle = atan2(sin(bearing), cos(bearing))
         let advantage = min(1, max(0, ((raceProgress - player.raceProgress) * length - 8) / 100))
-        let bend: Float = stage < 3 ? 0.075 : 0.22
-        var pace: Float = stage < 3 ? 1 : gentleSprint ? 0.93 : 0.965
+        let bend: Float = stage < 3 ? 0.075 : bot.corner
+        var pace: Float = stage < 3 ? 1 : gentleSprint ? bot.gentle : bot.cruise
         pace -= 0.22 * advantage + bend * min(1, abs(angle))
         if stage == stageCount - 1 { pace -= 0.045 }
         let travel = SIMD2<Float>(dx, dz) * (pace / max(0.001, hypot(dx, dz)))

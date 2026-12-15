@@ -1,5 +1,13 @@
 import {Flight} from '../public/js/flight.js';
-import {raceLanes,raceGates} from '../public/js/race.js';
+import {raceLanes,raceGates,raceProtocol,makeGates} from '../public/js/race.js';
+
+// Older installed pilots know seven rings. Keep their rooms and saved
+// heats on that course. A single room can only run one course version.
+const original=makeGates([
+  ['Bay straight',-337,109,-182],['ArtScience',-88,120,-330],
+  ['Helix Bridge',142,105,-465],['Flyer bend',385,118,-357],
+  ['Flower Dome',468,96,-63],['Supertree Grove',398,115,246],['Gardens finish',88,112,377]
+]);
 
 export const CAPACITY=raceLanes.length;
 export const GRACE=20000;
@@ -19,8 +27,8 @@ function input(msg){
   if(travel!=null&&(!axis(travel.x)||!axis(travel.z)))return;
   return {yaw,forward,strafe,lift,...(travel?{travel:{x:travel.x,z:travel.z}}:{})};
 }
-function grid(field,p){
-  const flight=new Flight('race',{},field,{seat:p.seat,gentle:p.gentle});
+function grid({field,gates},p){
+  const flight=new Flight('race',{},field,{seat:p.seat,gentle:p.gentle,gates});
   Object.assign(p,{flight,ready:false,finish:null,dnf:false,splits:[],control:neutral,lastInput:0,seq:-1});
 }
 function serialize(p){
@@ -29,12 +37,12 @@ function serialize(p){
   return {...state,pos,v,yaw,turn,roll,pitch,elapsed,stage,align,blockedUntil,verticalUntil,verticalHint,
     missed:f.race.missed,progress:f.race.playerProgress};
 }
-function restore(field,s){
+function restore({field,gates},s){
   const {pos,v,yaw,turn,roll,pitch,elapsed,stage,align,blockedUntil,verticalUntil,verticalHint,missed,progress,...p}=s;
-  const f=new Flight('race',{},field,{seat:p.seat,gentle:p.gentle});
+  const f=new Flight('race',{},field,{seat:p.seat,gentle:p.gentle,gates});
   Object.assign(f.p,pos);Object.assign(f.v,v);
   Object.assign(f,{yaw,turn,roll,pitch,elapsed,stage,align,blockedUntil,verticalUntil,verticalHint,
-    checkpoint:raceGates[stage],points:stage*100});
+    checkpoint:gates[stage],points:stage*100});
   Object.assign(f.race,{missed,playerProgress:progress,previous:{...pos}});
   return {...p,control:neutral,flight:f};
 }
@@ -42,8 +50,9 @@ function restore(field,s){
 // One instance per private room. No clocks or sockets in here so the very
 // same game can be driven by a deterministic test or a Durable Object.
 export class RaceRoom{
-  constructor(field,saved){
+  constructor(field,saved,version=raceProtocol){
     this.field=field;
+    this.version=saved?saved.version??1:version;
     this.host=null;
     this.pilots=[];
     this.phase='lobby';
@@ -56,13 +65,14 @@ export class RaceRoom{
     if(saved){
       const {pilots,...props}=saved;
       Object.assign(this,props);
-      this.pilots=pilots.map(s=>restore(field,s));
+      this.pilots=pilots.map(s=>restore(this,s));
     }
   }
   save(){
     const {field,pilots,...props}=this;
     return {...props,pilots:pilots.map(serialize)};
   }
+  get gates(){return this.version===1?original:raceGates}
   get active(){return this.phase==='countdown'||this.phase==='racing'}
   get captain(){return this.pilots.find(p=>p.online)?.id??null}
   get canStart(){return this.phase==='lobby'&&this.pilots.length>=2&&this.pilots.every(p=>p.online&&p.ready)}
@@ -73,6 +83,9 @@ export class RaceRoom{
   // The private token never enters a broadcast. A resume replaces the socket,
   // not the seat, finish time or lane. IDs are unique even when lanes are reused.
   join(msg,now,token){
+    if(msg.v!=null&&msg.v!==this.version)return {error:this.version===1?
+      'This room uses the earlier seven-gate course. Create a new room for the longer race.':
+      'The room uses a longer circuit. Reload the page or update the iPhone app to join.'};
     this.advance(now);
     if(msg.create!==undefined&&typeof msg.create!=='boolean')return {error:'Invalid room request.'};
     if(msg.role==='watch'){
@@ -100,7 +113,7 @@ export class RaceRoom{
     if(this.pilots.some(p=>p.name.toLowerCase()===name.toLowerCase()))return {error:'Name in use. Pick another callsign.'};
     const seat=raceLanes.findIndex((_,i)=>!this.pilots.some(p=>p.seat===i));
     const p={id:crypto.randomUUID().slice(0,12),token,seat,name,online:true,until:0,gentle:msg.gentle===true};
-    grid(this.field,p);
+    grid(this,p);
     this.pilots.push(p);
     this.log(now,name+' joined');
     return {id:p.id};
@@ -119,13 +132,13 @@ export class RaceRoom{
     // A pilot may lose tracking with a healthy connection. Preserve all
     // seats but discard preloaded controls and require fresh ready checks.
     this.phase='lobby';
-    for(const pilot of this.pilots)grid(this.field,pilot);
+    for(const pilot of this.pilots)grid(this,pilot);
     this.startAt=this.endAt=0;
     this.log(now,'Countdown cancelled · waiting for pilots');
   }
   openGrid(now){
     this.pilots=this.pilots.filter(p=>p.online);
-    for(const pilot of this.pilots)grid(this.field,pilot);
+    for(const pilot of this.pilots)grid(this,pilot);
     this.heat++;this.tick=this.startAt=this.endAt=0;this.phase='lobby';this.events=[];
     this.log(now,'Heat '+this.heat+' open');
   }
@@ -201,7 +214,7 @@ export class RaceRoom{
             p.finish=ms;
             this.endAt=Math.min(this.endAt,this.startAt+ms+AFTER_FIRST);
             this.log(this.startAt+ms,p.name+' finished in '+(ms/1000).toFixed(2)+' s');
-          }else this.log(this.startAt+ms,p.name+' · Gate '+f.stage+' / '+raceGates.length);
+          }else this.log(this.startAt+ms,p.name+' · Gate '+f.stage+' / '+this.gates.length);
         }
       }
     }

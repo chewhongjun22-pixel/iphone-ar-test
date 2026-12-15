@@ -181,7 +181,7 @@ struct BayHome: View {
                         form = true
                     } label: {
                         HStack {
-                            Text(multi ? "Room " + code : "Solo vs Kite")
+                            Text(multi ? "Room " + code : "2 AI rivals · \(BayCircuit.gateCount) gates")
                             Spacer()
                             Text(multi ? "Edit pilot" : "Race friends").foregroundStyle(Color.bayTeal)
                             Image(systemName: "chevron.right")
@@ -234,7 +234,7 @@ struct BayHome: View {
                 } footer: {
                     Text("Two to five pilots. People with the code can watch your name and virtual flight on C3. Connect by starting the race in 3D or AR.")
                 }
-                Button("Play solo against Kite") { friends = false; form = false }
+                Button("Race Kite and Echo") { friends = false; form = false }
             }
             .navigationTitle("Race friends").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Close") { form = false } }

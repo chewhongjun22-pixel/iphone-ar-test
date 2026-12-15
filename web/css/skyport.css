@@ -582,6 +582,9 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 #hud.racing :is(#modeStage,#progress) { display: none; }
 #hud.racing #round { margin-left: 0; color: var(--aqua); letter-spacing: 0; white-space: nowrap; }
 #hud.racing #objective { font-size: clamp(15px,4vw,18px); margin-bottom: 0; }
+@container (max-width: 215px) {
+  #hud.racing #objective { font-size: clamp(13px,8cqi,15px); letter-spacing: -.02em; }
+}
 #hud.racing #action { margin-top: 4px; font-size: 13px; }
 #hud.racing #face {
   display: flex; width: auto; min-width: 0; gap: 4px; padding: 0 8px;
@@ -601,16 +604,31 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 }
 #raceTrack { display: grid; gap: 2px; margin-top: 7px; }
 #raceTrack div { height: 3px; border-radius: 3px; overflow: hidden; background: #b2bece50; }
-#raceTrack i { display: block; height: 100%; background: #ff853c; transform-origin: left; transform: scaleX(0); }
-#raceTrack #kiteLine { background: #29c9f0; }
-#rivalBadge {
-  position: absolute; top: 0; left: 0; padding: 3px 8px; color: #91f2ff; background: #062437ed;
-  font: 700 12px/1.2 "DM Sans",sans-serif; border: 1px solid #91f2ffba;
+#raceTrack div:first-child { --accent:var(--you,#ff853c); }
+#raceTrack div:nth-child(2) { --accent:var(--kite,#20c7ee); }
+#raceTrack div:last-child { --accent:var(--echo,#a68aff); }
+#raceTrack i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; transform: scaleX(0); }
+#hud.online #raceTrack :is(b,div:last-child) { display: none; }
+#hud:not(.online) #raceTrack { grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin-top: 21px; }
+#hud:not(.online) #raceTrack div { position: relative; overflow: visible; }
+#hud:not(.online) #raceTrack div:last-child { order: -1; }
+#raceTrack b {
+  position: absolute; inset: auto 0 5px; display: flex; gap: 4px; align-items: center; justify-content: center; white-space: nowrap;
+  font: 700 11px/1.15 "DM Sans",sans-serif; text-shadow: var(--outline);
+}
+#raceTrack b::before {
+  content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 1px #0a2038bf,0 0 0 2px #ffffff88;
+}
+.rivalBadge {
+  position: absolute; top: 0; left: 0; padding: 3px 8px; color: white; background: #061d32ec;
+  font: 700 12px/1.2 "DM Sans",sans-serif; border: 1px solid var(--pilot);
   border-radius: 7px; box-shadow: 0 2px 5px #031a3333; pointer-events: none;
 }
-#rivalBadge::after {
+.rivalBadge::before { content:""; display:inline-block; width:7px; height:7px; margin-right:5px; border-radius:50%; background:var(--pilot); }
+.rivalBadge::after {
   content: ""; position: absolute; top: 100%; left: calc(50% - 4px);
-  border: 4px solid transparent; border-top: 5px solid #91f2ff;
+  border: 4px solid transparent; border-top: 5px solid var(--pilot);
 }
 
 /* Keep the map surface clear for two-finger gestures. */

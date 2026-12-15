@@ -1,6 +1,6 @@
 # Marina Bay from the Civic District
 
-The C3 starting angle looks southeast over the Marina Centre side of the bay. With the invitation closed, the camera keeps all eight course marks available while the map occupies the full screen. Use **Room QR** to show the invitation, **Invite pilots** for a larger code, or the heat title to toggle the standings. In a race the course overlay and the pilot names use the pose of the last completed 3D frame.
+The C3 starting angle looks southeast over the Marina Centre side of the bay. With the invitation closed, the camera keeps the start and all 12 gates available while the map occupies the full screen. Use **Room QR** to show the invitation, **Invite pilots** for a larger code, or the heat title to toggle the standings. In a race the course overlay and the pilot names use the pose of the last completed 3D frame.
 
 ## What the map represents
 

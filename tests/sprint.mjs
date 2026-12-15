@@ -1,3 +1,4 @@
+import {raceColors,raceGates} from '../public/js/race.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -196,40 +197,70 @@ test('ghost interpolation matches the race, wraps yaw and rejects malformed or s
 });
 
 // Use the same built city, collision checks, inputs and clock as the player.
-// Only the heading assist is tapped after a gate. Never move either aircraft.
-const duel=(gentle=false)=>new Flight('race',{},field,{gentle,pilotControls:true});
-test('a side-by-side launch waits for the same countdown and flies a real opponent',()=>{
-  const player=duel(),{rival}=player.race;
-  const a={...player.p},b={...rival.p};
-  near(distance(a,b),21);
-  assert.equal(rival.field,player.field);
-  assert.equal(rival.response,player.response);
-  assert.equal(player.route,rival.route);
+// Only the heading assist is tapped after a gate. Never move the aircraft.
+const trio=(gentle=false)=>new Flight('race',{},field,{gentle,pilotControls:true});
+test('a three-pilot launch holds distinct lanes through the same countdown',()=>{
+  const player=trio(),bots=player.race.rivals;
+  assert.deepEqual(bots.map(r=>r.name),['Kite','Echo']);
+  assert.equal(new Set([0,...bots.map(r=>r.seat)].map(i=>raceColors[i])).size,3);
+  const [a,b]=bots.map(r=>r.flight);
+  for(const bot of [a,b]){
+    near(distance(player.p,bot.p),21);
+    assert.equal(bot.field,player.field);
+    assert.equal(bot.response,player.response);
+    assert.equal(player.route,bot.route);
+  }
+  near(distance(a.p,b.p),42);
+  assert.notEqual(bots[0].stick.travel,bots[1].stick.travel);
+  const racers=[player,a,b],start=racers.map(f=>({...f.p}));
   assert.equal(player.sprint,undefined);
   for(let i=0;i<30;i++)player.step(.1,{...forward,lift:1,yaw:1});
-  assert.deepEqual(player.p,a);
-  assert.deepEqual(rival.p,b);
+  assert.deepEqual(racers.map(f=>f.p),start);
   near(player.elapsed,0);
   player.step(.1,forward);
-  near(player.elapsed,.1);
-  near(rival.elapsed,.1);
-  assert.ok(distance(rival.p,b)>.5&&distance(player.p,a)>.5);
+  for(const [i,f] of racers.entries()){
+    near(f.elapsed,.1);
+    assert.ok(distance(f.p,start[i])>.5);
+  }
   assert.ok(Math.abs(player.race.gap)<.1);
 });
 
-test('seven fair gates with room for a human reaction at multiple frame rates',()=>{
+test('all twelve rings have room for all lanes at the starting altitude',()=>{
+  const {route,p}=trio();
+  assert.equal(route.length,12);
+  assert.ok(route.at(-1).end>3600);
+  for(const g of route){
+    const c=Math.cos(g.yaw),s=Math.sin(g.yaw);
+    for(let along=0;along<=g.leg;along+=2){
+      for(let side=-g.radius;side<=g.radius;side+=2){
+        const x=g.x+along*s+side*c,z=g.z+along*c-side*s;
+        const {floor,ceiling}=field.around(x,z,p.y);
+        assert.ok(p.y>floor+6&&p.y<ceiling-6,g.name);
+        if(!along){
+          const rise=Math.sqrt(g.radius*g.radius-side*side);
+          assert.ok(g.y-rise>floor+6&&g.y+rise<ceiling-6,g.name);
+        }
+      }
+    }
+  }
+});
+
+test('the full circuit allows a human reaction against both rivals at multiple frame rates',()=>{
   for(const gentle of [false,true])for(const hz of [30,60,120]){
-    const f=duel(gentle),b=f.race.rival;
+    const f=trio(gentle),{rivals}=f.race;
     let turn=Infinity;
-    for(let i=0;i<hz*70&&!f.complete;i++){
+    for(let i=0;i<hz*105&&!f.complete;i++){
       if(i===turn)f.face();
       const last=f.stage;
       f.step(1/hz,forward);
       assert.ok(f.race.playerProgress>=0&&f.race.playerProgress<=1);
-      assert.ok(f.race.rivalProgress>=0&&f.race.rivalProgress<=1);
-      assert.ok(Math.hypot(b.v.x,b.v.z)<=f.response.speed+.001);
+      for(const {flight:b,progress} of rivals){
+        assert.ok(progress>=0&&progress<=1);
+        assert.ok(Math.hypot(b.v.x,b.v.z)<=f.response.speed+.001);
+        assert.equal(b.blockedUntil,0);
+      }
       assert.equal(f.blockedUntil,0);
-      assert.equal(b.blockedUntil,0);
+      assert.ok(distance(rivals[0].flight.p,rivals[1].flight.p)>15);
       if(f.stage!==last){
         assert.equal(f.stage,last+1);
         if(f.stage<=2)assert.ok(Math.abs(f.race.gap)<20);
@@ -237,32 +268,41 @@ test('seven fair gates with room for a human reaction at multiple frame rates',(
       }
     }
     assert.equal(f.race.winner,'player');
-    assert.equal(f.stage,7);
-    assert.equal(f.score,700);
+    assert.equal(f.race.rank,1);
+    assert.equal(f.stage,raceGates.length);
+    assert.equal(f.score,100*raceGates.length);
     near(f.race.playerProgress,1);
-    assert.equal(b.stage,6);
-    assert.ok(f.race.gap>0&&f.race.gap<(gentle?170:65));
-    near(f.elapsed,gentle?50.52:31.51,.15);
+    for(const r of rivals){
+      assert.equal(r.flight.stage,raceGates.length-1);
+      assert.ok(r.gap>0&&r.gap<(gentle?190:65));
+      near(r.flight.elapsed,f.elapsed);
+    }
+    near(f.elapsed,gentle?89.1:55.5,.18);
   }
 });
 
-test('Kite can win independently while an idle pilot stays at the start',()=>{
-  const f=duel(),b=f.race.rival;
-  for(let i=0;i<750&&!f.complete;i++)f.step(.1,neutral);
+test('both opponents can fly on their own and the race stops at the first finish',()=>{
+  const f=trio(),bots=f.race.rivals;
+  for(let i=0;i<1000&&!f.complete;i++)f.step(.1,neutral);
   assert.equal(f.race.winner,'rival');
+  assert.equal(f.race.rank,3);
   assert.equal(f.score,0);
-  assert.equal(b.score,700);
-  assert.equal(b.blockedUntil,0);
-  assert.ok(f.race.gap< -2000);
-  near(f.race.rivalProgress,1);
-  const clock=f.elapsed,final={...b.p};
+  for(const r of bots){
+    assert.equal(r.flight.blockedUntil,0);
+    assert.ok(r.progress>.95);
+  }
+  const winner=bots.find(r=>r.name===f.race.winnerName);
+  assert.equal(winner.flight.score,raceGates.length*100);
+  near(winner.progress,1);
+  near(f.race.gap,-raceGates.at(-1).end);
+  const clock=f.elapsed,final=bots.map(r=>({...r.flight.p}));
   f.step(.1,forward);
   assert.equal(clock,f.elapsed);
-  assert.deepEqual(final,b.p);
+  assert.deepEqual(bots.map(r=>r.flight.p),final);
 });
 
 test('missing a ring never credits the next gate and a return through it recovers',()=>{
-  const f=duel(),q=f.race;
+  const f=trio(),q=f.race;
   q.countdown=0;
   const gate=f.goal;
   const side=(along,offset)=>({
@@ -279,22 +319,28 @@ test('missing a ring never credits the next gate and a return through it recover
   assert.ok(!q.missed&&f.stage===1&&f.score===100);
 });
 
-test('photo finishes interpolate both drones to the first crossing, including a draw',()=>{
-  for(const [a,b,winner] of [[.25,.75,'player'],[.75,.25,'rival'],[.5,.5,'draw']]){
-    const f=duel(),q=f.race;
-    const gate=f.route.at(-1);
+test('photo finishes freeze all three aircraft at the first crossing, including a three-way draw',()=>{
+  for(const [a,b,c,winner,first,rank] of [
+    [.25,.75,.9,'player',undefined,1],[.75,.25,.9,'rival','Kite',2],
+    [.75,.5,.25,'rival','Echo',3],[.5,.5,.5,'draw',undefined,1],[.9,.5,.5,'draw','Kite',3]
+  ]){
+    const f=trio(),q=f.race,gate=f.route.at(-1);
     const pose=t=>({x:gate.x+t*Math.sin(gate.yaw),y:gate.y,z:gate.z+t*Math.cos(gate.yaw)});
-    // Prescribe two segments inside the same 10 ms step.
+    const racers=[{flight:f,previous:q.previous},...q.rivals],times=[a,b,c];
     q.steer=()=>{};
-    for(const [craft,previous,t] of [[f,q.previous,a],[q.rival,q.other,b]]){
-      craft.stage=f.route.length-1;craft.checkpoint=gate;
-      Object.assign(previous,pose(t));Object.assign(craft.p,pose(t-1));
+    for(const [i,{flight,previous}] of racers.entries()){
+      flight.stage=f.route.length-1;flight.checkpoint=gate;
+      Object.assign(previous,pose(times[i]));Object.assign(flight.p,pose(times[i]-1));
     }
     q.advance(f,.01);
+    const t=Math.min(a,b,c);
     assert.equal(q.winner,winner);
-    near(f.elapsed,.01*Math.min(a,b));
-    near(distance(f.p,q.rival.p),Math.abs(a-b));
-    assert.equal(f.stage,a<=b?7:6);
-    assert.equal(q.rival.stage,b<=a?7:6);
+    assert.equal(q.winnerName,first);
+    assert.equal(q.rank,rank);
+    for(const [i,{flight}] of racers.entries()){
+      near(flight.elapsed,.01*t);
+      near(distance(flight.p,pose(times[i]-t)),0);
+      assert.equal(flight.stage,times[i]===t?f.route.length:f.route.length-1);
+    }
   }
 });

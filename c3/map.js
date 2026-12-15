@@ -12,15 +12,19 @@ function svg(type,attrs,parent=course){
   parent.append(el);
   return el;
 }
-const origin=new Vector3(-60,108,-54),target=origin.clone(),tmp=new Vector3();
 const points=[raceStart,...raceGates];
+const middle=axis=>{
+  const values=points.map(p=>p[axis]);
+  return (Math.min(...values)+Math.max(...values))/2;
+};
+const origin=new Vector3(middle('x'),112,middle('z')),target=origin.clone(),tmp=new Vector3();
 const viewport={w:1,h:1,x:0,y:0,fit:1550,blocked:[]};
 const camera=new PerspectiveCamera(48,1,1,13500);
 let world,data,overhead=false,night=false,dirty=true,drawPlan=true,warming=true;
 let worker,busy=false,ready=false,epoch=0;
 // Look past the Padang and the Esplanade towards the Sands, with room
 // for the outer gates and enough elevation to separate the return leg.
-const approach={yaw:3.68,pitch:.535,zoom:.87};
+const approach={yaw:3.68,pitch:.605,zoom:.935};
 let {yaw,pitch,zoom}=approach;
 let range=1680,focus='',selected='',onSelect,packet,holdRange=false;
 const units=new Map();
@@ -74,9 +78,13 @@ function layout(){
   Object.assign(viewport,{w,h,x,y,blocked,wide,high});
   dirty=true;
 }
+// On a narrow portrait screen look further down to open up the return leg.
+// Clamp the actual viewing angle so reversing a drag responds immediately.
+const portraitTilt=()=>size((viewport.h/viewport.w-1)*.32,0,.31);
+const viewingAngle=()=>size(pitch+portraitTilt(),.22,1.47);
 function orient(distance){
   const flat=drawPlan&&!warming;
-  const a=flat?0:yaw,b=flat||overhead?Math.PI/2-.0001:pitch;
+  const a=flat?0:yaw,b=flat||overhead?Math.PI/2-.0001:viewingAngle();
   camera.position.set(Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)).multiplyScalar(distance).add(target);
   camera.lookAt(target);
   camera.updateMatrixWorld();
@@ -103,7 +111,7 @@ function fit(){
     orient(d);
     if(points.every(p=>{
       const v=project(p);
-      return v.visible&&Math.abs(v.x-x)<wide*.5-Math.min(54,wide*.12)&&Math.abs(v.y-y)<high*.5-Math.min(43,high*.13);
+      return v.visible&&Math.abs(v.x-x)<wide*.5-Math.min(42,wide*.08)&&Math.abs(v.y-y)<high*.5-Math.min(36,high*.11);
     }))hi=d;else lo=d;
   }
   viewport.fit=hi;
@@ -115,7 +123,7 @@ function applyZoom(delta){
 function rotation(angle,rise){
   if(!drawPlan||warming){
     if(!focus&&!overhead)holdRange=true;
-    yaw+=angle;pitch=size(pitch+rise,.22,1.47);
+    yaw+=angle;pitch=size(viewingAngle()+rise,.22,1.47)-portraitTilt();
     dirty=true;
   }
 }
@@ -273,6 +281,29 @@ function labels(lens=camera,snapshot){
     set(tether,{d:'M'+x+' '+y+'L'+(bx+tw/2)+' '+(by+th/2)});
   }
 }
+// A shallow orbit can put the return leg nearly on top of the start.
+// Separate only the projected number discs. The line stays on the gates.
+function spaceNumbers(positions,scale){
+  const gap=26*scale+2,first=units.size?1:0;
+  for(let step=0;step<8;step++){
+    let crowded=false;
+    for(let i=first;i<positions.length;i++){
+      const a=positions[i];
+      if(!a.visible)continue;
+      for(let j=i+1;j<positions.length;j++){
+        const b=positions[j];
+        if(!b.visible)continue;
+        const dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;
+        if(d2>=gap*gap-.1)continue;
+        const delta=d2?(gap/Math.sqrt(d2)-1)*.5:0;
+        const x=d2?dx*delta:gap/2,y=dy*delta;
+        a.x-=x;a.y-=y;b.x+=x;b.y+=y;
+        crowded=true;
+      }
+    }
+    if(!crowded)break;
+  }
+}
 function drawCourse(lens=camera){
   const positions=points.map(p=>project(p,lens));
   const next=packet?.players.find(p=>p.id===selected)??packet?.players[0];
@@ -280,10 +311,12 @@ function drawCourse(lens=camera){
   const valid=positions.every(({x,y})=>Math.abs(x)<50000&&Math.abs(y)<50000);
   const path=valid?positions.map(v=>v.x+','+v.y).join(' '):'';
   for(const el of [line,route])set(el,{points:path});
+  const scale=viewport.w<670||viewport.h<415?.79:1;
+  spaceNumbers(positions,scale);
   for(const [i,pin] of rings.entries()){
     const v=positions[i],active=i===1+(next?.gate??0);
     pin.g.style.display=v.visible&&!(i===0&&units.size)?'':'none';
-    set(pin.g,{transform:'translate('+v.x+' '+v.y+') scale('+(viewport.w<670?.79:1)+')'});
+    set(pin.g,{transform:'translate('+v.x+' '+v.y+') scale('+scale+')'});
     set(pin.dot,{fill:active?'#ff9047':i<=next?.gate?'#0f715e':'#0d3148'});
     set(pin.label,{fill:active?'#132434':'white'});
   }

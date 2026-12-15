@@ -10,7 +10,8 @@ final class BaySession: NSObject, ObservableObject {
     let controls = Controls()
     private let audio = FlightAudio()
     private(set) var flight: Flight
-    private var kite: Flight?
+    private typealias Rival = (bot: BayCircuit.Bot, flight: Flight)
+    private var rivals: [Rival] = []
     let link: RaceLink?
     let stops = BayCircuit.bundled?.stops ?? []
     @Published private(set) var stop = 0
@@ -31,20 +32,28 @@ final class BaySession: NSObject, ObservableObject {
     private var lastWaiting = true
 
     struct HUD: Equatable {
+        struct Line: Equatable {
+            let name: String
+            let seat: Int
+            let progress: Float
+        }
         var title = "", hint = "", position = "", time = ""
         var speed = 0, altitude = 0, countdown = 0
-        var progress: Float = 0
-        var rival: Float = 0
-        var seat = 0, rivalSeat = 1
+        var lines: [Line] = []
+    }
+
+    private static func makeRivals(_ ticket: BayTicket) -> [Rival] {
+        guard ticket.mode == .race, ticket.invite == nil, let course = BayCircuit.bundled else { return [] }
+        return course.bots.map { bot in
+            (bot: bot, flight: Flight(mission: "race", gentle: ticket.gentle, lane: bot.lane))
+        }
     }
 
     init(_ ticket: BayTicket) {
         self.ticket = ticket
         flight = Flight(mission: ticket.mode.rawValue, gentle: ticket.gentle)
         link = ticket.invite.map { RaceLink(invite: $0) }
-        if ticket.mode == .race && ticket.invite == nil {
-            kite = Flight(mission: "race", gentle: ticket.gentle, lane: 21)
-        }
+        rivals = Self.makeRivals(ticket)
         super.init()
         link?.changed = { [weak self] in
             guard let self, let link = self.link else { return }
@@ -99,7 +108,7 @@ final class BaySession: NSObject, ObservableObject {
             link?.control(Sticks(), force: true)
             controls.reset()
             flight.holdPosition()
-            kite?.holdPosition()
+            rivals.forEach { $0.flight.holdPosition() }
             if ticket.audio { audio.stop() }
         }
         playing = false
@@ -123,7 +132,7 @@ final class BaySession: NSObject, ObservableObject {
         guard link == nil else { return }
         result = nil
         flight = Flight(mission: "race", gentle: ticket.gentle)
-        kite = Flight(mission: "race", gentle: ticket.gentle, lane: 21)
+        rivals = Self.makeRivals(ticket)
         hud = HUD(); staged = true; lastGate = 0; lastCount = 0
         renderer.resumeAfterResults()
         resume()
@@ -165,17 +174,21 @@ final class BaySession: NSObject, ObservableObject {
                                  seat: p.seat, pitch: -p.pitch, roll: -p.roll)
                 }
             }
-        } else if let kite {
+        } else {
             if input.forward > 0.2 || (input.travel.map { hypot($0.x, $0.y) > 0.2 } ?? false) { staged = false }
             if !staged {
-                let command = kite.kiteInput(against: flight)
+                for (bot, rival) in rivals {
+                    let command = rival.botInput(bot, against: flight)
+                    rival.step(dt: dt, input: command, peers: [], me: nil)
+                }
                 flight.step(dt: dt, input: input, peers: [], me: nil)
-                kite.step(dt: dt, input: command, peers: [], me: nil)
             }
-            let p = kite.position
-            peers = [Pilot(id: "kite", name: "Kite", mission: "race", x: p.x, y: p.y, z: p.z,
-                           yaw: kite.yaw, score: kite.score, stage: kite.stage, it: false,
-                           seat: 1, pitch: kite.pitch, roll: kite.roll)]
+            peers = rivals.map { bot, rival in
+                let p = rival.position
+                return Pilot(id: bot.name, name: bot.name, mission: "race", x: p.x, y: p.y, z: p.z,
+                             yaw: rival.yaw, score: rival.score, stage: rival.stage, it: false,
+                             seat: bot.seat, pitch: rival.pitch, roll: rival.roll)
+            }
         }
         renderer.update(flight: flight, peers: peers, me: link?.id ?? "")
         if ticket.audio && playing {
@@ -183,17 +196,19 @@ final class BaySession: NSObject, ObservableObject {
             if flight.countdownDigit != lastCount { audio.cue(flight.countdownDigit == 0 ? "launch" : "ready") }
             if flight.stage > lastGate { audio.cue("success") }
         }
-        let finished = link == nil && (flight.finished || kite?.finished == true)
+        let finished = link == nil && (flight.finished || rivals.contains { $0.flight.finished })
         if frame.timestamp - refreshed >= 0.066 || finished || flight.countdownDigit != lastCount {
             refreshed = frame.timestamp
             updateHUD()
         }
         lastCount = flight.countdownDigit; lastGate = flight.stage
-        if finished, let kite {
-            let mine = flight.finished ? flight.sprintTime : Double.infinity
-            let theirs = kite.finished ? kite.sprintTime : Double.infinity
-            result = abs(mine - theirs) < 0.001 ? "Photo finish" : mine < theirs ? "You won!" : "Kite won"
-            hud.time = Self.time(min(mine, theirs))
+        if finished {
+            let entries = [(name: "You", craft: flight)] + rivals.map { (name: $0.bot.name, craft: $0.flight) }
+            let finishers = entries.filter { $0.craft.finished }.sorted { $0.craft.sprintTime < $1.craft.sprintTime }
+            guard let first = finishers.first else { return }
+            let tie = finishers.dropFirst().contains { $0.craft.sprintTime - first.craft.sprintTime < 0.001 }
+            result = tie ? "Photo finish" : first.craft === flight ? "You won!" : "\(first.name) wins"
+            hud.time = Self.time(first.craft.sprintTime)
             suspend(background: false)
             renderer.pauseForResults()
         }
@@ -207,20 +222,26 @@ final class BaySession: NSObject, ObservableObject {
         next.time = Self.time(flight.sprintTime)
         next.speed = Int((flight.speed * 3.6).rounded())
         next.altitude = Int(flight.position.y.rounded())
-        next.progress = me?.progress ?? flight.raceProgress
-        next.rival = rival?.progress ?? kite?.raceProgress ?? 0
-        next.seat = me?.seat ?? 0
-        next.rivalSeat = rival?.seat ?? 1
+        let progress = me?.progress ?? flight.raceProgress
+        next.lines = [HUD.Line(name: "You", seat: me?.seat ?? 0, progress: progress)]
+        if let rival {
+            next.lines.append(HUD.Line(name: rival.name, seat: rival.seat, progress: rival.progress))
+        }
+        for (bot, craft) in rivals {
+            let line = HUD.Line(name: bot.name, seat: bot.seat, progress: craft.raceProgress)
+            next.lines.insert(line, at: bot.lane < 0 ? 0 : next.lines.count)
+        }
         let waiting = link == nil && staged
         next.countdown = waiting ? 0 : flight.countdownDigit
-        if waiting { next.hint = "Push forward to race Kite" }
+        if waiting { next.hint = "Push the right stick up" }
         else if !flight.hint.isEmpty && (flight.missedGate || flight.hint.contains("Climb") || flight.hint.contains("blocked")) {
             next.hint = flight.hint
         }
         if let me, let state = link?.snapshot {
             next.position = "\(me.rank ?? 0) / \(state.players.count)"
         } else {
-            next.position = next.progress >= next.rival ? "1 / 2" : "2 / 2"
+            let rank = 1 + next.lines.filter { $0.progress > progress }.count
+            next.position = waiting ? "\(next.lines.count) pilots" : "\(rank) / \(next.lines.count)"
         }
         if next != hud { hud = next }
     }

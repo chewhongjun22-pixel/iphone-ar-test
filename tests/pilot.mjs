@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {setTimeout as delay} from 'node:timers';
+import {raceGates} from '../public/js/race.js';
 
 function controls(html){
   const ctx=new Proxy({}, {get:(o,k)=>o[k]??(()=>ctx)});
@@ -351,7 +352,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
         assert.equal($('mapPlace').textContent,'Marina Bay');
       }
       assert.equal($('countdown').hidden,true);
-      assert.equal($('round').textContent,id==='race'?'1 vs 1':'');
+      assert.equal($('round').textContent,id==='race'?'3 pilots':'');
       assert.equal(choices.find(c=>c.dataset.mission===id).getAttribute('aria-pressed'),'true');
     }
     assert.equal(mediaRequests,0);
@@ -447,10 +448,16 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     $('exit').click();landed();
     launch('race');
     const rival=scene.getObjectByName('Kite');
-    const start=rival.position.clone();
+    const echo=scene.getObjectByName('Echo');
+    const start=rival.position.clone(),leftStart=echo.position.clone();
+    assert.ok(leftStart.distanceTo(start)>40);
+    const colors=['--you','--kite','--echo'].map(id=>$('raceTrack').style[id]);
+    assert.ok(colors.every(Boolean));
+    assert.equal(new Set(colors).size,3);
     step(42,100);
-    assert.equal($('round').textContent,'1 vs 1');
+    assert.equal($('round').textContent,'3 pilots');
     assert.equal(start.distanceTo(rival.position),0);
+    assert.equal(leftStart.distanceTo(echo.position),0);
     $('right').onpointerdown(down(5));step(10,100);
     $('flightMenu').click();step(30,100);
     assert.ok($('flightPanel').open);
@@ -460,19 +467,20 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     $('resumePanel').click();step(1,100);
     assert.equal($('round').textContent,counter);
     $('right').onpointerdown(down(6));
-    for(let gate=1;gate<=7;gate++){
+    for(let gate=1;gate<=raceGates.length;gate++){
       for(let i=0;i<110&&Number($('score').textContent)<gate*100;i++)step(1,100);
       assert.equal(Number($('score').textContent),gate*100);
       if(gate===1){
-        const position=drone.position.clone(),other=rival.position.clone();
+        const position=drone.position.clone(),other=rival.position.clone(),outer=echo.position.clone();
         $('switchMode').click();step(30,100);
         assert.equal(drone.position.distanceTo(position),0);
         assert.equal(rival.position.distanceTo(other),0);
+        assert.equal(echo.position.distanceTo(outer),0);
         $('modeChoices').childNodes.find(b=>b.id==='play-race').click();step();
         assert.equal(Number($('score').textContent),100,'the current mode resumes the race');
         $('right').onpointerdown(down(6));
       }
-      if(gate<7)$('face').click();
+      if(gate<raceGates.length)$('face').click();
     }
     assert.equal($('complete').open,true);
     assert.equal($('result').textContent,'You won!');
@@ -481,16 +489,20 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('splits').hidden,true);
     $('again').click();step();
     assert.equal(rival.parent,null);
+    assert.equal(echo.parent,null);
     assert.equal(Number($('score').textContent),0);
-    assert.equal($('round').textContent,'1 vs 1');
+    assert.equal($('round').textContent,'3 pilots');
     assert.ok(start.distanceTo(scene.getObjectByName('Kite').position)<.01);
     $('right').onpointerdown(down(7));step(1,100);$('right').onpointerup(down(7));
-    step(650,100);
-    assert.equal($('result').textContent,'Kite wins');
+    assert.ok(leftStart.distanceTo(scene.getObjectByName('Echo').position)<.01);
+    step(990,100);
+    assert.equal($('result').textContent,'Echo wins');
     $('change').click();landed();
     assert.equal(scene.getObjectByName('Kite'),undefined);
     assert.equal($('raceTrack').hidden,true);
-    assert.equal($('rivalBadge').hidden,true);
+    assert.equal(scene.getObjectByName('Echo'),undefined);
+    assert.equal($('kiteBadge').hidden,true);
+    assert.equal($('echoBadge').hidden,true);
     assert.equal(connections.length,before);
     assert.equal(mediaRequests,1);
     return;

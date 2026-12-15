@@ -85,14 +85,14 @@
         <button type="button" data-mission="tour" aria-pressed="true"><svg><use href="#foldMap"/></svg>
           <span>Map tour<small>Find nine landmarks on the map or in AR.</small></span></button>
         <button type="button" data-mission="race" aria-pressed="false"><svg><use href="#raceFlag"/></svg>
-          <span>Race<small>Fly seven gates against Kite or up to four friends.</small></span></button>
+          <span>Race<small>Race Kite and Echo or fly with up to four friends.</small></span></button>
         <button type="button" id="baylight" title="Baylight · Tower defence"><svg><use href="#beaconShield"/></svg>
           <span>Baylight<small>Send light drones or build towers. Solo or with friends.</small></span></button>
       </div>
       <p id="loadCity" role="status">Loading Marina Bay…</p>
       <p id="missionHint" aria-live="polite">Drag with a finger or mouse to turn the map.</p>
       <div id="raceWith" hidden>
-        <span id="partyName">Solo vs Kite</span>
+        <span id="partyName">2 AI rivals</span>
         <button id="friends" type="button" aria-haspopup="dialog">Race friends</button>
       </div>
       <div id="launches" class="launches">
@@ -116,7 +116,7 @@
       <input id="racerRoom" maxlength="6" minlength="6" pattern="[a-zA-Z0-9]{6}" placeholder="6 characters" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <p>Two to five pilots. Your name and virtual flight are visible to people with the code. Camera video stays on your device.</p>
       <div class="roomButtons"><button type="submit" class="action" id="useRoom">Join room</button><button type="button" id="newRoom">Create room</button></div>
-      <button type="button" id="soloRace">Play solo against Kite</button>
+      <button type="button" id="soloRace">Race Kite and Echo</button>
     </form>
   </dialog>
   <dialog id="options" aria-labelledby="optionsTitle">
@@ -181,7 +181,8 @@
       <button id="mapCamera" hidden aria-label="Start AR"><svg><use href="#camera"/></svg>AR</button>
       <button id="flightMenu" title="Flight controls" aria-label="Flight controls" aria-haspopup="dialog" aria-controls="flightPanel"><svg><use href="#more"/></svg></button>
     </div>
-    <div id="rivalBadge" hidden>Kite</div>
+    <div class="rivalBadge" id="kiteBadge" hidden>Kite</div>
+    <div class="rivalBadge" id="echoBadge" hidden>Echo</div>
     <div id="countdown" hidden></div>
     <div id="banner">
       <div class="mode">
@@ -196,9 +197,10 @@
       <div id="toast" hidden role="status"></div>
       <p id="detail" hidden></p>
       <div id="progress"><div></div></div>
-      <div id="raceTrack" aria-hidden="true" hidden>
-        <div><i id="yourLine"></i></div>
-        <div><i id="kiteLine"></i></div>
+      <div id="raceTrack" role="group" aria-label="Race progress" hidden>
+        <div><b>You</b><i id="yourLine"></i></div>
+        <div><b>Kite</b><i id="kiteLine"></i></div>
+        <div><b>Echo</b><i id="echoLine"></i></div>
       </div>
       <button id="ack" hidden>Acknowledge</button>
       <button id="skip" hidden>Skip lesson</button>

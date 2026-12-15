@@ -3,7 +3,7 @@
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {raceGates} from '../public/js/race.js';
+import {raceGates,raceProtocol} from '../public/js/race.js';
 import {newCode} from '../web/js/session.js';
 
 export async function until(test,description,limit=8000){
@@ -25,7 +25,7 @@ export async function open(origin,code,options){
     count:0,state:null,errors:[],maxPilots:0,intervals:[],last:0
   };
   const pulse=setInterval(()=>client.send({type:'ping',at:Date.now()}),3000);
-  socket.onopen=()=>client.send({type:'join',role:'pilot',v:1,...options});
+  socket.onopen=()=>client.send({type:'join',role:'pilot',v:raceProtocol,...options});
   socket.onmessage=e=>{
     const msg=JSON.parse(e.data);
     if(msg.type==='welcome'){
@@ -122,10 +122,11 @@ export async function raceCheck(origin,options={}){
     const {players}=observer.state;
     assert.equal(other.maxPilots,0);
     assert.equal(host.maxPilots,5);
-    assert.equal(gates.size,8);
+    assert.equal(gates.size,raceGates.length+1);
     assert.deepEqual(players.map(p=>p.id),pilots.map(p=>p.id));
     for(const [i,p] of players.entries()){
-      assert.equal(p.gate,7);
+      assert.equal(p.gate,raceGates.length);
+      assert.equal(p.splits.length,raceGates.length);
       assert.equal(p.rank,i+1);
       assert.equal(p.finish,p.splits.at(-1));
       assert.ok(p.finish>20000&&p.finish<80000);
@@ -144,7 +145,7 @@ export async function raceCheck(origin,options={}){
     host.send({type:'rematch'});
     await until(()=>pilots.every(p=>p.state.heat===2&&p.state.phase==='lobby'),'rematch');
     assert.ok(pilots.every(p=>p.me.gate===0&&!p.me.ready&&p.me.finish==null));
-    console.log('Five seven-gate finishes agreed on every connection. Rematch reset all pilots.');
+    console.log('Five '+raceGates.length+'-gate finishes agreed on every connection. Rematch reset all pilots.');
     return players;
   }finally{
     for(const c of clients)c.close();
