@@ -57,7 +57,13 @@ export function streetImpact(city,i,closed){
   for(const row of updated.rows){
     const old=original.rows[row.n-1];
     if(old.problem)changes.push('Serial '+row.n+' can now run.');
-    else if(old.best.arrive!==row.best.arrive)changes.push('Serial '+row.n+' · '+Math.ceil(Math.abs(row.best.arrive-old.best.arrive)/1000)+'s '+(row.best.arrive>old.best.arrive?'later':'earlier'));
+    else if(old.best.arrive!==row.best.arrive){
+      // Preview the difference between arrivals, not an extra countdown
+      // second for a fractional change.
+      const delta=row.best.arrive-old.best.arrive;
+      const seconds=Math.round(Math.abs(delta)/10)/100;
+      changes.push('Serial '+row.n+' · '+seconds+'s '+(delta>0?'later':'earlier'));
+    }
   }
   return changes.join(' · ')||'All serials reachable. No change to travel times.';
 }

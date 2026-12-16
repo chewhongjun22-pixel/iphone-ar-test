@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {at,W,H,paint,line,network,readCity,starter,road,adjacent,customise,block,levels,cleanPlan,walkway,walkwayAxis,streetEdit} from '../sims/client/city.js';
 import {Board,elapsed,options,score,served,programme,accessTime} from '../sims/client/engine.js';
+import {streetImpact} from '../sims/client/planner.js';
 
 const host={id:'director',host:true,name:'Director'},medic={id:'m1',name:'Reef',crew:'m'};
 const apply=(b,type,fields={},now=0)=>b.act({type,...fields},host,now);
@@ -261,6 +262,13 @@ test('A temporary closure previews the detour, changes dispatch and survives a r
   assert.deepEqual(b.game.calls[0].trip.route,detour.route);
   assert.equal(b.game.calls[0].trip.arrive,detour.time);
   assert.throws(()=>b.act({...action,rev:b.rev,closed:false},host,100),/Finish/);
+});
+test('The street preview reports the time added and saved by a Seraya detour',()=>{
+  const base=starter(4),i=at(3,6),modified=streetEdit(base,i,true,0);
+  const delta=programme(modified).rows[4].best.arrive-programme(base).rows[4].best.arrive;
+  assert.equal(delta,5120);
+  assert.equal(streetImpact(base,i,true),'Serial 5 · 5.12s later');
+  assert.equal(streetImpact(modified,i,false),'Serial 5 · 5.12s earlier');
 });
 test('Elevated walkways require paired blocks and never count as a road to a site',()=>{
   let c=paint(starter(5),'r',[W+1]);
