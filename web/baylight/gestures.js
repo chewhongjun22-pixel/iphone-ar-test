@@ -1,4 +1,5 @@
 import {clamp,distance} from './reach.js';
+import {OrbitDrag,wheelZoom} from '../skyport/orbit.js';
 
 // Keep a drawing bounded even when a pointer produces hundreds of samples.
 // Keep bends first. A tap is a one-point ring.
@@ -87,6 +88,7 @@ export function gestures(canvas,pad,rig,actions){
   const controller=new AbortController(),{signal}=controller;
   const stick={active:false,x:0,y:0};
   const turn=lookMotion(rig.look);
+  const orbit=new OrbitDrag(rig.rotate);
   let mode='idle',origin,stroke=[],dragging=false;
   const local=e=>{
     const rect=canvas.getBoundingClientRect();
@@ -101,8 +103,10 @@ export function gestures(canvas,pad,rig,actions){
     stroke.push(pos);actions.preview(stroke);
   }
   function begin(e){
-    if((e.button!==0&&e.button!==2)||rig.transition||document.body.classList.contains('deploying'))return;
+    if((e.button!==0&&e.button!==2)||pointers.size>=2||rig.transition||document.body.classList.contains('deploying'))return;
     const p=local(e);
+    orbit.clear();
+    if(pointers.size)turn.clear();
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,p);actions.touch();
     if(pointers.size>1){
@@ -145,17 +149,15 @@ export function gestures(canvas,pad,rig,actions){
       from=origin.map((a,j)=>a+(p[j]-a)*threshold/d);
       dragging=true;
     }
-    // A single drag steers the camera. Bring the point ahead back to the
-    // drag origin on a close table, and reverse both orbit and look deltas.
-    // Two-finger gestures and drawing still track the contact points.
-    if(mode==='slide')rig.grab(p,from);
-    else if(rig.ground)turn.add(from[0]-p[0],from[1]-p[1],performance.now());
-    else rig.look(from[0]-p[0],from[1]-p[1]);
+    const dx=p[0]-from[0],dy=p[1]-from[1];
+    if(mode==='slide')rig.grab(from,p);
+    else if(rig.ground)turn.add(dx,dy,performance.now());
+    else orbit.add(dx,dy,rig.elevation,.34,1.52);
     actions.changed();
   };
   function finish(e){
     if(!pointers.delete(e.pointerId))return;
-    if(e.type!=='pointerup')turn.clear();
+    if(e.type!=='pointerup'){turn.clear();orbit.clear()}
     if(pointers.size){
       if(pointers.size===1)mode=rig.close?'slide':'pan';
       return;
@@ -179,8 +181,9 @@ export function gestures(canvas,pad,rig,actions){
   canvas.addEventListener('wheel',e=>{
     if(rig.ground||rig.transition||pointers.size||document.body.classList.contains('deploying'))return;
     e.preventDefault();actions.touch();
-    const p=local(e),delta=clamp(e.deltaY*(e.deltaMode?20:1),-175,175);
-    rig.grab(p,p,Math.exp(-delta*.0017));actions.changed();
+    orbit.clear();
+    const p=local(e);
+    rig.grab(p,p,wheelZoom(e));actions.changed();
   },{passive:false,signal});
   canvas.oncontextmenu=e=>e.preventDefault();
   let padId=-1,steeredAt=0,vx=0,vy=0;
@@ -197,7 +200,7 @@ export function gestures(canvas,pad,rig,actions){
     actions.changed();
   }
   function clear(){
-    turn.clear();
+    turn.clear();orbit.clear();
     if(pointers.size){
       pointers.clear();mode='idle';stroke=[];actions.preview([]);
     }
@@ -236,7 +239,7 @@ export function gestures(canvas,pad,rig,actions){
     pointers.clear();clear();
   }
   function step(now){
-    if(!rig.ground)return false;
+    if(!rig.ground)return orbit.tick(now);
     const looking=turn.step(now);
     if(rig.mount)return looking;
     const x=stick.x+Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft'));
@@ -257,6 +260,6 @@ export function gestures(canvas,pad,rig,actions){
   }
   return {stick,clear,dispose,step,
     get busy(){return !!pointers.size||stick.active},
-    get steering(){return turn.active||stick.active||keys.size>0}
+    get steering(){return orbit.active||turn.active||stick.active||keys.size>0}
   };
 }

@@ -6,7 +6,7 @@ import { sfx } from './sfx.js';
 import { ChaseRig,Flight,distance } from './flight.js';
 import { Tabletop,framePilot,plotFlight,tableTravel,tableBearing } from './tabletop.js';
 import { TableLens } from './lens.js';
-import { marinaHeading,orbitYaw } from './orbit.js';
+import { marinaHeading } from './orbit.js';
 import { floatingBase } from './explore.js';
 import { createScore } from './score.js';
 import { groundEffect } from './ground-effect.js';
@@ -197,7 +197,7 @@ function underControls(x,y,radius){
   return false;
 }
 function followDrone(){
-  table.pointers.clear();
+  table.cancelDrag();
   table.alignment=null;
   table.follow=true;table.zoom=game?.race?1.53:1;lens.recenter();updateFollow();
 }
@@ -358,7 +358,7 @@ const makeStick=id=>{
   return stick;
 };
 const left=makeStick('left'),right=makeStick('right');
-const release=()=>{keys.clear();left.reset();right.reset()};
+const release=()=>{keys.clear();left.reset();right.reset();table.cancelDrag();grab=null};
 if(flightPanel){
   // A second thumb can release a button while the first is still steering.
   // Mobile browsers do not reliably synthesize a click after that gesture.
@@ -381,7 +381,6 @@ if(flightPanel){
   byId('flightMenu').onclick=()=>{
     if(!game||game.complete||flightPanel.open)return;
     release();
-    table.pointers.clear();
     sfx.hum(0);
     flightPanel.showModal();
   };
@@ -636,7 +635,6 @@ if(modePicker){
     if((!game&&mapStop===null)||game?.complete||game?.mission==='lesson'||modePicker.open)return;
     const current=mapStop!==null?'tour':game.mission;
     release();
-    table.pointers.clear();
     sfx.hum(0);
     for(const button of options)button.setAttribute('aria-pressed',String(button.id==='play-'+current));
     modePicker.showModal();
@@ -733,16 +731,27 @@ let turn=0,targetTurn=0,grab=null,tour=null;
 const rotating=byId('turntable');
 // Mouse movement adds a small viewing offset, independent of drag and
 // phone orientation. Never move a pin away while someone aims at it.
-const hover={yaw:0,pitch:0,x:0,y:0};
+const hover={yaw:0,pitch:0,x:0,y:0,manual:false};
 function restHover(){
   hover.x=hover.y=0;
 }
 function mapHover(dt){
-  if(lens.active||requesting||reduceMotion)return null;
+  if(hover.manual||lens.active||requesting||reduceMotion)return null;
+  if(grab||table.pointers.size)return hover;
   const k=1-Math.exp(-11*dt);
   hover.yaw+=(hover.x-hover.yaw)*k;
   hover.pitch+=(hover.y-hover.pitch)*k;
   return hover;
+}
+// Start a manual turn from exactly what the player was looking at. A
+// pointer leaving the canvas must not undo part of a drag. The next
+// landmark or Home re-enables the gentle mouse preview.
+function takeMapControl(){
+  if(hover.manual)return;
+  hover.manual=true;
+  if(lens.active||requesting||reduceMotion)return;
+  table.azimuth+=hover.yaw;
+  table.elevation+=hover.pitch;
 }
 function dismissMapHint(){
   byId('mapDock').classList.remove('teaching');
@@ -751,10 +760,10 @@ if(standalone&&!reduceMotion){
   const sky=byId('sky');
   for(const surface of [rotating,sky])surface.addEventListener('pointerleave',restHover);
   addEventListener('pointermove',e=>{
-    if(selected!=='tour'||tour||lens.active||requesting||modePicker.open)return;
+    if(hover.manual||selected!=='tour'||tour||lens.active||requesting||modePicker.open)return;
     const preview=e.target===rotating&&previewMap;
     if(!preview&&(e.target!==sky||mapStop===null))return;
-    if(e.pointerType!=='mouse'||e.buttons||table.pointers.size||grab)return;
+    if(e.pointerType!=='mouse'||e.buttons||table.pointers.size||table.drag.active||grab)return;
     if(!preview&&stops.some(s=>!s.pin.hidden&&Math.hypot(e.clientX-s.x,e.clientY-s.y)<34)){
       hover.x=hover.yaw;
       hover.y=hover.pitch;
@@ -762,7 +771,7 @@ if(standalone&&!reduceMotion){
     }
     const panel=preview?mapPanel:table.panel;
     const w=panel?.width||innerWidth,h=panel?.height||innerHeight;
-    hover.x=.075*clamp(2*(e.clientX-(panel?.x??innerWidth/2))/w,-1,1);
+    hover.x=-.075*clamp(2*(e.clientX-(panel?.x??innerWidth/2))/w,-1,1);
     hover.y=.04*clamp(2*(e.clientY-(panel?.y??innerHeight/2))/h,-1,1);
   });
 }
@@ -784,26 +793,46 @@ if(standalone && typeof ResizeObserver!=='undefined'){
   });
   for(const element of [hangar,form,header,rotating])measure.observe(element);
 }
-function spin(delta) {
-  targetTurn+=delta;
-  rotating.setAttribute('aria-valuenow',String((Math.round(targetTurn*180/Math.PI)%360+360)%360));
+function showTurn(angle){
+  rotating.setAttribute('aria-valuenow',String((Math.round(angle*180/Math.PI)%360+360)%360));
+}
+function spin(dx,dy=0){
+  if(previewMap){
+    takeMapControl();
+    table.rotate(dx,dy);
+    showTurn(mapAngle-table.azimuth-table.drag.yaw);
+  }else{
+    targetTurn+=dx*.012;
+    showTurn(targetTurn);
+  }
+}
+function resetTurn(){
+  if(previewMap)resetMap();
+  else targetTurn=0;
+  showTurn(0);
 }
 rotating.onpointerdown=e=>{
   if(grab || e.button!==0)return;
-  rotating.setPointerCapture(e.pointerId);grab={id:e.pointerId,x:e.clientX};
+  if(previewMap)table.cancelDrag();
+  rotating.setPointerCapture(e.pointerId);grab={id:e.pointerId,x:e.clientX,y:e.clientY};
 };
 rotating.onpointermove=e=>{
   if(grab?.id!==e.pointerId)return;
-  const dx=e.clientX-grab.x;
-  spin(previewMap?orbitYaw(dx,rotating.clientWidth||innerWidth):dx*.012);grab.x=e.clientX;
+  spin(e.clientX-grab.x,e.clientY-grab.y);
+  grab.x=e.clientX;grab.y=e.clientY;
 };
-rotating.onpointerup=rotating.onpointercancel=rotating.onlostpointercapture=()=>{grab=null};
+rotating.onpointerup=rotating.onpointercancel=rotating.onlostpointercapture=e=>{
+  if(grab?.id!==e.pointerId)return;
+  if(previewMap&&e.type!=='pointerup'){table.cancelDrag();showTurn(mapAngle-table.azimuth)}
+  grab=null;
+};
 rotating.onkeydown=e=>{
   if(!['ArrowLeft','ArrowRight','Home'].includes(e.code))return;
   e.preventDefault();
-  spin(e.code==='Home'?-targetTurn:e.code==='ArrowRight'?.22:-.22);
+  if(e.code==='Home')resetTurn();
+  else spin((e.code==='ArrowRight'?1:-1)*(previewMap?36:18));
 };
-rotating.ondblclick=()=>spin(-targetTurn);
+rotating.ondblclick=resetTurn;
 const finishes={ember:0xff8b46,lagoon:0x35deda,orchid:0xdf84ff,pearl:0xffffff};
 function setFinish(key){
   if(!Object.hasOwn(finishes,key))key='ember';
@@ -850,7 +879,7 @@ function startTour(index=0){
   if(mapStop!==null){
     if(lens.active||requesting)stopLens();
     table.active=false;
-    table.pointers.clear();
+    table.cancelDrag();
     document.body.classList.remove('tableMode');
     hud.hidden=true;
     base(false,night);
@@ -918,6 +947,7 @@ function fitMap(){
 }
 function resetMap(){
   restHover();
+  hover.manual=false;
   hover.yaw=hover.pitch=0;
   table.home(true);
   table.azimuth=mapAngle;
@@ -999,14 +1029,14 @@ function openMap(){
   showTable(true);
   base(true,night);
   table.onTap=selectPin;
-  table.onManipulate=dismissMapHint;
+  table.onManipulate=()=>{takeMapControl();dismissMapHint()};
   byId('mapDock').classList.add('teaching');
   visit(0);
 }
 function closeMap(){
   mapStop=null;
   table.onTap=table.onManipulate=null;
-  table.pointers.clear();
+  table.cancelDrag();
   hud.classList.remove('touring');
   hud.classList.remove('exploring');
   byId('mapCamera').hidden=byId('mapDock').hidden=byId('mapPins').hidden=true;
@@ -1037,15 +1067,14 @@ function setPreview(on){
   world.camera.userData.closeup=false;
   document.body.classList.toggle('mapPreview',on);
   base(on,night);
-  if(on)resetMap();
-  else world.camera.clearViewOffset();
+  grab=null;
+  if(on)resetTurn();
+  else{table.cancelDrag();showTurn(targetTurn);world.camera.clearViewOffset()}
 }
 function previewTour(dt){
   const {camera,city}=world;
-  turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
-  table.azimuth=mapAngle+turn;
-  if(mapPanel)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
-  table.pose(camera,city.bounds,table.focus,innerWidth,innerHeight,level,0,mapPanel,mapHover(dt));
+  if(mapPanel&&!hover.manual)table.elevation=clamp(mapPanel.height/mapPanel.width*.79,.32,.716);
+  table.pose(camera,city.bounds,table.focus,innerWidth,innerHeight,level,dt,mapPanel,mapHover(dt));
   drone.mesh.visible=false;
 }
 function hangar(t,dt) {
@@ -1463,7 +1492,6 @@ async function start(){
       world.invalidateSurface();
       liveRace?.standBy();
       release();
-      table.pointers.clear();
       sfx.hum(0);
       reload.hidden=true;
       put('restoreHelp','The game will resume automatically.');

@@ -538,7 +538,11 @@ export function arena(container,pick,share){
     return hud.target(x-rect.left,y-rect.top,card,rig.ground,previous);
   };
   draw.preview=value=>{
-    if(value&&!aim){if(drawing)tool(false);else touch()}
+    if(value&&!aim){
+      // Hold the target still while a card is being placed.
+      if(!rig?.ground)input?.clear();
+      if(drawing)tool(false);else touch();
+    }
     aim=value;
     flags.forEach((flag,i)=>{
       const hover=aim?.lane===i&&!(isShow(state.g)&&aim.team);

@@ -1,6 +1,6 @@
 import {silhouette} from './pieces.js';
 import {PerspectiveCamera,Vector3} from '../vendor/three.module.js';
-import {orbitYaw,orbitRise} from '../skyport/orbit.js';
+import {orbitYaw,orbitRise,lookGain} from '../skyport/orbit.js';
 import {sites as islandSites,overlooks,clamp,lerp,wrap,toRad} from './reach.js';
 
 const reduce=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')||{matches:false};
@@ -118,18 +118,26 @@ export function cameraRig(land){
     if(ground)visit(i);
     else{Object.assign(orbit,home,{x:0,z:0});manualZoom=false}
   }
+  const offset=()=>playing&&land.marina?-.135:clamp((427-h)*.00145,0,.21);
+  const elevation=()=>clamp(-orbit.pitch-offset(),.34,1.52);
+  function rotate(yaw,rise){
+    if(ground){
+      walk.heading=wrap(walk.heading+yaw);
+      walk.pitch=clamp(walk.pitch+rise,-1.23,1.15);
+      return;
+    }
+    // Baylight measures the forward heading, opposite to camera azimuth.
+    orbit.heading=wrap(orbit.heading-yaw);
+    orbit.pitch=-clamp(elevation()+rise,.34,1.52)-offset();
+  }
   function look(dx,dy){
     if(ground&&mount){
-      mount.turn=clamp(mount.turn-dx*4.5/w,-150*toRad,150*toRad);
-      mount.lift=clamp(mount.lift-dy*1.5/h,-6*toRad,34*toRad);
+      mount.turn=clamp(mount.turn+dx*4.5/w,-150*toRad,150*toRad);
+      mount.lift=clamp(mount.lift+dy*1.5/h,-6*toRad,34*toRad);
     }else if(ground){
-      // Convert screen-space scene motion to an angle at the current FOV.
-      const units=2/(h*camera.projectionMatrix.elements[5]);
-      walk.heading=wrap(walk.heading-dx*units);
-      walk.pitch=clamp(walk.pitch+dy*units,-1.23,1.15);
+      rotate(-dx*lookGain,dy*lookGain);
     }else{
-      orbit.heading=wrap(orbit.heading+orbitYaw(dx,w));
-      orbit.pitch=clamp(orbit.pitch+orbitRise(dy,h),-1.52,-.34);
+      rotate(orbitYaw(dx),orbitRise(dy));
     }
   }
   function zoom(factor){
@@ -189,7 +197,7 @@ export function cameraRig(land){
     const aspect=w/h,vertical=Math.min(aspect*.916,Math.max(.825,1.018-65/h));
     const d=1/Math.sin(Math.atan(Math.tan(16*toRad)*vertical));
     const stage=playing&&land.marina,margin=stage?clamp((h-215)*.00076,0,.16):playing&&land.frame?-.084:0;
-    const heading=orbit.heading,pitch=clamp(orbit.pitch+(stage?-.135:clamp((427-h)*.00145,0,.21)),-1.52,-.34);
+    const heading=orbit.heading,pitch=-elevation();
     const cos=Math.cos(pitch),sin=Math.sin(pitch);
     const subject=mount||walk,wx=subject.x,wz=subject.z;
     const groundY=land.height(walk.x,walk.z);
@@ -246,5 +254,6 @@ export function cameraRig(land){
     get revision(){return revision},get ground(){return ground},get transition(){return start>=0},
     get blend(){return blend},get walk(){return focused},get moving(){return moving},
     get heading(){return ground?(mount||walk).heading:orbit.heading},grab,ride,
-    get mount(){return mount},get close(){return !ground&&tableZoom()>1.15}};
+    rotate,get elevation(){return elevation()},
+    get mount(){return mount},get close(){return !ground&&manualZoom&&orbit.zoom>1.15}};
 }

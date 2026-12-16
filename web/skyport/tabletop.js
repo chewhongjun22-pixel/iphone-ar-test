@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3, MathUtils } from '../vendor/three.module.js';
-import { orbitYaw,orbitRise } from './orbit.js';
+import { OrbitDrag,wheelZoom } from './orbit.js';
 
 const {clamp}=MathUtils;
 const fieldOfView=aspect=>aspect<1?58:44;
@@ -12,6 +12,10 @@ export class Tabletop {
   constructor(canvas) {
     this.active=false;
     this.pointers=new Map();
+    this.drag=new OrbitDrag((yaw,rise)=>{
+      this.azimuth+=yaw;
+      this.elevation=clamp(this.elevation+rise,.31,1.39);
+    });
     this.orbit=new Euler();
     this.motion=new Quaternion();
     this.pivot=new Vector3();
@@ -25,6 +29,7 @@ export class Tabletop {
     let tap;
     canvas.onpointerdown=e=>{
       if(!this.active || points.size>=2) return;
+      this.drag.clear();
       this.alignment=null;
       canvas.setPointerCapture(e.pointerId);
       tap=this.onTap&&!this.ride&&!points.size?[e.clientX,e.clientY]:null;
@@ -44,12 +49,8 @@ export class Tabletop {
       }
       if(points.size===1) {
         this.onManipulate?.();
-        const w=canvas.clientWidth||this.panel?.width||390,h=canvas.clientHeight||this.panel?.height||744;
-        if(this.ride)this.ride.drag(dx,dy,h);
-        else{
-          this.azimuth+=orbitYaw(dx,w);
-          this.elevation=clamp(this.elevation+orbitRise(dy,h),.31,1.39);
-        }
+        if(this.ride)this.ride.drag(dx,dy);
+        else this.rotate(dx,dy);
       } else {
         const [x,y]=[...points.values()].find(p=>p!==old);
         const before=Math.hypot(x-old[0],y-old[1]);
@@ -64,15 +65,23 @@ export class Tabletop {
       if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<10)this.onTap?.(...down);
     };
     canvas.onpointercancel=canvas.onlostpointercapture=e=>{
-      if(points.delete(e.pointerId))tap=null;
+      if(points.delete(e.pointerId)){tap=null;this.drag.clear()}
     };
     canvas.onwheel=e=>{
       if(!this.active)return;
       e.preventDefault();
-      this.zoomBy(Math.exp(-e.deltaY*.0015));
+      this.zoomBy(wheelZoom(e));
     };
   }
+  rotate(dx,dy){
+    this.drag.add(dx,dy,this.elevation,.31,1.39);
+  }
+  cancelDrag(){
+    this.pointers.clear();
+    this.drag.clear();
+  }
   home(bay=false,p,heading=-1.88){
+    this.cancelDrag();
     this.bay=bay;
     this.elevation=bay?.81:.88;
     this.azimuth=bay?heading:-.39;
@@ -85,11 +94,11 @@ export class Tabletop {
     this.tracking=false;
     if(bay&&p)this.aim(p,heading,true);
     else this.focus.set(-164,38,-120);
-    this.pointers.clear();
   }
   // Explicit "Line up" moves the view too. A drag always takes over.
   // No continuous camera yaw when turning the aircraft or chasing a target.
   aim(p,heading,instant,goal,aspect) {
+    this.drag.clear();
     let lead=this.follow?0:120,zoom=this.zoom;
     if(goal&&!this.follow){
       // Leave room below for the sticks and above for the objective. Solve
@@ -115,6 +124,7 @@ export class Tabletop {
     }
   }
   zoomBy(factor){
+    this.drag.clear();
     this.onManipulate?.();
     if(this.ride){this.ride.zoomBy(factor);return}
     this.alignment=null;
@@ -122,6 +132,7 @@ export class Tabletop {
       clamp(this.zoom*factor,.7,this.bay&&!this.follow?8:4.5);
   }
   pose(camera,bounds,p,width,height,attitude,dt=0,panel=this.panel,hover=null) {
+    this.drag.step(dt);
     const turn=this.alignment;
     if(turn){
       turn.t=Math.min(1,turn.t+dt/(.22+Math.abs(turn.arc)*.13));

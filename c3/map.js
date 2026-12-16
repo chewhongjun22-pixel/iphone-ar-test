@@ -1,6 +1,6 @@
 import {Vector3,PerspectiveCamera} from 'three';
 import {raceGates,raceStart,raceColors} from '/ar/skyport/race.js';
-import {orbitYaw,orbitRise} from '/ar/skyport/orbit.js';
+import {OrbitDrag,wheelZoom} from '/ar/skyport/orbit.js';
 
 const $=id=>document.getElementById(id);
 const stage=$('stage'),plan=$('plan'),course=$('course');
@@ -26,6 +26,7 @@ let worker,busy=false,ready=false,epoch=0;
 // for the outer gates and enough elevation to separate the return leg.
 const approach={yaw:3.68,pitch:.605,zoom:.935};
 let {yaw,pitch,zoom}=approach;
+const orbit=new OrbitDrag(rotation);
 let range=1680,focus='',selected='',onSelect,packet,holdRange=false;
 const units=new Map();
 const line=svg('polyline',{fill:'none',stroke:'#10293d','stroke-width':4.5,opacity:'.7','stroke-linejoin':'round'});
@@ -122,17 +123,19 @@ function fit(){
   range=size(hi/zoom,250,5500);
 }
 function applyZoom(delta){
+  orbit.clear();
   zoom=size(zoom*delta,.65,5);dirty=true;
 }
 function rotation(angle,rise){
-  if(!drawPlan||warming){
-    if(!focus&&!overhead)holdRange=true;
-    yaw+=angle;pitch=size(viewingAngle()+rise,.22,1.47)-portraitTilt();
-    dirty=true;
-  }
+  // The panels haven't moved. Keep the fitted distance and avoid reading
+  // all their bounding boxes on every frame of a turn.
+  if(!focus)holdRange=true;
+  yaw+=angle;
+  pitch=size(viewingAngle()+rise,.22,1.47)-portraitTilt();
 }
 function toggle(id,v){$(id).setAttribute('aria-pressed',v)}
 function home(){
+  orbit.clear();
   holdRange=false;
   ({yaw,pitch,zoom}=approach);
   onSelect(null,false);dirty=true;
@@ -140,7 +143,7 @@ function home(){
 let bindSurface;
 function bind(){
   $('home').onclick=home;
-  $('flat').onclick=()=>{holdRange=false;overhead=!overhead;toggle('flat',overhead);dirty=true};
+  $('flat').onclick=()=>{orbit.clear();holdRange=false;overhead=!overhead;toggle('flat',overhead);dirty=true};
   $('night').onclick=()=>{
     night=!night;toggle('night',night);document.body.classList.toggle('dusk',night);dirty=true;
   };
@@ -155,19 +158,28 @@ function bind(){
     if(e.key==='-')applyZoom(1/1.15);
   });
   const pointers=new Map();
+  const cancel=()=>{pointers.clear();orbit.clear()};
+  window.addEventListener('blur',cancel);
+  document.addEventListener('visibilitychange',cancel);
   const span=()=>{const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)};
   const attach=el=>{
-    el.addEventListener('wheel',e=>{e.preventDefault();applyZoom(Math.exp(-size(e.deltaY,-120,120)*.002))},{passive:false});
-    el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)};
+    el.addEventListener('wheel',e=>{e.preventDefault();applyZoom(wheelZoom(e))},{passive:false});
+    el.onpointerdown=e=>{
+      if(pointers.size>=2)return;
+      orbit.clear();el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e);
+    };
     el.onpointermove=e=>{
       const p=pointers.get(e.pointerId);
       if(!p)return;
       const last=pointers.size===2?span():0;
       pointers.set(e.pointerId,e);
-      if(pointers.size===1)rotation(orbitYaw(e.x-p.x,el.clientWidth),orbitRise(e.y-p.y,el.clientHeight));
-      else if(last)applyZoom(size(span()/last,.75,1.3));
+      if(last)applyZoom(size(span()/last,.75,1.3));
+      else if(pointers.size===1&&(!drawPlan||warming)){
+        orbit.add(e.x-p.x,overhead?0:e.y-p.y,viewingAngle(),.22,1.47);
+      }
     };
-    el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>pointers.delete(e.pointerId);
+    el.onpointerup=e=>pointers.delete(e.pointerId);
+    el.onpointercancel=el.onlostpointercapture=e=>{if(pointers.delete(e.pointerId))orbit.clear()};
   }
   attach(canvas);attach(plan);
   bindSurface=attach;
@@ -330,8 +342,9 @@ const submittedCamera=new PerspectiveCamera();
 let submittedUnits;
 function frame(now){
   requestAnimationFrame(frame);
+  const turning=orbit.tick(now);
+  if(!turning&&!dirty&&now-last<(packet?.phase==='racing'?28:55))return;
   const dt=Math.min(.12,(now-last)/1000);
-  if(!dirty&&now-last<(packet?.phase==='racing'?28:55))return;
   last=now;
 
   const moving=units.get(focus);
@@ -350,7 +363,7 @@ function frame(now){
     range+=((drawPlan&&!warming?900:620)/zoom-range)*(1-Math.exp(-dt*5));
   }
   orient(size(range,170,5500));
-  if(drawPlan&&(dirty||moving))drawOverhead();
+  if(drawPlan&&(dirty||moving||turning))drawOverhead();
   if(ready&&!busy){
     const {w,h,x,y}=viewport;
     const view={w,h,x,y,fov:camera.fov,range,density:devicePixelRatio,night,epoch,t:now/1000,
@@ -379,7 +392,7 @@ function frame(now){
 export function display(state,id,track,seek=false,review=false){
   packet=state;selected=id;stamp=performance.now();reviewing=review;
   const next=track&&state.players.some(p=>p.id===track)?track:'';
-  if(next!==focus){holdRange=false;focus=next;dirty=true;zoom=focus?1:approach.zoom}
+  if(next!==focus){orbit.clear();holdRange=false;focus=next;dirty=true;zoom=focus?1:approach.zoom}
   for(const [key,u] of units)if(!state.players.find(p=>p.id===key&&!p.dnf)){
     remove(u);units.delete(key);
   }

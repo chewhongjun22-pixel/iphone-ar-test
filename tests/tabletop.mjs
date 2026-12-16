@@ -68,9 +68,11 @@ test('two pointers zoom without yaw and a recenter ends all gestures',()=>{
   almost(board.azimuth,initial);
   canvas.onpointercancel(point(1,40,10));
   canvas.onpointermove(point(2,190,100));
-  assert.notEqual(board.azimuth,initial);
+  board.pose(camera(),bounds,pilot,390,744,level,1/60);
+  assert.ok(board.azimuth<initial);
   board.home();
   assert.equal(board.pointers.size,0);
+  assert.equal(board.drag.active,false);
   almost(board.zoom,1);
   almost(board.azimuth,initial);
 });
@@ -349,11 +351,21 @@ test('Map Tour opens on the Baylight skyline and a turn keeps its scale across s
       }
     }
     b.azimuth=start;
+    frame();
+    const near=new Vector3(750*Math.sin(start),0,750*Math.cos(start));
+    const before=near.clone().project(cam);
     const finger={pointerId:2,clientX:31,clientY:35,pointerType:'touch'};
     canvas.onpointerdown(finger);
-    canvas.onpointermove({...finger,clientX:31+w/8,clientY:35+h/8});
-    almost(b.azimuth-start,2.92/8);
-    almost(b.elevation-elevation,1.65/8);
+    const end={...finger,clientX:131,clientY:95};
+    canvas.onpointermove(end);canvas.onpointerup(end);
+    frame();
+    assert.ok(b.azimuth<start&&b.azimuth>start-.6);
+    for(let i=0;i<80;i++)frame();
+    almost(b.azimuth-start,-.6);
+    almost(b.elevation-elevation,.3);
+    assert.equal(b.drag.active,false);
+    assert.ok(near.project(cam).x>before.x,'pull right moves the near shore to the right');
+    assert.ok(cam.position.y/cam.position.length()>Math.sin(elevation),'pull down raises the camera');
   }
 });
 

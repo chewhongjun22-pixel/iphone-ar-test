@@ -4,8 +4,77 @@ import {gestures,lookMotion} from '../web/baylight/gestures.js';
 import {cameraRig,viewInterval} from '../web/baylight/camera.js';
 import {festival} from '../web/baylight/marina.js';
 import {toRad,wrap} from '../web/baylight/reach.js';
+import {OrbitDrag} from '../web/skyport/orbit.js';
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} did not reach ${b}`);
+
+test('the BTO orbit follows the same arc at low and high refresh rates, without a release spin',()=>{
+  for(const hz of [15,24,30,60,90,120,144]){
+    let yaw=0,elevation=.8;
+    const drag=new OrbitDrag((turn,rise)=>{yaw+=turn;elevation+=rise});
+    drag.add(100,60,elevation,.34,1.52);
+    for(let i=1;i<=hz;i++){
+      assert.ok(drag.step(1/hz));
+      const k=1-Math.exp(-6.3*i/hz);
+      near(yaw,-.6*k);near(elevation,.8+.3*k);
+    }
+    drag.step(.25);
+    near(yaw,-.6);near(elevation,1.1);
+    assert.equal(drag.step(1),false);
+    // A single wide sweep must keep the same sign beyond half a turn.
+    drag.add(680,1000,elevation,.34,1.52);
+    drag.step(2);near(yaw,-4.68);near(elevation,1.52);
+    drag.add(0,-4,elevation,.34,1.52);
+    drag.step(1/60);assert.ok(elevation<1.52);
+    drag.clear();assert.equal(drag.step(1),false);
+  }
+});
+
+test('a drag starts gently after idle and catches up on a slow display',()=>{
+  let yaw=0;
+  const drag=new OrbitDrag(turn=>{yaw+=turn});
+  for(const now of [100,60000]){
+    const start=yaw;
+    drag.add(100,0,.8,.34,1.52);
+    drag.tick(now);
+    near(yaw-start,-.6*(1-Math.exp(-6.3/60)));
+    drag.tick(now+100);
+    near(yaw-start,-.6*(1-Math.exp(-6.3*(.1+1/60))));
+    drag.clear();
+    assert.equal(drag.tick(now+3000),false);
+  }
+});
+
+test('opening a round keeps orbit, zoom enables direct panning, and first person pulls the scene',()=>{
+  for(const [w,h] of [[320,248],[390,724],[1440,900]]){
+    const rig=cameraRig({...festival,height:()=>0});
+    rig.resize(w,h);rig.frameGame(true);rig.update(0,0);
+    assert.equal(rig.close,false);
+    const yaw=rig.heading,elevation=rig.elevation;
+    const shore=[-.3*Math.sin(yaw),.3*Math.cos(yaw)];
+    const [x]=rig.project(...shore);
+    rig.look(100,60);rig.update(0,0);
+    assert.ok(rig.project(...shore)[0]>x);
+    near(wrap(rig.heading-yaw),.6);near(rig.elevation-elevation,.3);
+    rig.look(0,500);rig.look(0,-10);
+    near(rig.elevation,1.47);
+    rig.reset(0);rig.update(0,0);
+    const centre=[w/2,h/2],point=rig.hit(...centre);
+    rig.grab(centre,centre,1.15);
+    assert.ok(rig.close);
+    const [u,v]=rig.project(...point);
+    rig.grab([u,v],[u+32,v-20]);
+    const [a,b]=rig.project(...point);
+    near(a-u,32);near(b-v,-20);
+    rig.toggle(true,0,true);rig.update(0,0);
+    const start=rig.walk,beacon=festival.sites[0],old=rig.project(...beacon);
+    rig.look(48,-40);rig.update(0,0);
+    const moved=rig.project(...beacon);
+    near(wrap(rig.walk.heading-start.heading),-.192);near(rig.walk.pitch-start.pitch,-.16);
+    assert.ok(moved[0]>old[0]&&moved[1]<old[1]);
+    near(rig.walk.x,start.x);near(rig.walk.z,start.z);
+  }
+});
 
 test('sparse look samples move the view on every display frame and finish at the exact aim',()=>{
   for(const hz of [30,60,90,120,144]){

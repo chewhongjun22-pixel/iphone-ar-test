@@ -78,10 +78,13 @@ try{
   await board.selectOption('#source','');
   await tick(unit.start+7);
   const f=(latest.game.tick+1-unit.start)/(unit.end-unit.start);
-  await red.touchscreen.tap(...await red.evaluate(f=>window.testPoint(0,f),f));
+  // Both phones can act on the same tick. Waiting for C3 to receive the
+  // rider before placing Frost could let Atlas leave the first dock.
+  const contact=await red.evaluate(f=>window.testPoint(0,f),f);
+  await Promise.all([red.touchscreen.tap(...contact),place(blue,3,0)]);
   await red.waitForSelector('#field.riding',{timeout:2200});
   await until(()=>player('Mira')?.view?.[4]===unit.id,'same ride on C3',3800);
-  await place(blue,3,0);await confirm('River',1);
+  await confirm('River',1);
   await board.waitForFunction(()=>document.getElementById('lensTitle').textContent==='Mira');
   assert.equal(latest.game.lanes[0].frost.owner,player('River').id);
   await Promise.all([capture(board,'paired'),capture(red,'ride'),capture(blue,'freeze')]);
@@ -93,9 +96,10 @@ try{
   await red.mouse.up();
   await board.click('#lens');await board.waitForSelector('#unfollow');
   assert.match(await board.textContent('#unfollow'),/Mira/);
-  await until(()=>latest.game.tick>=latest.game.lanes[0].frostAt-74,'tower ready');
+  await tick(latest.game.next[player('River').id]);
   await place(blue,0,1);await confirm('River',2);
-  await tick(unit.start+54);await place(blue,2,3);await confirm('River',3);
+  await tick(latest.game.next[player('River').id]);
+  await place(blue,2,3);await confirm('River',3);
   await capture(board,'follow');
   await until(()=>latest.game.score.stopped===1,'first stop');
   await until(()=>!player('Mira')?.view,'return to table');

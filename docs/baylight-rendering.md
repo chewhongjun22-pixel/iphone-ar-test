@@ -19,7 +19,13 @@ If a phone refuses a multisampled WebGL buffer, try a single-sample buffer befor
 
 The compact model uses the flight scene's daylight water, glazing and four generated tree silhouettes in `marina-crowns.webp`. Finish 7 carries the crown half-width in eighths of a metre, a right-side flag in the high bit, the green channel and an atlas row. These 1,750 trees are a subset of the flight planting, drawn with the skyline when the camera descends. The model stays at five calls on the table and six in a stationary water view without game pieces.
 
-The single Marina route uses a cumulative distance table shared by placement, the phone, C3 and replay. It changes how progress maps to the curve while preserving its endpoints and the duration of each crossing. The ride camera uses a local chord with a small lead and keeps turns continuous across the heading seam. The tests in `tests/baylight-scene.mjs` check 400 steps of a steady run and 128 moving camera entries. A one-eighth viewport swipe after gesture recognition turns the table about 21 degrees horizontally or 12 degrees vertically. A pinch or a close-up pan has its own gesture.
+The single Marina route uses a cumulative distance table shared by placement, the phone, C3 and replay. It changes how progress maps to the curve while preserving its endpoints and the duration of each crossing. The ride camera uses a local chord with a small lead and keeps turns continuous across the heading seam. The tests in `tests/baylight-scene.mjs` check 400 steps of a steady run and 128 moving camera entries.
+
+## Camera gestures
+
+Baylight, C3 Race, the web map and the native tabletop follow the BTO Home Visualiser's orbit. Pulling right moves the near edge right. Pulling down raises the camera to reveal more rooftops. After the tap threshold, 100 CSS pixels or UIKit points horizontally turn the model 0.6 radians. A 60-point pull down raises the camera 0.3 radians. The remaining angle decays by `exp(-6.3 * dt)` per frame. Reduced motion applies the orbit in one frame.
+
+On the Baylight table a manual zoom above 1.15× changes a single drag to a pan. The map then follows the contact point. Shift or right drag still rotates. Automatic framing at the start of a round preserves orbit. In first person the scene follows the drag at 0.004 radians per pixel. The walking pad and aircraft sticks retain their own controls.
 
 Use Chrome and a locally resolvable installation of `playwright-core`. The baker reads from the bundled Skyport scene and survey. No remote imagery or map service is needed. Preserve the original [OpenStreetMap attribution](https://www.openstreetmap.org/copyright). The startup encoder uses FFmpeg (`FFMPEG` or the system path) and checks every decoded channel before replacing the height file.
 

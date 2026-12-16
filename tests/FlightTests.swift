@@ -205,9 +205,15 @@ private func verifyBayRace() {
     guard let home = course.stops.first else { preconditionFailure("Missing Marina Bay") }
     precondition(home.name == "Marina Bay" && abs(home.yaw + 2.064) < 0.0001)
     let radius = hypot(course.field.x0, course.field.y0) + 18
+    let drag = BayCamera.turn(dx: 100, dy: 60)
+    precondition(abs(drag.x + 0.6) < 0.0001 && abs(drag.y - 0.3) < 0.0001)
+    for rate in [30, 60, 120] {
+        let k = BayCamera.turnWeight(dt: 1 / Float(rate))
+        var shown: Float = 0
+        for _ in 0..<(rate / 2) { shown += (drag.x - shown) * k }
+        precondition(abs(shown - drag.x * (1 - exp(-3.15))) < 0.0001)
+    }
     for (w, h) in [(Float(320), Float(568)), (390, 744), (844, 390), (1440, 900)] {
-        let drag = BayCamera.turn(dx: w / 8, dy: h / 8, width: w, height: h)
-        precondition(abs(drag.x - 0.365) < 0.0001 && abs(drag.y - 0.20625) < 0.0001)
         let fov: Float = w < h ? 62 : 74
         let tangent = tan(fov * .pi / 360)
         for rise: Float in [0.22, 0.805, 1.5] {

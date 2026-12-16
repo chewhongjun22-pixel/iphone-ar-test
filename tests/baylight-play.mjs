@@ -211,9 +211,9 @@ test('a ride orbits its current piece, shares the angle and eases back without t
     rig.ride(unit,.37);rig.update(0,.03);
   }
   const before=camera.walk;
-  camera.look(100,-110);camera.ride(unit,.37);camera.update(0,.03);
+  camera.look(100,110);camera.ride(unit,.37);camera.update(0,.03);
   const pose=camera.walk;
-  assert.ok(Math.abs(pose.heading-before.heading)>1&&pose.pitch<before.pitch);
+  assert.ok(pose.turn>1&&pose.lift>0&&pose.pitch<before.pitch);
   const view=[0,0,0,0,unit.id,Math.round(pose.turn*180/Math.PI),Math.round(pose.lift*180/Math.PI)];
   remote.ride(unit,.37,view,1);remote.update(0,.03);
   assert.ok(Math.abs(remote.walk.heading-pose.heading)<.01&&Math.abs(remote.walk.pitch-pose.pitch)<.01);

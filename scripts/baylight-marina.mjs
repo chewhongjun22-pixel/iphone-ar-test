@@ -113,7 +113,9 @@ try{
       const shot=document.createElement('canvas'),rig=cameraRig(land);
       const scene=landscape(renderer,land,shot);
       scene.resize(912,368);rig.resize(912,368);rig.toggle(true,land.marina?0:1,true);
-      rig.look(dx,dy);rig.update(performance.now(),1);
+      // Preserve the original 32° cover framing regardless of drag sensitivity.
+      const radians=2*Math.tan(16*Math.PI/180)/368;
+      rig.rotate(-dx*radians,dy*radians);rig.update(performance.now(),1);
       scene.render(rig,state(land.marina?'marina':'reach'));
       const image=shot.toDataURL('image/webp',.89);
       scene.dispose();return image;

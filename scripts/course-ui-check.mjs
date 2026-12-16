@@ -16,9 +16,13 @@ try{
  // still be visible while its camera quietly zooms during a pure turn.
  await p.addInitScript(()=>{
    const send=Worker.prototype.postMessage;
-   window.orbitRanges=[];
+   window.orbitViews=[];
    Worker.prototype.postMessage=function(view,...rest){
-     if(Number.isFinite(view?.range)&&Array.isArray(view.position))window.orbitRanges.push(view.range);
+     if(Number.isFinite(view?.range)&&Array.isArray(view.position)){
+       const [x,y,z,w]=view.rotation;
+       window.orbitViews.push({range:view.range,
+         yaw:Math.atan2(2*(x*z+w*y),1-2*(x*x+y*y)),elevation:Math.asin(2*(y*z-w*x))});
+     }
      return send.call(this,view,...rest);
    };
  });
@@ -132,14 +136,19 @@ try{
    }
    if(name==='desktop'){
      const before=await path();
-     await p.evaluate(()=>{window.orbitRanges=window.orbitRanges.slice(-1)});
+     await p.evaluate(()=>{window.orbitViews=window.orbitViews.slice(-1)});
      assert.equal(await p.evaluate(()=>document.elementFromPoint(innerWidth*.55,32)?.id),'bay');
-     await p.mouse.move(940,32);await p.mouse.down();await p.mouse.move(790,32,{steps:6});await p.mouse.up();
+     await p.mouse.move(940,32);await p.mouse.down();await p.mouse.move(790,92,{steps:6});await p.mouse.up();
      await p.waitForFunction(prev=>document.querySelector('#course polyline').getAttribute('points')!==prev,before);
      if(await p.locator('#stage').getAttribute('data-renderer')==='worker'){
-       const distances=await p.evaluate(()=>window.orbitRanges);
+       await settle();
+       const views=await p.evaluate(()=>window.orbitViews);
+       const distances=views.map(v=>v.range);
        assert.ok(distances.length>1);
        assert.ok(Math.max(...distances)-Math.min(...distances)<.01,'orbit changed race zoom');
+       const angle=views.at(-1).yaw-views[0].yaw;
+       assert.ok(Math.abs(Math.atan2(Math.sin(angle),Math.cos(angle))-.9)<.001,'left pull reversed');
+       assert.ok(Math.abs(views.at(-1).elevation-views[0].elevation-.3)<.001,'down pull should show more roof');
      }
      await click('home');await settle();
      await p.mouse.move(1160,570);await p.mouse.down();await p.mouse.move(1157,491,{steps:10});await p.mouse.up();

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ExploreRoute} from '../public/js/explore.js';
+import {ExploreRoute,ExploreRide} from '../public/js/explore.js';
 import {Flight} from '../public/js/flight.js';
 import {Tabletop} from '../public/js/tabletop.js';
 import {PerspectiveCamera,Vector3} from '../public/vendor/three.module.js';
@@ -60,6 +60,20 @@ test('a pilot can take over at every stop, score all scans and leave the mission
     assert.ok(game.complete);
   }
   assert.deepEqual(missions,original);
+});
+
+test('first person pulls landmarks with the finger at both normal and close zoom',()=>{
+  const view=new ExploreRide(0),camera=new PerspectiveCamera(),eye=new Vector3();
+  const track={at:(t,out)=>out.set(0,0,-10*t)};
+  const pose=()=>view.pose(camera,track,0,eye,1,{pitch:0,yaw:0,roll:0});
+  for(const zoom of [1,2.5]){
+    view.center();view.zoomBy(zoom);pose();
+    const landmark=new Vector3(0,0,.4).unproject(camera);
+    view.drag(25,18);pose();
+    landmark.project(camera);
+    assert.ok(landmark.x>0&&landmark.y<0);
+    assert.ok(Math.abs(landmark.x-.16)<.01,'pinching should preserve drag sensitivity');
+  }
 });
 
 test('the floating city fits the opening above the controls as the map rotates',()=>{

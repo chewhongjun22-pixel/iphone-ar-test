@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {createWorld} from './world.js';
-import {orbitYaw,orbitRise} from './orbit.js';
+import {orbitYaw,orbitRise,orbitEase,wheelZoom} from './orbit.js';
 import {Drone,droneView} from './drone.js';
 import {sites} from '../shared/round.js';
 import {Director,smoothShot} from './director.js';
@@ -82,7 +82,7 @@ export async function chart(canvas,pins,actions){
  const w=await createWorld(canvas), {scene,camera,field}=w;
  camera.fov=43;camera.updateProjectionMatrix();
  const centre=new V(),goal=new V(),v=new V(),cam=new T.Spherical();
- let theta,phi,distance,follow=null,selected=null,track=true,top=false,placing=false;
+ let theta,phi,distance,follow=null,selected=null,track=true,top=false,placing=false,manual=false;
  let overview=true,focus=-1,frameWidth,frameHeight,frameFit=1,lift=0;
  let move=null,viewShift=null,viewLift=null;
  let director=null,shot=null,roster=[];
@@ -97,6 +97,7 @@ export async function chart(canvas,pins,actions){
  // Manual orbits use the lightweight damping below. For a change of
  // landmark, ease both ends of the move and arc over the intervening roofs.
  function glide(){
+   manual=false;
    if(reduced.matches){move=null;return}
    const travel=centre.distanceTo(goal);
    const turn=Math.atan2(Math.sin(theta-cam.theta),Math.cos(theta-cam.theta));
@@ -177,8 +178,10 @@ export async function chart(canvas,pins,actions){
      goal.x=clamp(goal.x-r*(Math.cos(theta)*dx+Math.sin(theta)*dy),-1480,1480);
      goal.z=clamp(goal.z+r*(Math.sin(theta)*dx-Math.cos(theta)*dy),-1290,1290);
    }else{
-     theta+=orbitYaw(dx,canvas.clientWidth);
-     phi=clamp(phi-orbitRise(dy,canvas.clientHeight),.065,1.48);
+     // Start from the current shot, even halfway through a preset move.
+     if(!manual){theta=cam.theta;phi=cam.phi;manual=true}
+     theta+=orbitYaw(dx);
+     phi=clamp(phi-orbitRise(dy),.065,1.48);
    }
  };
  canvas.oncontextmenu=e=>e.preventDefault();
@@ -194,7 +197,7 @@ export async function chart(canvas,pins,actions){
  };
  canvas.onpointercancel=e=>{pointers.delete(e.pointerId);down=null};
  function zoom(f){move=null;overview=false;distance=clamp(distance*f,follow?82:140,3230)}
- canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.001))};
+ canvas.onwheel=e=>{e.preventDefault();zoom(1/wheelZoom(e))};
  let last=0;
  function render(ms){
    const t=ms/1000,dt=clamp(t-last,.001,.09);last=t;
@@ -229,10 +232,11 @@ export async function chart(canvas,pins,actions){
    }else{
      move=null;
      if(follow&&fleet.has(follow))goal.copy(fleet.get(follow).drone.pos);
-     const ease=reduced.matches?1:k;
+     const ease=orbitEase(dt);
      centre.lerp(goal,ease);
      cam.radius+=(distance-cam.radius)*ease;cam.phi+=(phi-cam.phi)*ease;
-     cam.theta+=Math.atan2(Math.sin(theta-cam.theta),Math.cos(theta-cam.theta))*ease;
+     const delta=theta-cam.theta;
+     cam.theta+=(manual?delta:Math.atan2(Math.sin(delta),Math.cos(delta)))*ease;
    }
    const eye=camera.position.setFromSpherical(cam).add(centre);
    eye.y+=rise;
@@ -309,7 +313,7 @@ export async function chart(canvas,pins,actions){
  requestAnimationFrame(render);
  return {sync,zoom,
    home(){home();glide()},
-   project(active){move=null;director=active?new Director():null;shot=null;},
+   project(active){move=null;manual=false;director=active?new Director():null;shot=null;},
    select(id){selected=id;if(follow!==id)follow=null},
    get following(){return follow},
    get focusSite(){return focus},

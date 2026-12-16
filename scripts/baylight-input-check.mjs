@@ -71,15 +71,16 @@ async function check(engine,width,height,map,light=false){
     if(map==='marina'){
       const before=await mid('.beacon',0),r=await page.locator('#motion').boundingBox();
       const u=r.x+r.width/2,v=r.y+r.height*.64;
-      await down([u,v]);await move([u+r.width*.18,v]);await up();await advance();
-      assert.ok((await mid('.beacon',0))[0]>before[0]+4,'right drag reverses the table orbit');
+      await down([u,v]);await move([u+r.width*.18,v]);await up();
+      await page.clock.runFor(620);
+      assert.ok((await mid('.beacon',0))[0]<before[0]-4,'right drag turns the far bank left');
       await tap('#resetView');await advance();
       await tap('#fieldView');await advance(1250);
       const horizon=await mid('.beacon',0);
-      // Look far enough down to lift the label off its lower limit on short phones.
-      await down([u,v-64]);await move([u+48,v+20]);await up();await advance();
+      // Pull up to lift the label off its lower limit on short phones.
+      await down([u,v+20]);await move([u+48,v-64]);await up();await advance();
       const turned=await mid('.beacon',0);
-      assert.ok(turned[0]<horizon[0]-12&&turned[1]<horizon[1]-8,'looking right and down moves the stage left and up');
+      assert.ok(turned[0]>horizon[0]+12&&turned[1]<horizon[1]-8,'the stage follows a right and up pull');
       await tap('#resetView');await tap('#table');await advance(1100);
       assert.deepEqual(await mid('.beacon',0),before,'table angle restored after first person');
       if(touch){
@@ -90,7 +91,7 @@ async function check(engine,width,height,map,light=false){
         assert.ok(Math.hypot(zoomed[0]-before[0],zoomed[1]-before[1])>9,'pinch zoom and twist');
         await down([u,v]);await move([u+42,v+17]);await up();await advance();
         const slid=await mid('.beacon',0);
-        assert.ok(slid[0]<zoomed[0]-8,'right drag pans the camera right across the zoomed map');
+        assert.ok(slid[0]>zoomed[0]+8,'the zoomed map follows a right drag');
         await tap('#resetView');await advance();
         assert.deepEqual(await mid('.beacon',0),before,'recenter');
       }

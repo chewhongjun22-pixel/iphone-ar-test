@@ -2,8 +2,13 @@ import Foundation
 
 // Keep tour and flight camera math independent of SceneKit and AR tracking.
 enum BayCamera {
-    static func turn(dx: Float, dy: Float, width: Float, height: Float) -> SIMD2<Float> {
-        SIMD2(2.92 * dx / max(1, width), 1.65 * dy / max(1, height))
+    // UIKit points correspond to CSS pixels in the web map.
+    static func turn(dx: Float, dy: Float) -> SIMD2<Float> {
+        SIMD2(-0.006 * dx, 0.005 * dy)
+    }
+
+    static func turnWeight(dt: Float) -> Float {
+        1 - exp(-6.3 * max(0, dt))
     }
 
     static func nearPlane(altitude: Float) -> Double {

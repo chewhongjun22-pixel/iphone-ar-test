@@ -91,7 +91,7 @@ test('entering a moving ride across the heading seam never spins the viewer',()=
   for(const angle of [0,1.17,2.7,-1.52])for(let start=0;start<32;start++){
     const rig=cameraRig({...festival,height:()=>.00038});
     rig.resize(390,744);
-    rig.look((angle-festival.orbit.heading)*390/2.92,0);
+    rig.look((angle-festival.orbit.heading)/.006,0);
     rig.update(0,0);
     const prev=rig.camera.quaternion.clone();
     rig.toggle(true,0);

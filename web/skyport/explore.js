@@ -2,6 +2,7 @@ import {
   BoxGeometry,CatmullRomCurve3,Euler,Group,MathUtils,Mesh,MeshStandardMaterial,Quaternion,
   PlaneGeometry,ShaderMaterial,Vector3
 } from '../vendor/three.module.js';
+import {lookGain} from './orbit.js';
 
 // A closed sightseeing circuit. The five destinations are shared with the
 // playable mission. The intermediate points round the waterfront turns and
@@ -118,10 +119,11 @@ export class ExploreRide {
     this.yaw=this.pitch=0;
     this.fov=62;
   }
-  drag(dx,dy,height=744){
-    const scale=2*Math.tan(this.fov*Math.PI/360)/height;
-    this.yaw-=dx*scale;
-    this.pitch=MathUtils.clamp(this.pitch-dy*scale,-1.13,1.45);
+  drag(dx,dy){
+    // Preserve the same screen travel as the lens zooms in.
+    const scale=lookGain*Math.tan(this.fov*Math.PI/360)/Math.tan(62*Math.PI/360);
+    this.yaw+=dx*scale;
+    this.pitch=MathUtils.clamp(this.pitch+dy*scale,-1.13,1.45);
   }
   zoomBy(factor){
     this.fov=MathUtils.clamp(this.fov/factor,14,85);

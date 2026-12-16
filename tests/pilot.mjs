@@ -207,7 +207,31 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.ok(document.body.classList.contains('mapPreview'));
     assert.ok(scene.getObjectByName('Floating bay').visible);
     assert.equal(drone.visible,false);
+    // Check the rendered camera, including the sign of both axes, before
+    // the user enters Map Tour. The drone preview has a separate turntable.
+    const dial=$('turntable'),start=camera.position.clone();
+    const angles=()=>{
+      const v=camera.getWorldDirection(camera.position.clone());
+      return [Math.atan2(-v.x,-v.z),Math.asin(-v.y)];
+    };
+    const [homeYaw]=angles();
+    for(const cb of handlers.pointermove)cb({target:dial,pointerType:'mouse',clientX:320,clientY:280});
+    step(12);
+    const [yaw,elevation]=angles();
+    assert.ok(yaw<homeYaw,'the mouse preview follows the same direction as the drag');
+    dial.onpointerdown({pointerId:3,button:0,clientX:320,clientY:280});
+    dial.onpointermove({pointerId:3,clientX:420,clientY:340});
+    dial.onpointerup({type:'pointerup',pointerId:3});
+    dial.onpointerleave();
+    step(80);
+    const [turned,raised]=angles();
+    assert.ok(Math.abs(turned-yaw+.6)<1e-5&&Math.abs(raised-elevation-.3)<1e-5);
+    dial.onkeydown({code:'Home',preventDefault(){}});step();
+    assert.ok(camera.position.distanceTo(start)<.01);
+    dial.onkeydown({code:'ArrowRight',preventDefault(){}});step(2);
+    assert.ok(angles()[0]<homeYaw);
     choices.find(el=>el.dataset.mission==='race').click();step();
+    assert.equal(dial.getAttribute('aria-valuenow'),'0');
     assert.equal($('launch').querySelector('span').textContent,'Fly in 3D');
     assert.deepEqual($('launches').childNodes.map(b=>b.id),['launch','launchAR']);
     assert.equal(drone.visible,true);
@@ -292,6 +316,10 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
   sky.onpointermove({pointerId:5,clientX:280,clientY:220});
   sky.onpointerup({pointerId:5});
   step();
+  const firstTurn=home.distanceTo(camera.position);
+  assert.ok(firstTurn>0,'the table starts turning on the next frame');
+  step(8);
+  assert.ok(home.distanceTo(camera.position)>firstTurn,'the turn eases into the requested angle');
   assert.ok(home.distanceTo(camera.position)>100);
   if(standalone){
     const {frame,tablePilot}=drone.userData;

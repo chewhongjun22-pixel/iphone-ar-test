@@ -67,7 +67,7 @@ try{
     await page.keyboard.down('ArrowRight');await page.waitForTimeout(3000);await page.keyboard.up('ArrowRight');
   });
   const {x,y,width,height}=await page.locator('#motion').boundingBox();
-  const start=x+width*.32,mid=y+height*.48,span=width*.49;
+  const start=x+width*.32,mid=y+height*.48,span=Math.min(width*.49,380);
   await page.mouse.move(start,mid);await page.mouse.down();
   const {before,after}=await measure('turn',async()=>{
     // A low-rate mouse or remote desktop produces distinct packets. Hold
@@ -85,9 +85,9 @@ try{
     }),{start,mid,span});
     await page.mouse.up();return count;
   });
-  const fov=Math.min(75,Math.max(46,62/Math.sqrt(width/height)));
-  const expected=(span-4)*2*Math.tan(fov*Math.PI/360)/height;
-  assert.ok(Math.abs(after[0]-before[0]-expected)<.012,'turn lost distance or changed direction');
+  const expected=-(span-4)*.004;
+  const error=after[0]-before[0]-expected;
+  assert.ok(Math.abs(Math.atan2(Math.sin(error),Math.cos(error)))<.012,'turn lost distance or changed direction');
   if(samples.walk.hz>48)assert.ok(samples.turn.frames.length>samples.turn.inputs*1.25,'turn locked to pointer frequency');
   const pad=await page.locator('#walkPad').boundingBox();
   await page.mouse.move(pad.x+pad.width*.5,pad.y+pad.height*.5);await page.mouse.down();
