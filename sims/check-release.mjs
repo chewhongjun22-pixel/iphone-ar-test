@@ -9,9 +9,10 @@ const prefix='v-'+release+'/';
 const status=await (await fetch(new URL('status',root))).json();
 assert.equal(status.release,release);assert.equal(status.protocol,5);assert.equal(status.players,5);
 const get=async name=>fetch(new URL(name,root),{redirect:'manual'});
-const redirect=await get('/sims?town=quay');
+// The bare Worker route is exact. Deep links use the /sims/ route below.
+const redirect=await get('/sims');
 assert.equal(redirect.status,308);
-assert.equal(redirect.headers.get('location'),new URL('?town=quay',root).href);
+assert.equal(redirect.headers.get('location'),root.href);
 const files=readdirSync(dir,{withFileTypes:true}).filter(d=>d.isFile()).map(d=>d.name)
   .concat(readdirSync(new URL(prefix,dir)).map(name=>prefix+name));
 for(const name of files){
