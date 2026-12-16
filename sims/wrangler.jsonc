@@ -1,0 +1,21 @@
+{
+  "name": "skyport-sims",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {"pattern": "chewhongjun.com/sims", "zone_name":"chewhongjun.com"},
+    {"pattern": "chewhongjun.com/sims/*", "zone_name":"chewhongjun.com"}
+  ],
+  "assets": {
+    "directory": "./.build",
+    "binding": "ASSETS",
+    "run_worker_first": ["/sims", "/sims/", "/sims/index.html", "/sims/live/*", "/sims/status"],
+    "html_handling":"none",
+    "not_found_handling":"none"
+  },
+  "durable_objects":{"bindings":[{"name":"TABLES","class_name":"ExerciseTable"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["ExerciseTable"]}],
+  "ratelimits":[{"name":"CONNECTIONS","namespace_id":"870952","simple":{"limit":90,"period":60}}]
+}
