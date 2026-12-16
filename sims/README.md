@@ -2,6 +2,18 @@
 
 [Open Skyport Sims](https://chewhongjun.com/sims/) to design a fictional military exercise town, run a private rehearsal, or host up to five players on a shared table.
 
+## Attack & Defend
+
+[Play a round](https://chewhongjun.com/sims/?play=flags) in Seraya Training Town, Banyan Estate or a town you build. Pick **Attack** or **Defend**, then **Play against AI**. Choose **Watch** to follow both sides without taking a seat.
+
+1. **Lay out the course.** Choose **Set flags**. Pick a start or flag, then tap a street on the map or choose an address. All five positions must be on distinct, connected road tiles. **Auto place** fits the course to the largest connected street network. **Save layout** keeps your markers with the town.
+2. **Invite friends.** Share the QR or link through **Invite → Choose teams**. The director can play alongside five guests for a full 3v3 or watch from the table. Each player starts on their assigned unit. The first teammate in the roster controls spare units. AI plays a side that has no human players.
+3. **Move.** Pick a unit and tap a street or flag A, B or C. You can change the destination while moving. In **Follow**, drag to look around and use the pad or arrow keys to travel one plot at a time. Hold to keep moving. On a keyboard, 1–3 select a unit, A/B/C send it to a flag, F toggles Follow and R activates Rally.
+4. **Change a flag.** Orchid starts with all three. The Rimba section counts twice when unopposed. The tracked Tapir tank always counts twice. The Kite drone counts once and flies across the blocks. Rally gives the selected unit two extra points at a flag for five seconds and recharges in 18 seconds. A tie freezes the bar. When a side fills it, the flag changes colour and stays that way until recaptured.
+5. **Win.** Lion banks time whenever it owns at least two flags. Reach 20 seconds in a one-minute round, 34 in a 90-second round or 48 in a two-minute round. Orchid wins if the clock runs out first. Pause to reassign units. After the review you can switch sides, replay or edit the town.
+
+The Singapore-inspired uniforms, unarmed exercise tank and quadcopter are original game pieces. All players see the same board. The exercise uses fictional places and flag scoring.
+
 ## First exercise
 
 Open **Seraya Training Town → Run exercise → Town exercise → Start plan**. Dispatch Logistics to the muster point. When the team arrives, **Confirm headcount**. Follow the other four numbered tasks through to the after-action review. The clock uses compressed game time.
@@ -44,6 +56,11 @@ wrangler dev --config sims/wrangler.jsonc --local --ip 127.0.0.1 --port 8857
 node sims/check-room.mjs http://127.0.0.1:8857
 node sims/check-plan.mjs http://127.0.0.1:8857 4
 node sims/check-plan.mjs http://127.0.0.1:8857 6
+node sims/check-flags.mjs http://127.0.0.1:8857 4
+node sims/check-flags.mjs http://127.0.0.1:8857 6
+node sims/check-flags-ui.mjs http://127.0.0.1:8857 smoke-out/sims/flags
+node sims/check-flags-ui.mjs http://127.0.0.1:8857 smoke-out/sims/flags-phone webkit phone
+node sims/check-flags-ui.mjs http://127.0.0.1:8857 smoke-out/sims/flags-flat flat
 node sims/check-planner-ui.mjs http://127.0.0.1:8857 smoke-out/sims/planner
 node sims/check-planner-ui.mjs http://127.0.0.1:8857 smoke-out/sims/planner-phone webkit phone
 node sims/check-ui.mjs http://127.0.0.1:8857 smoke-out/sims/desktop
@@ -57,5 +74,6 @@ The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT
 
 - `client/city.js` owns map presets, tile validation and street routing. `client/engine.js` runs identical timed rules on the host in private practice and on the server in live rooms. Actor checks, crew contention and scoring are authoritative in the room.
 - `client/planner.js` and `client/sheet.js` present the plan, briefing and review.
+- `client/flags.js` owns the shared movement, seating, scoring and AI rules. `client/flags-ui.js` handles course editing and controls. `client/pieces.js` draws the animated units and flags.
 - `client/model.js`, `client/town.js` and `client/scene.js` draw instanced buildings, vehicles and terrain. Motion interpolates from the shared exercise clock. WebKit uses Baylight's separate presentation surface. A 2D plan supports building and dispatch without WebGL.
 - `build.mjs` copies an explicit browser allowlist into `.build`. It reuses Skyport's existing orbit controls and invitation QR encoder, Three.js r170 under MIT, and the Baylight Geist fonts under the SIL Open Font License. Both upstream license files ship with the game.

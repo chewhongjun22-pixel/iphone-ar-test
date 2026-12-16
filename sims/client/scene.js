@@ -4,6 +4,8 @@ import {W,H,CX,CZ,xOf,zOf,seed,road,sea,cell,line,valid,clamp,adjacent,paved} fr
 import {crews,elapsed} from './engine.js';
 import {G,DECK,Kit,mini,release,terrain,water,ship,vehicle,skyDome} from './model.js';
 import {townModel,townMini,surroundings,roofHeight,townSky,orientation} from './town.js';
+import {FieldPieces,miniature} from './pieces.js';
+import {boosted} from './flags.js';
 
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const plane=new T.Plane(new T.Vector3(0,1,0),-G);
@@ -41,12 +43,16 @@ export function thumbnails(buttons) {
     if(!renderer)return;
     const tmp=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.01,12);
     lighting(tmp);
-    renderer.setSize(144,126,false);
+    let drawn=false;
     for(const button of buttons){
-      const kind=button.dataset.kind;if(!kind||kind==='x')continue;
-      const town=button.hasAttribute('data-town'),key=(town?'town':'island')+kind;
+      const unit=button.dataset.model;
+      const kind=button.dataset.kind;if(unit==null&&(!kind||kind==='x'))continue;
+      const town=button.hasAttribute('data-town'),key=unit!=null?'piece'+unit:(town?'town':'island')+kind;
       if(!cached.has(key)) {
-        const item=town?townMini(kind):mini(kind),bounds=new T.Box3().setFromObject(item,true);
+        if(!drawn){renderer.setSize(144,126,false);drawn=true}
+        const item=unit!=null?miniature(+unit):town?townMini(kind):mini(kind);
+        if(unit!=null)item.scale.setScalar([.416,.221,.243][unit%3]);
+        const bounds=new T.Box3().setFromObject(item,true);
         const centre=bounds.getCenter(new T.Vector3());
         const half=Math.max(.72,bounds.max.y*.54+.19);
         camera.left=-half*1.15;camera.right=-camera.left;camera.top=half;camera.bottom=-half;
@@ -58,6 +64,7 @@ export function thumbnails(buttons) {
       const img=document.createElement('img');img.alt='';img.src=cached.get(key);
       button.querySelector('.model')?.replaceChildren(img);
     }
+    return drawn;
   };
 }
 // The graph includes the centres of the base and destination. Vehicles in
@@ -123,7 +130,7 @@ export class Scene {
     this.aerial=new T.PerspectiveCamera(36,1,.048,125);
     this.eye=new T.PerspectiveCamera(63,1,.025,100);
     this.eye.rotation.order='YXZ';
-    this.walk=false;this.keys=new Set();this.stick=[0,0];this.tool='';
+    this.walk=false;this.followId=-1;this.keys=new Set();this.stick=[0,0];this.tool='';
     this.orbit=new OrbitDrag((yaw,rise)=>{this.az+=yaw;this.el+=rise;this.dirty=true});
     this.down=new Map();this.rotating=false;
     this.moves=[];this.ships=[];this.trips=new Map();this.focus=-1;this.hover=-1;
@@ -173,16 +180,35 @@ export class Scene {
     requestAnimationFrame(this.frame);
   }
   resize(){
+    const lastWidth=this.w;
     this.w=Math.max(1,this.canvas.clientWidth);this.h=Math.max(1,this.canvas.clientHeight);
     const ratio=Math.min(devicePixelRatio,2,Math.sqrt(2360000/this.w/this.h));
     if(this.renderer)this.renderer.setSize(Math.floor(this.w*ratio),Math.floor(this.h*ratio),false);
     if(!this.renderer||this.front){this.canvas.width=Math.floor(this.w*ratio);this.canvas.height=Math.floor(this.h*ratio)}
     this.ratio=ratio;this.dirty=true;
+    if(this.game?.mode==='flags'&&!this.walk&&!this.overhead&&Math.abs(lastWidth-this.w)>60)this.home();
   }
   home(){
     const upright=this.town&&this.w<660&&this.h>this.w*1.14;
     this.az=upright?-1.48:this.town?-.28:.51;this.el=upright?.93:this.town?.744:.806;
     this.scale=this.town?1.24:1;this.x=upright?-1.55:0;this.z=upright?0:this.town?1.25:-.2;
+    if(this.game?.mode==='flags'){
+      const xs=this.game.course.map(xOf),zs=this.game.course.map(zOf);
+      const x=(Math.min(...xs)+Math.max(...xs))*.5,z=(Math.min(...zs)+Math.max(...zs))*.5;
+      const width=Math.max(...xs)-Math.min(...xs),depth=Math.max(...zs)-Math.min(...zs);
+      const rotate=!!upright!==(depth>width);
+      this.x=x-(rotate?.63:0);this.z=z+(rotate?0:.72);
+      this.az=rotate?-1.51:-.16;this.el=upright?1.12:1.016;
+      this.scale=upright?1.12:1.3;
+      // Keep the two starts and all flags in view on unusually long or
+      // narrow custom towns. Don't apply this limit to a manual zoom.
+      const spanX=rotate?depth:width,spanZ=rotate?width:depth;
+      const unit=upright?Math.min(this.w/16.7,this.h/19.4):
+        Math.min(this.w/(this.w<610?23.9:Math.max(22.8,15.6*this.w/this.h)),this.h/(this.h<450?15.7:15.3));
+      const fit=Math.min((this.w-(this.w>630?124:76))/Math.max(3.5,spanX+.15*spanZ),
+        (this.h-(this.h<410?83:112))/Math.max(3.5,.92*spanZ+.13*spanX));
+      this.scale=clamp(Math.min(this.scale*Math.max(1,Math.min(1.7,11/Math.max(spanX,spanZ))),fit/unit),.65,2.2);
+    }
     if(this.overhead){this.az=0;this.x=0;this.z=0;this.scale=1}
     this.orbit.clear();this.dirty=true;
     if(this.walk)this.street(false);
@@ -253,7 +279,14 @@ export class Scene {
   }
 
   setGame(game,now) {
+    const flags=game?.mode==='flags',was=this.game?.mode==='flags';
+    if(this.followId>=0&&!flags)this.street(false);
+    const fresh=flags&&(!was||game.round!==this.game.round);
     this.game=game;this.now=now;this.dirty=true;
+    if(flags&&this.renderer){
+      this.pieces??=new FieldPieces(this.world);this.pieces.sync(game);
+    }else if(this.pieces){this.pieces.dispose();this.pieces=null}
+    if(fresh||was&&!game)this.home();
     const moving=game&&game.phase!=='ended'?game.calls.filter(c=>c.trip&&c.trip.back>elapsed(game,now())):[];
     for(const [id,obj] of this.trips)if(!moving.some(c=>c.id===id&&c.trip.depart===obj.trip.depart)) {
       release(obj.car);release(obj.road);this.trips.delete(id);
@@ -274,6 +307,7 @@ export class Scene {
   }
   street(on,i) {
     if(!this.renderer)return;
+    this.followId=-1;
     this.walk=on;this.orbit.clear();this.keys.clear();this.stick=[0,0];
     this.sky.visible=on&&!this.town;
     if(on) {
@@ -308,9 +342,40 @@ export class Scene {
     this.grid.visible=!on&&!!(this.tool||this.overhead);
     this.dirty=true;this.hooks.mode(on);
   }
+  follow(id){
+    if(!this.pieces||!this.pieces.models[id])return;
+    if(!this.walk)this.street(true);
+    this.followId=id;this.heading=0;this.tilt=id%3===2?.59:.277;
+    this.orbit.clear();this.dirty=true;this.hooks.mode(true);
+  }
+  followPose(){
+    const item=this.pieces.models[this.followId],cam=this.eye,id=this.followId;
+    const {x,y,z}=item.model.position;
+    const air=id%3===2,arm=air?1.36:id%3===1?.59:.46;
+    const yaw=item.angle+this.heading-.26;
+    this.followYaw=yaw;
+    const dx=-Math.sin(yaw),dz=-Math.cos(yaw);
+    let length=arm;
+    if(!air){
+      // Bring the lens in when a corner is behind it.
+      for(let r=.115;r<=arm;r+=.028){
+        const px=x+dx*r,pz=z+dz*r,i=cell(px,pz);
+        if(valid(i)&&'auscjvomqd'.includes(this.cells[i])&&
+           Math.abs(xOf(i)-px)<.485&&Math.abs(zOf(i)-pz)<.485){length=Math.max(.12,r-.04);break}
+      }
+    }
+    const aim=y+(air?-.13:id%3===1?.074:.055);
+    const tilt=clamp(this.tilt,air?.08:.02,air?1.31:1.22);
+    const r=length*Math.cos(tilt);
+    cam.position.set(x+dx*r,aim+length*Math.sin(tilt),z+dz*r);
+    cam.aspect=this.w/this.h;cam.fov=cam.aspect<.84?76:59;
+    cam.updateProjectionMatrix();cam.lookAt(x,aim,z);cam.updateMatrixWorld();
+    this.cam=cam;this.fairSky.position.copy(cam.position);
+  }
   pose() {
     if(this.fairSky)this.fairSky.visible=this.town&&(this.walk||!this.overhead);
     if(this.walk) {
+      if(this.followId>=0){this.followPose();return}
       const cam=this.eye;
       this.sky.position.set(this.wx,0,this.wz);
       if(this.town)this.fairSky.position.set(this.wx,0,this.wz);
@@ -443,8 +508,14 @@ export class Scene {
         }
       }else if(mode==='pan'||mode==='slide')this.grab(from,p);
       else if(mode==='look'){
-        this.heading-=(p[0]-from[0])*lookGain;
-        this.tilt=clamp(this.tilt+(p[1]-from[1])*lookGain,-1.23,1.34);this.dirty=true;
+        if(this.followId>=0){
+          this.heading-=(p[0]-from[0])*.008;
+          this.tilt=clamp(this.tilt+(p[1]-from[1])*.006,.025,1.22);
+        }else{
+          this.heading-=(p[0]-from[0])*lookGain;
+          this.tilt=clamp(this.tilt+(p[1]-from[1])*lookGain,-1.23,1.34);
+        }
+        this.dirty=true;
       }else if(mode==='orbit'){
         if(this.preview.length)this.highlight([]);
         this.orbit.add(p[0]-from[0],p[1]-from[1],this.el,.30,1.52);
@@ -469,7 +540,7 @@ export class Scene {
       e.preventDefault();if(!this.walk)this.grab(point(e),point(e),wheelZoom(e));
     },{passive:false});
     addEventListener('keydown',e=>{
-      if(e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey)return;
+      if(e.defaultPrevented||e.target.matches('input,textarea,select')||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey)return;
       if(['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
         e.preventDefault();this.keys.add(e.code);
       }
@@ -485,6 +556,9 @@ export class Scene {
     const key=k=>this.keys.has(k)?1:0;
     const u=key('ArrowRight')+key('KeyD')-key('ArrowLeft')-key('KeyA')+this.stick[0];
     const v=key('ArrowUp')+key('KeyW')-key('ArrowDown')-key('KeyS')+this.stick[1];
+    if(this.followId>=0){
+      this.hooks.drive?.(u,v,this.followYaw??0);return;
+    }
     if(!u&&!v)return;
     if(this.overhead&&!this.walk){
       this.x=clamp(this.x+u*dt*7/this.scale,-CX,CX);
@@ -534,7 +608,10 @@ export class Scene {
     if(!this.cells||document.hidden||this.lost)return;
     const dt=Math.min(.06,(now-(this.last||now))/1000);this.last=now;
     this.orbit.tick(now);this.steer(dt);
-    let active=false;
+    const match=this.game?.mode==='flags',t=match?elapsed(this.game,this.now()):0;
+    let active=match&&this.game.phase==='live'&&this.game.units.some(u=>u.arrive>t||boosted(u,t));
+    const idleFlight=match&&this.game.phase==='live'&&!reduce.matches&&this.pieces;
+    if(idleFlight&&!active&&now-this.drawn>=(this.followId>=0?34:83))this.dirty=true;
     if(this.trips.size&&this.game?.phase==='live'){
       const time=elapsed(this.game,this.now());
       for(const {trip} of this.trips.values()){
@@ -548,11 +625,13 @@ export class Scene {
     if(!active&&this.moving)this.dirty=true;
     this.moving=active;
     if(!this.dirty && !active && (this.town||reduce.matches||now-this.drawn<49))return;
-    if(this.dirty) {
+    if(this.pieces)this.pieces.animate(this.game,t,this.followId,reduce.matches,this.unit||55,dt);
+    if(this.dirty||this.followId>=0) {
       this.pose();this.hooks.position();this.dirty=false;
     }
     this.drawn=now;
     this.animate(reduce.matches?0:now*.001);
+    if(match)this.hooks.units?.(t);
     if(this.renderer){
       this.renderer.render(this.world,this.cam);
       this.front?.drawImage(this.renderer.domElement,0,0);

@@ -3,7 +3,7 @@ import {Board,crews,programme} from './client/engine.js';
 import {label} from './client/city.js';
 import release from './.build/sims/version.json';
 
-const CAP=5, TTL=6*3600_000, V=2;
+const CAP=5, TTL=6*3600_000, V=3;
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'";
 const refuse=(status,text)=>new Response(text,{status,headers:{'Cache-Control':'no-store'}});
 export default {
@@ -51,18 +51,19 @@ export class ExerciseTable extends DurableObject {
         this.seats=data.seats;this.expiry=data.expiry;
       }
       for(const ws of ctx.getWebSockets()) {
-        const id=ws.deserializeAttachment()?.id;
+        const {id,v}=ws.deserializeAttachment()||{};
         if(!this.seats.some(s=>s.id===id)){close(ws,'Rejoin');continue}
-        this.sockets.set(ws,this.connection(id));
+        this.sockets.set(ws,this.connection(id,v));
       }
       if(this.board) {
         this.board.tick(Date.now());
+        this.board.rejoin(this.liveIds());
         this.pauseIfAlone();
         this.timer();
       }
     });
   }
-  connection(id=null){return {id,credit:18,strikes:0,when:Date.now()}}
+  connection(id=null,v=2){return {id,v,credit:18,strikes:0,when:Date.now()}}
   fetch() {
     if(this.sockets.size>=12)return refuse(429,'Room is busy.');
     const pair=new WebSocketPair(),ws=pair[1];
@@ -73,6 +74,7 @@ export class ExerciseTable extends DurableObject {
     return new Response(null,{status:101,webSocket:pair[0]});
   }
   seated(id){return [...this.sockets.values()].some(a=>a.id===id)}
+  liveIds(){return this.seats.filter(s=>s.host||this.seated(s.id)).map(s=>s.id)}
   pauseIfAlone(){
     if(this.board?.game?.phase==='live'&&!this.seated('director')) {
       this.board.act({type:'pause'},{host:true},Date.now());this.save();
@@ -114,7 +116,8 @@ export class ExerciseTable extends DurableObject {
     error(ws,message,true);this.drop(ws);close(ws,'Cannot join');
   }
   join(ws,a,m,now) {
-    if(m.v!==V)return this.reject(ws,'Refresh Sims to join this room.');
+    // Older tabs can finish the existing planner and relief exercises.
+    if(m.v!==V&&(m.v!==2||this.board?.game?.mode==='flags'))return this.reject(ws,'Refresh Sims to join this room.');
     if(m.create && this.board)return this.reject(ws,'That room exists. Create another room.');
     if(!m.create && !this.board)return this.reject(ws,'Room not found. Check the code with the director.');
     let seat=this.seats.find(p=>p.token===m.resume);
@@ -134,13 +137,16 @@ export class ExerciseTable extends DurableObject {
       this.seats.push(seat);
     }
     clearTimeout(a.timeout);
-    a.id=seat.id;ws.serializeAttachment({id:seat.id});
+    a.id=seat.id;a.v=m.v;ws.serializeAttachment({id:seat.id,v:m.v});
     for(const [old,other] of this.sockets)if(ws!==old&&other.id===seat.id){
       this.sockets.delete(old);error(old,'Your seat opened in another tab.',true);close(old,'Replaced');
     }
     seat.until=0;
     send(ws,{type:'welcome',id:seat.id,token:seat.token,host:seat.host});
-    this.board.tick(now);this.publish();this.timer();this.save(seat.host);
+    this.board.tick(now);
+    if(this.board.game?.round===seat.round)this.board.rejoin(this.liveIds(),seat.slot,seat.id);
+    else this.board.rejoin(this.liveIds());
+    this.publish();this.timer();this.save(seat.host);
   }
   webSocketMessage(ws,raw) {
     const a=this.sockets.get(ws);if(!a)return;
@@ -192,7 +198,11 @@ export class ExerciseTable extends DurableObject {
           seat.crew=crew;delete seat.reviewRev;changed=true;
         }
       }
-      else if(m.type==='action')changed=this.board.act(m.action,actor,now)||changed;
+      else if(m.type==='action'){
+        if(m.action?.type==='start'&&m.action.mode==='flags'&&[...this.sockets.values()].some(p=>p.id&&p.v!==V))
+          throw Error('Ask everyone to refresh Sims for Attack & Defend.');
+        changed=this.board.act(m.action,actor,now,this.liveIds())||changed;
+      }
       else throw Error('Unknown message.');
     }catch(e){error(ws,e.message)}
     if(changed){this.publish();this.save();this.timer()}
@@ -205,6 +215,10 @@ export class ExerciseTable extends DurableObject {
     if(leave&&!seat.host)this.seats=this.seats.filter(s=>s!==seat);
     else seat.until=Date.now()+45000;
     this.board.tick(Date.now());this.pauseIfAlone();
+    if(this.board.game?.mode==='flags'){
+      seat.slot=this.board.game.seats.indexOf(seat.id);seat.round=this.board.game.round;
+      this.board.rejoin(this.liveIds());
+    }
     this.publish();this.timer();this.save(seat.host);
   }
   webSocketClose(ws){this.drop(ws);try{ws.close(1000)}catch{}}

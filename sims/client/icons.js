@@ -1,5 +1,13 @@
 // Minimal line glyphs share a 24-unit grid throughout the control surface.
 const paths={
+ assault:'M3 19 12 4l9 15-9-4zM12 15v5',
+ shield:'M12 2 3.5 5v6Q4 18 12 22q8-4 8.5-11V5ZM8 11l3 3 5-5',
+ section:'M6 18v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2H6ZM8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0ZM5 7h14M4 11q-3 1-3 5h2m17-5q3 1 3 5h-2',
+ tank:'M5 13h14a3 3 0 1 1 0 6H5a3 3 0 1 1 0-6ZM3 12l2-3h13l3 3M7 9l1-4h7l2 4M6 16h.1m4 0h.1m4 0h.1m4 0h.1',
+ drone:'M5 5l14 14M19 5 5 19M2 5a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM16 5a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM2 19a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM16 19a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM10 9h4v6h-4Z',
+ rally:'M13 2 4 14h7l-1 8 10-13h-8Z',
+ follow:'M3 6h12v12H3zm12 4 6-4v12l-6-4',
+ swap:'M3 7h17l-4-4M21 17H4l4 4',
  grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18m6-18v18',
  plan:'M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h1m3 0h4m-8 5h1m3 0h4',
  move:'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',

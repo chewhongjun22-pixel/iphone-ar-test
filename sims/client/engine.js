@@ -1,6 +1,7 @@
 // Shared rules for private rehearsal and live rooms. All times are elapsed
 // exercise milliseconds. A paused clock never consumes a response deadline.
 import {address,network,paint,readCity,seed,valid,venue,xOf,zOf,tiles,label,tasks,cleanPlan,customise,streetEdit,titleOf,levels} from './city.js';
+import {advanceMatch,command,courseIssue,finish,match,roster} from './flags.js';
 
 export const crews={
   q:{name:'Engineers',job:'Clear debris',base:'HQ',colour:'#ffb550',icon:'wrench'},
@@ -196,15 +197,30 @@ export class Board {
   }
   tick(now) {
     if(this.game?.phase!=='live')return false;
-    if (advance(this.game,this.net,elapsed(this.game,now))) {this.rev++;return true}
+    const g=this.game,t=elapsed(g,now);
+    if(g.mode==='flags'?advanceMatch(g,this.city,t):advance(g,this.net,t)){this.rev++;return true}
     return false;
   }
-  act(a,actor,now) {
+  rejoin(ids,slot,id){
+    const g=this.game;
+    if(g?.mode!=='flags'||g.phase==='ended')return;
+    const seats=g.seats.slice();
+    if(id&&Number.isInteger(slot)&&slot>=0&&slot<6&&!seats[slot])seats[slot]=id;
+    if(roster(g,ids,seats))this.rev++;
+  }
+  act(a,actor,now,ids=[actor.id]) {
     check(a && typeof a.type==='string','Choose an action.');
-    check(actor.host || ['dispatch','report'].includes(a.type) ||
-      (actor.planner&&['paint','customise','street','plan'].includes(a.type)),'Only the director can do that.');
+    check(actor.host || ['dispatch','report','move','rally'].includes(a.type) ||
+      (actor.planner&&['paint','customise','street','plan','course'].includes(a.type)),'Only the director can do that.');
+    if(this.game?.mode==='flags')this.tick(now);
     const g=this.game,t=g?elapsed(g,now):0;
-    if(a.type==='report'){
+    if(g?.mode==='flags')check(!['dispatch','report','inject'].includes(a.type),'This is an Attack & Defend round.');
+    if(a.type==='move'||a.type==='rally'){
+      if(!command(g,this.city,a,actor,t))return false;
+    }else if(a.type==='roles'){
+      check(g?.mode==='flags'&&g.phase==='paused'&&a.round===g.round&&Array.isArray(a.seats),'Pause the round before assigning roles.');
+      if(!roster(g,ids,a.seats,a.watch===true))return false;
+    }else if(a.type==='report'){
       check(g?.phase==='live','The director must start or resume first.');
       const call=g.calls.find(c=>c.id===a.id);
       check(call?.status==='arrived'&&t<call.due,'Wait for a crew to arrive at an active station.');
@@ -228,8 +244,13 @@ export class Board {
       if(call.task)releaseCrew(call,call.due);
     } else if(a.type==='start'){
       check(!g || g.phase==='ended','An exercise is already running.');
-      this.game=start(this.city,this.net,a,now);
-      advance(this.game,this.net,0);
+      if(a.mode==='flags'){
+        check(a.rev===this.rev,'The layout changed. Check the flags before starting.');
+        this.game=match(this.city,a,now,ids,this.rev+1);
+      }else{
+        this.game=start(this.city,this.net,a,now);
+        advance(this.game,this.net,0);
+      }
     } else if(a.type==='edit'){
       check(g?.phase==='ended','Finish the exercise first.');
       this.game=null;
@@ -241,7 +262,8 @@ export class Board {
       g.phase='live';g.since=now;
     } else if(a.type==='end'){
       check(g && g.phase!=='ended','Exercise is already over.');
-      end(g,t,'Ended by director');
+      if(g.mode==='flags')finish(g,t,'Stopped by director');
+      else end(g,t,'Ended by director');
     } else if(a.type==='inject'){
       check(g && g.phase!=='ended','Start an exercise first.');
       addCall(g,this.net,a.i,a.crew,t,true);
@@ -250,6 +272,15 @@ export class Board {
       let next;
       switch(a.type){
         case 'paint': next=paint(this.city,a.kind,a.indices); break;
+        case 'course':{
+          check(this.city.theme==='town'&&a.rev===this.rev,'The town changed. Review the flag layout first.');
+          if(a.course===null){next={...this.city};delete next.course}
+          else{
+            const issue=courseIssue(this.city,a.course);check(!issue,issue);
+            next={...this.city,course:a.course.slice()};
+          }
+          break;
+        }
         case 'customise':case 'street':case 'plan':{
           check(this.city.theme==='town','Open a training town first.');
           check(a.rev===this.rev,'The shared plan changed. Check the new layout and try again.');

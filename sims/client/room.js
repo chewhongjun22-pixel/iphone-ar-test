@@ -33,7 +33,7 @@ export class Room {
       if(this.online)this.send({type:'ping',at:Date.now()});
     },8000);
     ws.onopen=()=>{
-      if(current())this.send({type:'join',v:2,...(this.token?{resume:this.token}:this.options)});
+      if(current())this.send({type:'join',v:3,...(this.token?{resume:this.token}:this.options)});
     };
     ws.onmessage=e=>{
       if(!current())return;

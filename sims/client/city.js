@@ -38,7 +38,14 @@ export function readCity(value) {
     const plan=cleanPlan(value.plan??[]),mods=value.mods??'0'.repeat(N);
     if(!/^[.frausjycvomdqw]+$/.test(cells)||typeof mods!=='string'||mods.length!==N||
       [...mods].some((v,i)=>!validBlock(cells[i],v)))throw Error('Invalid training town layout.');
-    return {name,cells,theme:'town',plan,mods};
+    const town={name,cells,theme:'town',plan,mods};
+    if(value.course!=null){
+      const course=value.course;
+      if(!Array.isArray(course)||course.length!==5||new Set(course).size!==5||!course.every(valid))
+        throw Error('Choose three different flags and two starting plots.');
+      town.course=course.slice();
+    }
+    return town;
   }
   if(value.theme!=null||/[ausjycvow]/.test(cells))throw Error('Unknown city type.');
   return {name,cells};

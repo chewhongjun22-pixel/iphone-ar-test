@@ -1,0 +1,315 @@
+/* Lion v Orchid. Team colours always travel with a name, letter or icon. */
+:root{--lion:#ff9759;--orchid:#64d5ff}
+.lion{--team:var(--lion)}
+.orchid{--team:var(--orchid)}
+.town #versus{font-size:14px;padding:0 13px;min-height:44px;gap:8px;border-color:#ffb57864}
+#versus i,.versusChoice>i:first-child{color:var(--lion)}
+.versusChoice{border-color:#ffa97268}
+#versus:after{content:'';width:5px;height:5px;border-radius:50%;background:var(--orchid)}
+.town.extra #versus,.town.picking #versus{display:none}
+/* Leave room for the numbered stations under the two activity buttons. */
+.planShort{display:none}
+@media(max-width:480px){
+ .town #planButton .planName{display:none}
+ .town #planButton .planShort{display:inline}
+ .town #planButton{padding:0 8px;gap:5px}
+}
+dialog[data-sheet=versus]{width:min(770px,calc(100% - 24px));background:#112023}
+dialog:is([data-sheet=course],[data-sheet=roles],[data-sheet=flagHelp]){background:#122226}
+dialog[data-sheet=versus] .content{padding-top:7px;gap:17px}
+dialog[data-sheet=versus] .modalHead{padding-bottom:7px}
+.matchSetup{display:grid;grid-template-columns:1.05fr 1fr;gap:24px;align-items:start}
+.matchSetup section{min-width:0;display:grid;gap:13px}
+.matchSetup h3{font-size:15px}
+.matchSetup .between b{font-size:15px;overflow-wrap:anywhere}
+.miniTerrain{display:grid;place-items:center;overflow:hidden;margin:0;background:radial-gradient(#203933,#142720);border-radius:12px;border:1px solid #addec843;box-shadow:inset 0 1px 16px #07120e38}
+.courseMap{max-height:305px;width:100%;display:block}
+.teamsKey,.teamTag,.lineup,.playRow,.sideChoice,.flagSeat,.markerChoices{display:flex;align-items:center}
+.teamsKey{gap:18px;flex-wrap:wrap}
+.teamTag{color:var(--team);display:inline-flex;gap:5px;font-weight:600;white-space:nowrap;font-size:14px}
+.teamTag svg{width:17px;height:17px}
+.lineup{justify-content:space-around;font-size:12px;color:var(--soft);border-top:1px solid var(--line);padding-top:6px}
+.lineup>span{display:grid;place-items:center}
+.lineup .model{height:59px;width:72px}
+.lineup .model>img{width:100%;height:100%;object-fit:contain}
+.goalText p{font-size:14px;line-height:1.5}
+.goalText b{color:white}
+.sideChoice{gap:6px}
+.sideChoice button,.markerChoices button{flex:1;padding:0 8px;gap:6px;border-color:var(--line);color:#cbd9d7;font-size:14px}
+.sideChoice .watch{--team:#9cedce}
+.sideChoice button[aria-pressed=true],.markerChoices button[aria-pressed=true]{background:color-mix(in srgb,var(--team,var(--mint)) 13%,#102027);color:var(--team,var(--mint));border-color:currentColor}
+.markerChoices{gap:7px}
+.markerChoices button{font-family:var(--mono)}
+.matchSetup .seg [aria-pressed=true]{background:#344e49}
+.content .playRow{border-top:1px solid var(--line);padding-top:16px}
+.content .playRow .primary{flex-grow:2}
+.playRow button{min-height:47px}
+.flagSeat{justify-content:space-between;gap:8px;padding:4px 0}
+.flagSeat b{overflow-wrap:anywhere;min-width:0}
+.flagSeat select{max-width:168px;flex:none;font-size:14px;background:#0b181b;border-color:var(--line);padding:5px;min-height:38px}
+.pickMap{width:100%;padding:3px;cursor:crosshair}
+.pickMap .courseMap{max-height:min(32dvh,330px)}
+.relocate{display:flex;align-items:center;justify-content:space-between}
+.relocate select{width:42%;background:#102021;font:16px var(--mono)}
+.flagFacts{display:grid;gap:8px}
+.flagFacts>div{display:grid;grid-template-columns:25px 70px 1fr;align-items:center;gap:6px}
+.flagFacts i{color:var(--mint)}
+.flagFacts p{font-size:13px}
+.scoreList{display:grid;gap:5px}
+.scoreList>div{display:grid;grid-template-columns:22px 1fr 1fr .7fr;align-items:center;gap:8px;font-size:13px;padding:4px 0}
+.scoreList>div span,.scoreList>div i{color:var(--soft)}
+.scoreList svg{width:16px}
+.eventLine{display:flex;align-items:center;gap:8px;font-size:13px;line-height:1.4;padding:6px 0}
+.eventLine time{font:12px var(--mono);color:var(--soft)}
+.eventLine i{color:var(--team)}
+.eventLine i svg{width:15px;height:15px}
+.eventLine small{margin-left:auto}
+dialog summary{cursor:pointer;color:var(--mint);font-weight:600}
+@media(max-width:680px){
+ dialog[data-sheet=versus]{width:min(440px,calc(100% - 20px))}
+ .matchSetup{grid-template-columns:minmax(0,1fr);gap:10px}
+ .matchSetup section{gap:9px}
+ .matchSetup .courseMap{height:clamp(112px,22dvh,190px)}
+ .matchSetup .miniTerrain{background:radial-gradient(circle,#243d37aa,#142720),repeating-linear-gradient(0deg,#a9cab51c 0 1px,transparent 1px 15px),repeating-linear-gradient(90deg,#a9cab51c 0 1px,#101f1a 1px 15px)}
+ .matchSetup .teamsKey,.matchSetup h3{display:none}
+ .sideChoice button{font-size:13px;padding:0 3px;gap:4px}
+ .lineup .model{height:44px}
+ .lineup{padding-top:2px}
+ .goalText p{font-size:13px}
+ .goalText .teamTag{font-size:13px}
+ .teamTag i svg{width:15px;height:15px}
+ dialog[data-sheet=versus] .content{gap:11px}
+ .content .playRow{padding-top:11px}
+ .playRow button{padding:0 10px}
+ .playRow .primary i{display:none}
+ .flagSeat select{font-size:16px;max-width:181px}
+ .flagSeat{font-size:13px}
+ .markerChoices button{padding:0 3px;font-size:12px}
+ .town #versus{font-size:13px;padding:0 10px;min-height:42px}
+}
+@media(max-height:640px){
+ .matchSetup .lineup{display:none}
+ dialog[data-sheet=versus] .modalHead{padding-top:9px;padding-bottom:2px}
+ .matchSetup section{gap:7px}
+ .content .playRow{position:sticky;bottom:0;background:#112023;border-top:1px solid var(--line);padding:6px 0;box-shadow:0 -6px 18px #112023}
+}
+
+/* The score is anchored clear of the order tray, even in Follow. */
+.flagGame #hint,.flagGame #pins,.flagGame #meta,.flagGame.walk #matchPins{display:none}
+.flagGame #field{--dock:0px}
+.flagGame #map{cursor:crosshair}
+.flagGame.walk #map{cursor:grab}
+.flagGame #status{top:auto;bottom:calc(var(--pad) + var(--sb) + 62px)}
+#matchHUD{position:absolute;pointer-events:none;z-index:2;top:var(--pad);left:50%;transform:translateX(-50%);background:#0d1b1ef5;border:1px solid #e8fff539;box-shadow:0 4px 14px #0b191d49;border-radius:15px;width:276px;overflow:hidden}
+.scoreTop{display:grid;grid-template-columns:1fr auto 1fr;padding:0 10px;height:46px;align-items:center;gap:11px}
+.scoreTop .teamTag{gap:5px;font-size:14px}
+.scoreTop .orchid{flex-direction:row-reverse}
+.scoreTop b{font:19px var(--mono)}
+.scoreTop .lion b{margin-left:auto}
+.scoreTop .orchid b{margin-right:auto}
+#matchTime{font:20px/1.2 var(--mono);letter-spacing:-.04em;text-align:center;border-left:1px solid var(--line);border-right:1px solid var(--line);min-width:76px;padding:0 5px}
+#matchTime.lastSeconds{color:#ffab71}
+.holdStrip{display:grid;gap:5px;padding:0 12px 11px}
+.holdStrip>div{display:flex;align-items:center;justify-content:space-between;gap:5px;color:#bbcfce;font-size:12px}
+.holdStrip b{font:12px var(--mono);color:#fbfcfe}
+#matchHUD.scoring .holdStrip span{color:var(--lion)}
+.bank{height:4px;background:#3b5155;border-radius:4px;overflow:hidden}
+#holdFill{display:block;width:100%;height:100%;background:var(--lion);transform-origin:left}
+#matchPins,.unitRoutes{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
+#matchPins{z-index:1;--unitSize:28px;--flagSize:40px}
+.unitRoutes path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.unitRoutes .routeLine{stroke-width:3;stroke-dasharray:5 6}
+.unitRoutes .routeShadow{stroke:#0f2027c7;stroke-width:5.5}
+.unitRoutes .stopDot{fill:#fff;stroke:#0f2027;stroke-width:2}
+.unitRoutes .leader{stroke:var(--team);stroke-width:1.75;filter:drop-shadow(0 1px 1px #102023)}
+#matchPins button{position:absolute;top:0;left:0;min-height:0;padding:0;pointer-events:auto;will-change:transform;box-shadow:0 3px 7px #071d2459,0 0 0 1px #071d249c}
+#matchPins button:disabled{opacity:1;pointer-events:none}
+.unitMark{width:var(--unitSize);height:var(--unitSize);margin:calc(var(--unitSize)*-.5);border:1.5px solid #162621;border-radius:8px;background:var(--team);color:#121f20}
+.unitMark.orchid{border-radius:50%}
+.unitMark:after{content:'';position:absolute;inset:-5px}
+.unitMark i svg{width:17px;height:17px;stroke-width:2}
+#matchPins .unitMark[aria-pressed=true]{z-index:3;outline:2px solid white;outline-offset:2px;box-shadow:0 0 0 6px #15271ebf}
+#matchPins .unitMark.boosted:before{content:'＋2';position:absolute;top:-14px;right:-15px;color:#15271e;background:#f6f88f;font:bold 10px var(--mono);border-radius:5px;padding:1px 3px;box-shadow:0 2px 6px #0616188a}
+#matchPins .flagMark{flex-direction:column;gap:3px;width:var(--flagSize);height:var(--flagSize);margin:calc(var(--flagSize)*-.5);background:#101f24f7;border:2px solid var(--team);border-radius:12px;z-index:2;color:var(--team);font:17px var(--mono)}
+#matchPins .flagMark:after{content:'';position:absolute;bottom:-8px;border:6px solid transparent;border-top-color:var(--team);border-bottom:0}
+.voteLine{background:linear-gradient(to right,var(--lion) var(--charge,0%),var(--orchid) var(--charge,0%));height:4px;border-radius:4px;display:block;width:calc(100% - 12px)}
+.flagMark.contested:before{content:'!';position:absolute;right:-7px;top:-6px;border-radius:50%;font:11px var(--mono);background:#ffec8a;color:#181d1f;width:15px;height:15px;display:grid;place-items:center}
+#matchPins .flagMark.assigned{outline:2px solid #fff;outline-offset:2px}
+#squad{background:#111e22;border-left:1px solid var(--line);width:clamp(319px,25vw,374px);padding:19px calc(16px + var(--sr)) calc(18px + var(--sb)) 16px;display:flex;flex-direction:column;gap:16px;overflow:auto;min-height:0;scrollbar-width:thin;--mine:var(--team)}
+#squad.lion{--mine:var(--lion)}
+#squad.orchid{--mine:var(--orchid)}
+.teamHead,.teamHead h2,.matchAdmin,.callSign,.orderPad{display:flex;align-items:center;gap:8px}
+.teamHead h2{gap:5px;color:var(--team);font-size:25px}
+.teamHead h2 svg{width:22px;height:22px}
+.teamHead small{font:11px var(--mono);text-transform:uppercase;letter-spacing:.11em}
+.matchAdmin{margin-left:auto;gap:3px}
+.matchAdmin button.icon,.teamHead>button.icon{width:37px;min-height:39px;background:#cfe6e80a;border-color:#bbdcdf13}
+.matchAdmin .primary{font-size:13px;padding:0 11px}
+.objective{font-size:14px;line-height:1.45;padding-bottom:14px;border-bottom:1px solid var(--line);color:#d6e2e1}
+.squadList,.quickFlags{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.unitCard,.quickFlag,.rallyButton{background:#1c2c30;border:1px solid var(--line);border-radius:11px}
+.unitCard{display:grid;gap:3px;justify-items:center;justify-content:stretch;align-content:center;min-height:118px;padding:5px 2px 10px;font-size:14px}
+.unitCard[aria-pressed=true]{border-color:var(--team);background:color-mix(in srgb,var(--team) 12%,#14232a)}
+.unitCard[aria-pressed=true] b{color:var(--team)}
+.unitCard:disabled{opacity:.65}
+.unitCard small{font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.unitCard .model{display:grid;place-items:center;width:100%;height:68px}
+.unitCard img{width:100%;height:100%;max-height:68px;object-fit:contain;filter:drop-shadow(0 4px 3px #0a161780)}
+.unitCard .model svg{width:32px;height:32px}
+.selection{display:grid;gap:5px}
+.callSign{justify-content:space-between;font-size:16px}
+#orderStatus{color:var(--team);font:13px var(--mono)}
+#unitHint{font-size:13px}
+.orderPad{align-items:stretch;gap:8px}
+.quickFlags{flex:1}
+.quickFlag{display:flex;gap:6px;flex-direction:column;min-height:76px;padding:5px 0;color:var(--team)}
+.quickFlag b{font:19px var(--mono)}
+.quickFlag.assigned{border-color:var(--team);background:color-mix(in srgb,var(--team) 11%,#14232a)}
+.quickFlag small{font:11px var(--mono);color:#d7e6e3}
+.quickFlag.contested small{color:#ffe396}
+.rallyButton{flex-direction:column;gap:4px;font-size:14px;width:75px;padding:0;background:var(--mine);color:#0c1d20}
+.rallyButton:disabled{opacity:1;color:#a0afb3;background:#34444757}
+.matchLog{border-top:1px solid var(--line);padding-top:14px}
+.matchLog h3{font-size:14px;margin-bottom:9px}
+#flagEvents p,.fieldHelp{color:var(--soft);font-size:13px}
+.fieldHelp{margin-top:auto;padding-top:14px;line-height:1.52;border-top:1px solid var(--line)}
+@media(hover:hover){
+ #matchPins .unitMark:hover{background:white;color:#0f1a21}
+ #matchPins .flagMark:hover,.quickFlag:hover{border-color:white}
+ #squad .rallyButton:not(:disabled):hover{color:#101a21;background:#fff}
+}
+@container (max-width:630px){
+ #matchPins{--unitSize:23px;--flagSize:34px}
+ #matchPins .flagMark{font-size:15px;gap:2px;border-radius:9px}
+ #matchPins .unitMark i svg{width:15px;height:15px}
+ .flagGame #camera #north{display:none}
+ .flagGame #camera button.icon{width:38px;min-height:40px}
+ .flagGame #matchHUD{top:10px;width:min(238px,calc(100% - 108px))}
+ .flagGame .scoreTop{height:37px;gap:6px;padding:0 8px}
+ .flagGame .scoreTop .teamTag{font-size:12px;gap:3px}
+ .flagGame .scoreTop b,.flagGame #matchTime{font-size:16px}
+ .flagGame #matchTime{min-width:56px}
+ .holdStrip{padding:0 10px 7px}
+ .holdStrip>div,.holdStrip b{font-size:11px}
+}
+@container (max-width:355px){
+ .flagGame .scoreTop .teamTag>i{display:none}
+ .flagGame #matchHUD{width:calc(100% - 95px);left:calc(50% - 8px)}
+ .flagGame .holdStrip>div,.flagGame .holdStrip b{font-size:10px}
+}
+@media(max-height:725px),(max-width:1030px){
+ #squad{gap:11px}
+ .fieldHelp{display:none}
+ .unitCard{min-height:101px}
+ .unitCard .model,.unitCard img{height:54px}
+}
+@media(max-width:860px) and (orientation:portrait),(max-width:610px) and (min-height:500px){
+ .flagGame main{flex-direction:column}
+ #squad{display:grid;flex:none;gap:8px;grid-template-columns:1fr;min-height:0;max-height:47dvh;border-top:1px solid var(--line);border-left:0;width:100%;padding:7px 10px calc(9px + var(--sb))}
+ .matchLog,.fieldHelp,.objective,.selection,.teamHead h2 i{display:none}
+ .teamHead,.teamHead>div:first-child{display:flex;gap:8px;align-items:center;min-height:34px}
+ .teamHead>div:first-child{flex-direction:row-reverse}
+ .teamHead h2{font-size:17px}
+ .teamHead small{font-size:10px}
+ .teamHead{margin:-2px 0}
+ .teamHead .icon,.teamHead>button.icon,.matchAdmin button.icon{width:39px;min-height:36px}
+ .matchAdmin .primary{min-height:35px}
+ .unitCard{min-height:62px;align-content:center;padding:4px 4px 6px;gap:2px;grid-template-rows:1fr auto auto;font-size:13px}
+ .unitCard .model,.unitCard img{height:43px}
+ .unitCard small{font-size:11px}
+ .orderPad{gap:7px}
+ .rallyButton{width:23%;flex-direction:row;font-size:13px}
+ .rallyButton i svg{width:17px;height:17px}
+ .quickFlag{display:grid;grid-template-columns:auto auto;grid-template-rows:1fr 4px;gap:1px 7px;padding:3px 8px 6px;min-height:48px;justify-content:stretch}
+ .quickFlag b{font-size:16px}
+ .quickFlag small{font-size:11px}
+ .quickFlag .voteLine{grid-area:2/1/3/3;width:100%}
+ .flagGame #view{bottom:10px;right:9px}
+ .flagGame #view #street{width:auto;padding:0 8px}
+ .flagGame #view #street span{display:inline;font-size:12px}
+ .flagGame #camera button.icon{min-height:41px}
+}
+@media(max-width:860px) and (orientation:portrait) and (max-height:754px){
+ #squad{gap:6px}
+ .unitCard{grid-template-columns:40% 60%;grid-template-rows:auto auto;min-height:53px;gap:2px;padding:4px 2px}
+ .unitCard .model{grid-area:1/1/3/2}
+ .unitCard small{font-size:10px}
+ .unitCard b{font-size:12.5px}
+ .unitCard .model,.unitCard img{max-height:40px;max-width:100%}
+ .flagGame #camera .glass{gap:0}
+ .flagGame #view button{min-height:35px}
+}
+@media(max-width:369px){
+ .matchAdmin button.icon,.teamHead>button.icon{width:34px}
+ .teamHead{gap:3px}
+ .teamHead small{font-size:9px}
+ .quickFlag{gap:0 4px;padding:4px 5px}
+ .rallyButton i{display:none}
+ .unitCard img{max-width:35px}
+ .flagGame #squad .unitCard small{font-size:9px}
+ .flagGame #squad .unitCard b{font-size:11px}
+}
+@media(max-height:540px) and (orientation:landscape),(min-width:610px) and (max-width:860px) and (orientation:landscape){
+ #squad{width:clamp(207px,34vw,276px);gap:8px;padding:9px calc(8px + var(--sr)) 9px 8px}
+ .teamHead h2{font-size:16px}.teamHead small{font-size:10px}
+ .matchAdmin button.icon,.teamHead>button.icon{min-height:36px;width:32px}
+ .teamHead{gap:4px}
+ .teamHead h2 svg{width:17px}
+ .matchLog,.fieldHelp,.objective,.teamHead h2 i{display:none}
+ .unitCard{font-size:12px;min-height:76px;padding:3px;gap:1px}
+ .unitCard .model,.unitCard img{max-height:44px}
+ .unitCard small{font-size:10px}
+ .quickFlags,.squadList{gap:4px}
+ .quickFlag{min-height:57px;gap:3px}
+ .quickFlag b{font-size:15px}
+ .quickFlag small{font-size:10px}
+ .rallyButton{width:24%;font-size:12px}
+ .orderPad{gap:5px}
+ .selection{gap:2px}
+ .callSign{font-size:13px}
+ #unitHint,#orderStatus{font-size:11px}
+ .flagGame #view{bottom:7px}
+ .flagGame #matchHUD{top:7px;width:min(224px,calc(100% - 88px))}
+ .flagGame .scoreTop{height:32px}
+ .flagGame #camera #north{display:none}
+ .flagGame #camera .glass button.icon{min-height:35px;width:35px}
+ .flagGame .holdStrip{padding-bottom:6px}
+}
+
+.flagGame #help{display:none}
+.flagGame #view #street{width:auto;padding:0 11px}
+.flagGame #view #street span{display:inline}
+.flagGame #stick{
+  bottom:calc(var(--pad) + var(--sb));left:calc(var(--pad) + var(--sl));
+  width:clamp(98px,15vw,135px);height:auto;aspect-ratio:1;
+  background:radial-gradient(circle,#10232161 0 48%,transparent 49%),repeating-conic-gradient(from -1deg,#ecf8e8b8 0 2deg,transparent 2deg 30deg),#0f1b21ba;
+  box-shadow:0 3px 15px #07121755,inset 0 0 0 6px #131e21ab;
+}
+.flagGame #stick:before{content:'';position:absolute;inset:12%;background:#192528ee;border-radius:50%}
+.flagGame #stick>div{position:relative;width:38%;height:38%;background:radial-gradient(circle,#223840 0 22%,#354546 30% 46%,#254145 55%,#172326 62%);box-shadow:0 4px 6px #081410aa;border:2px solid #ccdedc}
+.flagGame.riding #status{bottom:auto;top:108px}
+@media(max-height:540px){.flagGame.riding #status{top:80px}.flagGame #stick{width:83px}}
+
+#pocket{position:absolute;z-index:2;bottom:calc(var(--sb) + var(--pad) + 63px);right:calc(var(--pad) + var(--sr));width:min(19%,182px);min-width:117px;border-radius:12px;background:#0c1b1cee;padding:3px;border:1px solid #f1f8e06b;box-shadow:0 4px 12px #0d151b5e;overflow:hidden}
+#pocket .courseMap{max-height:none}
+body.flagGame #field:has(#grid[aria-pressed=true]) #camera .glass{flex-direction:column}
+body.flagGame #field:has(#grid[aria-pressed=true]) #camera button.icon{width:38px}
+#pocket[aria-expanded=true]{width:min(82%,348px,50dvh);z-index:3}
+#shortHelp{display:none}
+@media(max-width:860px) and (orientation:portrait),(max-width:610px) and (min-height:500px){
+ #pocket{bottom:calc(var(--sb) + 68px);right:10px;width:min(29%,155px);min-width:100px}
+ #shortHelp{display:block;font-size:11px;color:var(--soft);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30vw}
+ .teamHead .orderInfo small{display:block;font-size:9px;line-height:1.4}
+}
+@media(max-height:540px){
+ #pocket{right:calc(9px + var(--sr));min-width:90px;width:min(22%,29dvh);bottom:calc(57px + var(--sb))}
+ #pocket[aria-expanded=true]{width:min(60dvh,63%)}
+}
+@media(min-width:681px) and (max-height:510px){
+ .matchSetup .miniTerrain .courseMap{height:clamp(98px,calc(100dvh - 226px),240px)}
+ .matchSetup .teamsKey{display:none}
+ .matchSetup .goalText p{font-size:12px}
+ .matchSetup h3{display:none}
+ .matchSetup .seg button{min-height:30px}
+ dialog[data-sheet=versus] .content{gap:7px;padding-bottom:7px}
+}
