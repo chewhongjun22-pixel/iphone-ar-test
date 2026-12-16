@@ -5,7 +5,7 @@ import {join,dirname} from 'node:path';
 import {createHash} from 'node:crypto';
 const here=dirname(fileURLToPath(import.meta.url)),out=join(here,'.build');
 const files=new Map();
-for(const name of ['index.html','style.css','app.js','room.js','city.js','engine.js','model.js','scene.js','icons.js','audio.js']){
+for(const name of ['index.html','style.css','app.js','planner.js','sheet.js','room.js','city.js','engine.js','model.js','town.js','scene.js','icons.js','audio.js']){
   files.set(name,'client/'+name);
 }
 for(const name of ['three.module.js','three-LICENSE.txt'])files.set(name,'../web/vendor/'+name);

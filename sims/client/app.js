@@ -1,27 +1,43 @@
-import {starter,presets,palette,tiles,network,valid,label,readCity,placed,address,venue,facility,road,sea} from './city.js';
-import {Board,crews,modes,durations,elapsed,options,describe,readiness,clock,served,score,pending,targetOk} from './engine.js';
+import {W,H,clamp,starter,presets,palette,network,valid,label,readCity,placed,address,venue,facility,road,paved,sea,townTools,townSite,titleOf,trainingTown,tasks,block,adjustable,maxSerials,walkway} from './city.js';
+import {Board,crews,modes,durations,elapsed,options,describe,readiness,clock,served,score,pending,targetOk,programme,job,accessTime,siteLabel} from './engine.js';
 import {Scene,thumbnails} from './scene.js';
+import {roofHeight} from './town.js';
+import {planPanel,serialForm,buildingForm,briefing,afterAction,streetImpact,reviews} from './planner.js';
+import {exerciseSheet} from './sheet.js';
 import {Room,newCode,codeOK,inviteURL,ticket} from './room.js';
-import {icon,art} from './icons.js';
+import {button,mini,esc,icon,art} from './icons.js';
 import {inviteQR} from './invite.js';
 import * as audio from './audio.js';
 
 const $=id=>document.getElementById(id);
 const modal=$('modal'),body=document.body;
 const hostActor={name:'Director',host:true,id:'director'};
-const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const button=(action,text,glyph='',cls='outline',extra='')=>`<button type="button" class="${cls}" data-do="${action}" ${extra}>${glyph?icon(glyph):''}${text}</button>`;
-const mini=(action,glyph,title,extra='')=>button(action,'',glyph,'icon',`aria-label="${title}" title="${title}" ${extra}`);
 const num=n=>n.toLocaleString('en-SG');
 function load(key,def){try{return JSON.parse(localStorage.getItem('sims.'+key))??def}catch{return def}}
 function save(key,data){try{localStorage.setItem('sims.'+key,JSON.stringify(data));return true}catch{return false}}
-function lastCity(){try{return readCity(load('draft',null))}catch{return starter()}}
+function lastCity(){
+  const fresh=starter(trainingTown);
+  try{
+    const city=readCity(load('draft',null));
+    if(city.theme||load('plannerSeen',false))return city;
+    // Keep a pre-planner autosave accessible even if all named slots are full.
+    if(!save('previous',city)||!save('draft',fresh))return city;
+  }catch{}
+  return fresh;
+}
+function previousCity(){try{return readCity(load('previous',null))}catch{return null}}
 function library(){try{return load('cities',[]).slice(0,16).map(readCity)}catch{return []}}
 const brief=['r','h','t','p','m','d','q'],narrow=matchMedia('(max-width:600px)');
 let scene,solo=new Board(lastCity()),state={...solo.snapshot(),people:[hostActor]},net=solo.net;
 let room=null,link='',tool='',inject='',focus=-1,selected=null,extra=false,flat=false,noticeTimer;
 let sheet='',lastPanel='',lastPins='',setup={mode:'joint',duration:90};
+const wide=matchMedia('(min-width:1100px) and (min-height:580px)');
+let planOpen=wide.matches,serial=0,draft=null,picking=false,editRev=-1;
+let plan=programme(state.city,net),lastPlan='',lastRoute='';
 const director=()=>!room||room.host;
+const town=()=>state.city.theme==='town';
+const editable=()=>director()||!!state.people.find(p=>p.id===room?.id)?.planner;
+const nameOf=k=>titleOf(state.city,k);
 const assignment=()=>state.people.find(p=>p.id===room?.id)?.crew||'';
 const now=()=>room?room.now():Date.now();
 const ms=()=>state.game?elapsed(state.game,now()):0;
@@ -35,25 +51,33 @@ function promptLine(text=''){
 }
 function showHelp() {
   const g=state.game;
-  if(scene?.walk)return promptLine('Drag to look · Move with the pad or WASD');
+  clearTimeout(showHelp.timer);
+  if(scene?.walk){
+    const task=plan.rows[serial-1];
+    if(task&&!g)return promptLine('<b>'+siteLabel(task)+'</b> · '+job(task));
+    return promptLine(matchMedia('(pointer:coarse)').matches?'Drag to look · Use pad to walk':'Drag to look · Move with the pad or WASD');
+  }
+  if(picking)return promptLine('<b>'+tasks[draft.task].name+'</b> · Tap a marked site '+button('stopPick','Cancel','','link'));
   if(inject)return promptLine('<b>'+crews[inject].job+'</b> · Tap a highlighted site '+button('cancel','Cancel','','link'));
   if(g)return promptLine();
-  if(!director())return promptLine((assignment()?'<b>'+crews[assignment()].name+'</b> · ':'')+'Waiting for the director to start.');
+  if(!editable())return promptLine((assignment()?'<b>'+crews[assignment()].name+'</b> · ':'')+'Waiting for the director to start.');
   if(focus!==-1||extra)return promptLine();
   if(tool){
     const tips={r:'Drag a road across water to build a bridge',x:'Tap or drag to clear tiles','.':'Paint land where you want to build','~':'Paint water to carve a channel',f:'Tap or drag to plant woodland'};
-    return promptLine(tips[tool]||'Tap land to place <b>'+tiles[tool].toLowerCase()+'</b> · Tap tool again to finish');
+    if(town())tips.r='Drag to lay roads · Connect a crew base to a site';
+    return promptLine(tips[tool]||'Tap land to place <b>'+nameOf(tool)+'</b> · Tap tool again to finish');
   }
-  promptLine('Drag to rotate · '+(matchMedia('(pointer:coarse)').matches?'Pinch':'Scroll')+' to zoom');
-  clearTimeout(showHelp.timer);
+  promptLine((scene?.overhead?'Drag to pan':'Drag to rotate')+' · '+(matchMedia('(pointer:coarse)').matches?'Pinch':'Scroll')+' to zoom');
   showHelp.timer=setTimeout(()=>{if(!tool&&!state.game&&!scene?.walk&&director())promptLine()},7800);
 }
 function makeTools() {
-  const item=k=>`<button data-kind="${k}" aria-label="${tiles[k]}" aria-pressed="false" title="${tiles[k]}"><span class="model">${icon(art[k])}</span>${tiles[k]}</button>`;
-  const main=narrow.matches?brief.slice(0,4):brief;
+  const item=k=>`<button data-kind="${k}" ${town()?'data-town':''} aria-label="${nameOf(k)}" aria-pressed="false" title="${nameOf(k)}"><span class="model">${icon(art[k])}</span>${nameOf(k)}</button>`;
+  const tools=town()?townTools:palette.filter(k=>!townSite(k));
+  const main=(town()?townTools:brief).slice(0,narrow.matches?4:7);
   $('palette').innerHTML=main.map(item).join('')+'<span class="sep"></span>'+
     `<button data-do="extra" id="more" aria-label="More tools" aria-expanded="false"><span class="model">${icon('more')}</span>More</button>`+item('x');
-  $('extra').innerHTML=palette.filter(k=>k!=='x'&&!main.includes(k)).map(item).join('');
+  $('extra').innerHTML=tools.filter(k=>k!=='x'&&!main.includes(k)).map(item).join('');
+  if(scene?.renderer){thumbnails(document.querySelectorAll('[data-kind]'))(scene.renderer);scene.resize()}
 }
 function toggleExtra(value) {
   extra=value;body.classList.toggle('extra',value);$('extra').hidden=!value;
@@ -61,12 +85,14 @@ function toggleExtra(value) {
 }
 function selectTool(k) {
   if(scene.walk)scene.street(false);
+  picking=false;
+  if(k)serial=0;
   focus=-1;$('info').hidden=true;inject='';tool=k;
   for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===k));
   const inMore=k&&$('extra').querySelector('[aria-pressed=true]');
   $('more').setAttribute('aria-pressed',String(!!inMore));
   $('more').innerHTML=inMore?inMore.innerHTML:'<span class="model">'+icon('more')+'</span>More';
-  scene.setTool(k);toggleExtra(false);renderPins();
+  scene.setTool(k);toggleExtra(false);renderPins();renderPlan();
 }
 function send(a) {
   if(room)return room.act(a);
@@ -79,8 +105,13 @@ function send(a) {
 function place(indices) {
   if(extra){toggleExtra(false);return}
   const i=indices.at(-1),g=state.game,cells=state.city.cells;
+  if(picking){
+    if(!targetOk(cells,net,i,tasks[draft.task].crew))return toast('Choose a marked site with a road to '+nameOf(tasks[draft.task].crew)+'.',true);
+    if(draft.i!==i)draft.level=1;
+    draft.i=i;return stopPick();
+  }
   if(inject) {
-    if(!targetOk(cells,net,i,inject))return toast('Pick a home, tower or port with a road to '+crews[inject].base+'.',true);
+    if(!targetOk(cells,net,i,inject))return toast('Choose a site with a road to '+nameOf(inject)+'.',true);
     if(g.calls.some(c=>pending(c)&&c.i===i))return toast('There is already a call here.',true);
     const crew=inject;cancelEvent();send({type:'inject',crew,i});return;
   }
@@ -88,7 +119,7 @@ function place(indices) {
     const c=g.calls.find(c=>pending(c)&&c.i===i);
     if(c)selectCall(c.id);return;
   }
-  if(!tool||!director())return inspect(i);
+  if(!tool||!editable())return inspect(i);
   const changed=indices.filter(k=>placed(cells[k],tool)!==cells[k]);
   if(!changed.length){
     if(sea(cells[i])&&tool!=='r'&&tool!=='~'&&tool!=='x')toast('Add meadow before building on water.');
@@ -98,14 +129,19 @@ function place(indices) {
   audio.cue(tool==='x'||tool==='~'?'clear':'build');
 }
 function inspect(i){
+  if(!valid(i)||state.game||picking)return;
+  serial=0;renderPlan();
   const c=state.city.cells[i];focus=i;toggleExtra(false);promptLine();
   const detail=venue(c)?(net.routes.has(i)?[...new Set(net.routes.get(i).map(v=>crews[v.crew].name))].join(' · '):'No road to a response crew'):
     facility(c)?crews[c].name+(net.links.has(i)?' · Connected':' · No route to a site'):
-    road(c)?'Carries response vehicles':c==='~'?'Lay a road to build a bridge':c==='.'?'Open plot':c==='p'?'Community green':'City landmark';
+    c==='w'?'Closed to vehicles':road(c)?(town()&&walkway(state.city,i)>=0?'Covered walkway':'Carries response vehicles'):c==='~'?'Lay a road to build a bridge':c==='.'?'Open plot':c==='p'?'Community green':'City landmark';
   $('info').hidden=false;
-  $('info').innerHTML=`<span><b>${tiles[c]} · ${address(i)}</b><small>${detail}</small></span>`+
+  const configurable=town()&&editable()&&(venue(c)||facility(c)||paved(c));
+  $('info').innerHTML=`<span><b>${nameOf(c)} · ${address(i)}</b><small>${adjustable(c)?block(state.city,i).floors+' storeys · ':''}${detail}</small></span>`+
+    (configurable?mini('building','settings',paved(c)?'Configure road':'Configure block'):'')+
+    (configurable&&venue(c)&&state.city.plan.length<maxSerials?mini('here','plus','Add serial here'):'')+
     (flat?'':mini('visit','street','View from nearby street'))+mini('cancel','close','Close details');
-  scene.highlight([i]);position();
+  scene.highlight([i]);renderPins();
 }
 
 // Marker anchors are projections of the same grid as the visible buildings.
@@ -115,18 +151,38 @@ function travel(id,[x,y]){
   const node=moving.get(id);
   if(node)node.style.transform='translate3d('+x.toFixed(1)+'px,'+y.toFixed(1)+'px,0)';
 }
+function gridLabels(){
+  const axis=$('axis');
+  axis.hidden=!scene.overhead||scene.walk;
+  if(axis.hidden)return;
+  if(!axis.childElementCount){
+    for(let j=0;j<W+H;j++){
+      const el=document.createElement('span');
+      el.textContent=j<W?String.fromCharCode(65+j):String(j-W+1);axis.append(el);
+    }
+  }
+  const [x,y]=scene.project(0),pitch=scene.unit;
+  const left=clamp(x-pitch*.5-12,11,scene.w-11),top=clamp(y-pitch*.5-12,12,scene.h-12);
+  for(let j=0;j<W+H;j++){
+    const el=axis.children[j],u=j<W?x+pitch*j:left,v=j<W?top:y+pitch*(j-W);
+    const skip=pitch<16&&j%2;
+    el.hidden=!!skip||u<5||u>scene.w-5||v<5||v>scene.h-5;
+    if(!el.hidden)el.style.transform=`translate3d(${Math.round(u)}px,${Math.round(v)}px,0)`;
+  }
+}
 function position(){
   if(!scene?.cam)return;
+  gridLabels();
   $('bearing').style.transform='rotate('+scene.az+'rad)';
   const w=scene.w,h=scene.h;
   const accepted=[];
   for(const entry of markers) {
-    const {i,node,call,site}=entry;
-    const height=site ? .145 : call ? .42 : ({q:1.04,d:.59,m:.88})[state.city.cells[i]]||.48;
+    const {i,node,call,site,station}=entry;
+    const height=town()&&!flat?roofHeight(state.city,i)+(site?-.055:.012):site ? .145 : call ? .42 : ({q:1.04,d:.59,m:.88})[state.city.cells[i]]||.48;
     let [x,y]=scene.project(i,height);
     const hide=x<5||x>w-5||y<12||y>h+20||scene.walk;
     if(hide){node.hidden=true;continue}
-    if(call){
+    if(call||station){
       let j=0;
       while(accepted.some(([a,b])=>Math.hypot(x-a,y-b)<38)&&j++<6)y-=38;
       accepted.push([x,y]);
@@ -136,24 +192,27 @@ function position(){
 }
 function renderPins() {
   const g=state.game;
-  const list=inject&&g?net.targets.filter(i=>targetOk(state.city.cells,net,i,inject)&&!g.calls.some(c=>c.i===i&&pending(c))).map(i=>({i,site:true,crew:inject})):
-    g?g.calls.filter(pending).map(c=>({i:c.i,call:c,crew:c.crew})):net.sources.slice(0,14).map(i=>({i,crew:state.city.cells[i]}));
-  const id=JSON.stringify([list.map(e=>[e.i,e.crew,e.call?.id,e.call?.status]),inject,tool]);
+  const need=picking?tasks[draft.task].crew:inject;
+  const list=need?net.targets.filter(i=>targetOk(state.city.cells,net,i,need)&&!g?.calls.some(c=>c.i===i&&pending(c))&&!g?.program?.slice(g.next).some(s=>s.i===i)).map(i=>({i,site:true,crew:need})):
+    g?g.calls.filter(pending).map(c=>({i:c.i,call:c,crew:c.crew})):
+    town()&&plan.rows.length?plan.rows.map(s=>({i:s.i,station:s,crew:s.crew})):
+    net.sources.slice(0,14).map(i=>({i,crew:state.city.cells[i]}));
+  const id=JSON.stringify([list.map(e=>[e.i,e.crew,e.call?.id,e.call?.status,e.station?.task,e.station?.problem]),need,tool,town()]);
   if(id!==lastPins){
     lastPins=id;markers=[];moving.clear();$('pins').replaceChildren();
     if(!tool)for(const item of list){
-      const {i,call,crew,site}=item, node=document.createElement('button');
+      const {i,call,crew,site,station}=item, node=document.createElement('button');
       if(site){
         node.className='target';node.dataset.do='site';node.dataset.id=i;
-        node.setAttribute('aria-label',crews[crew].job+' at '+address(i));node.textContent='+';
+        node.setAttribute('aria-label',(picking?tasks[draft.task].name:crews[crew].job)+' at '+address(i));node.textContent='+';
         $('pins').append(node);markers.push({...item,node});continue;
       }
-      const text=call?describe(call):tiles[crew]+' · '+address(i);
+      const text=station?'Serial '+station.n+' · '+describe(station):call?describe(call):nameOf(crew)+' · '+address(i);
       node.title=text;node.setAttribute('aria-label',text);
-      node.className='pin'+(call?' call '+call.status:'');
-      node.style.setProperty('--accent',crews[crew].colour);
-      node.dataset.do=call?'call':'inspect';node.dataset.id=call?.id||i;
-      node.innerHTML=call?call.id:icon(crews[crew].icon);
+      node.className='pin'+(call?' call '+call.status:station?' station':'');
+      node.style.setProperty('--accent',station?.problem?'#ffb070':crews[crew].colour);
+      node.dataset.do=call?'call':station?'serial':'inspect';node.dataset.id=call?.id||station?.n||i;
+      node.innerHTML=station?(station.problem?'!':station.n):call?callNumber(call):icon(crews[crew].icon);
       $('pins').append(node);markers.push({...item,node});
       if(call?.trip){
         const unit=document.createElement('span');
@@ -162,9 +221,10 @@ function renderPins() {
       }
     }
   }
-  for(const {node,call} of markers)node.classList.toggle('selected',!!call&&call.id===selected);
+  for(const {node,call,station} of markers)node.classList.toggle('selected',!!(call&&call.id===selected||station&&station.n===serial));
   position();
 }
+function callNumber(c){return c.serial||(state.game?.program&&c.manual?'+':c.id)}
 function soundIcon(){
   for(const b of document.querySelectorAll('[data-do=sound]')){
     b.innerHTML=icon(audio.enabled()?'audio':'mute')+(b.id?'':'Sound '+(audio.enabled()?'on':'off'));
@@ -173,7 +233,8 @@ function soundIcon(){
 }
 function header(){
   const g=state.game,host=director(),on=!!room,live=link==='live';
-  body.classList.toggle('building',host&&!g);
+  body.classList.toggle('building',editable()&&!g);
+  body.classList.toggle('town',town());
   body.classList.toggle('drill',!!g);
   body.classList.toggle('guest',!host);
   $('cityName').textContent=state.city.name;$('city').title=state.city.name+' · City menu';
@@ -184,6 +245,12 @@ function header(){
   $('invite').hidden=!on&&!!g;
   $('join').hidden=on||!!g;
   $('run').hidden=!!g||!host;
+  $('run').querySelector('span').textContent=town()&&narrow.matches?'Run':'Run exercise';
+  $('run').setAttribute('aria-label','Run exercise');
+  $('planButton').hidden=!town()||!!g;
+  $('grid').hidden=!town()||flat;
+  $('serialCount').textContent=plan.issue?'!':plan.rows.length;
+  $('serialCount').classList.toggle('warn',!!plan.issue);
   $('city').disabled=false;
   $('undo').disabled=!state.canUndo;$('redo').disabled=!state.canRedo;
   $('connected').textContent=net.routes.size+' / '+net.targets.length;
@@ -191,9 +258,11 @@ function header(){
 }
 function sync(next) {
   if(!room && next.game)next={...next,game:structuredClone(next.game)};
-  const previousCrew=assignment();
+  const previousCrew=assignment(),hadEdits=editable();
   const prev=state,old=prev.game,newGame=next.game;
-  const changed=next.city.cells!==prev.city.cells;
+  const switched=next.city.theme!==prev.city.theme;
+  const changed=next.city.cells!==prev.city.cells||next.city.mods!==prev.city.mods||switched;
+  const savedChange=changed||prev.city.name!==next.city.name||JSON.stringify(prev.city.plan)!==JSON.stringify(next.city.plan);
   const transition=old?.phase!==newGame?.phase;
   state=next;
   if(assignment()!==previousCrew){
@@ -202,8 +271,23 @@ function sync(next) {
     if(!newGame)showHelp();
   }
   if(changed)net=network(next.city.cells);
-  if(director() && (changed || prev.city.name!==next.city.name) && !save('draft',next.city))
-    toast('Device storage is full. Export a copy from the city menu.',true);
+  if(savedChange)plan=programme(next.city,net);
+  if(director() && savedChange){
+    if(!save('draft',next.city))toast('Device storage is full. Export a copy from the city menu.',true);
+    else save('plannerSeen',true);
+  }
+  if(switched){
+    serial=0;planOpen=wide.matches;makeTools();selectTool('');
+    setup={mode:town()?'plan':'joint',duration:90};
+  }
+  if(!director()&&hadEdits!==editable()&&!newGame){
+    selectTool('');toast(editable()?'The director made you a co-planner.':'Your role is now player.');
+  }
+  if((picking||modal.open&&['serial','building'].includes(sheet))&&(newGame||!editable()||editRev!==state.rev)){
+    if(picking){picking=false;selectTool('')}
+    if(['serial','building'].includes(sheet))modal.close();
+    if(!newGame)toast('The shared plan changed. Check the latest layout.',true);
+  }
   if(room&&director()&&!transition&&prev.people.some(p=>p.id==='director')&&!(sheet==='room'&&modal.open)){
     const arrived=next.people.find(p=>!p.host&&!prev.people.some(a=>a.id===p.id));
     const gone=prev.people.find(p=>!p.host&&!next.people.some(a=>a.id===p.id));
@@ -211,9 +295,12 @@ function sync(next) {
     else if(gone)toast(gone.name+' left the table.');
   }
   if(changed || !scene.cells)scene.setCity(next.city);
+  if(switched)viewButtons();
+  if(serial>plan.rows.length)serial=0;
   if(transition){
     if(!old || !newGame || old.phase==='ended'){
-      selected=null;focus=-1;selectTool('');$('director').classList.remove('compact');
+      if(newGame&&sheet!=='room')modal.close();
+      serial=0;selected=null;focus=-1;selectTool('');$('director').classList.remove('compact');
     }
     if(newGame?.phase==='ended'){cancelEvent();audio.cue('end');summary()}
     if(newGame?.phase==='paused')toast('Exercise paused');
@@ -222,6 +309,7 @@ function sync(next) {
     scene.dirty=true;
   }
   if(newGame && old && !transition){
+    if(newGame.calls.some((c,i)=>c.status==='arrived'&&old.calls[i]?.status!=='arrived'))audio.cue('open');
     if(newGame.calls.length>old.calls.length)audio.cue('open');
     if(served(newGame)>served(old)){
       audio.cue('done');
@@ -232,10 +320,13 @@ function sync(next) {
     if(newGame.calls.some((c,i)=>c.trip&&!old.calls[i]?.trip))audio.cue('sent');
   }
   if(newGame!==null)scene.setGame(newGame,now);else if(old)scene.setGame(null,now);
-  header();panel(true);renderPins();
+  header();panel(true);renderPlan();renderPins();
   if(transition)showHelp();
   if(sheet==='room'&&modal.open)roster();
-  if(changed&&focus>=0)inspect(focus);
+  if(changed&&focus>=0&&!newGame)inspect(focus);
+  const briefingChanged=savedChange||JSON.stringify(prev.people)!==JSON.stringify(next.people);
+  if(briefingChanged&&modal.open&&sheet==='brief')showBrief();
+  if(briefingChanged&&modal.open&&sheet==='setup')setupScreen();
 }
 function display(which,title,contents){
   sheet=which;
@@ -254,12 +345,14 @@ function confirmBox(title,detail,text,fn){
 function nameField(){return `<label>City name<input id="newName" maxlength="24" value="${esc(state.city.name)}"></label>`}
 function cities(){
   const editor=director()&&!state.game;
+  const previous=previousCity();
   display('cities',state.city.name,`
   ${editor?`<div class="row">${nameField()}${button('rename','Rename','','outline','style="align-self:end;flex:none"')}</div>
   <div class="row">${button('save','Save city','save')}${button('load','My cities','city')}</div>
   <div class="row">${button('export','Export','export')}${button('import','Import','import')}</div>
   <p>Edits save here automatically. Save a named copy to keep different layouts on this device.</p>
-  <hr><h3>New city</h3><div class="stack">${presets.map(([name,text],i)=>button('preset',`<span>${name}<small>${text}</small></span>${icon('right')}`,['city','tree','water','table'][i],'slot','data-id="'+i+'"')).join('')}</div>`:'<p>City editing is available to the director between exercises.</p>'}
+  ${previous?button('previous','Previous city · '+esc(previous.name),'undo','slot'):''}
+  ${[['Training towns',[4,5,6]],['Other cities',[0,1,2,3]]].map(([title,ids])=>`<hr><h3>${title}</h3><div class="stack">${ids.map(i=>button('preset',`<span>${presets[i][0]}<small>${presets[i][1]}</small></span>${icon('right')}`,['city','tree','water','table','city','grid','flag'][i],'slot','data-id="'+i+'"')).join('')}</div>`).join('')}`:'<p>Only the director can switch cities between exercises.</p>'}
   <hr><div class="row">${button('help','Help','help')}${button('sound','Sound')}</div>
   <div class="row">${room?button('room','Room '+room.code,'people'):state.game?'':button('join','Join room','login')}${button('report','City report','network')}</div>`);
   soundIcon();
@@ -283,32 +376,41 @@ function saveCity(){
 }
 function showLibrary(){
   const cities=library();
-  display('library','My cities',`<div class="stack">${cities.length?cities.map((c,i)=>`<div class="row">${button('saved',`<span>${esc(c.name)}<small>${num(network(c.cells).population)} residents</small></span>`,'city','slot','data-id="'+i+'"')}${mini('delete','close','Remove saved city','data-id="'+i+'"')}</div>`).join(''):'<p>Save a city from the city menu to keep a copy here.</p>'}</div>${button('cities','City menu')}`);
+  display('library','My cities',`<div class="stack">${cities.length?cities.map((c,i)=>`<div class="row">${button('saved',`<span>${esc(c.name)}<small>${c.plan?c.plan.length+' exercise serials':num(network(c.cells).population)+' residents'}</small></span>`,'city','slot','data-id="'+i+'"')}${mini('delete','close','Remove saved city','data-id="'+i+'"')}</div>`).join(''):'<p>Save a city from the city menu to keep a copy here.</p>'}</div>${button('cities','City menu')}`);
 }
 function useCity(city){
   if(!city)return;
   confirmBox('Open '+city.name+'?','This replaces the layout on the table. Undo will bring the current city back. Saved copies stay on this device.','Open city',()=>{
-    selectTool('');send({type:'load',city});scene.home();
+    serial=0;planOpen=wide.matches;selectTool('');send({type:'load',city});
+    if(flat&&city.theme==='town')scene.gridView();
+    else{scene.overhead=false;scene.home();scene.setTool('')}
+    viewButtons();
   });
 }
 function report(){
   const c=state.city.cells;
-  display('report','City report',`<h3>${esc(state.city.name)}</h3><div class="result"><span><small>Residents</small><b>${num(net.population)}</b></span><span><small>Connected sites</small><b>${net.routes.size} / ${net.targets.length}</b></span></div>
+  display('report','City report',`<h3>${esc(state.city.name)}</h3><div class="result"><span><small>${town()?'Serials':'Residents'}</small><b>${town()?plan.rows.length:num(net.population)}</b></span><span><small>Connected sites</small><b>${net.routes.size} / ${net.targets.length}</b></span></div>
   <div class="stack">${Object.entries(crews).map(([k,a])=>{
     const reachable=[...net.routes.values()].filter(l=>l.some(v=>v.crew===k)).length;
-    return `<div class="row"><i style="color:${a.colour}">${icon(a.icon)}</i><b>${a.name}</b><div class="spacer"></div>${[...c].filter(t=>t===k).length} ${a.base}<small> · ${reachable} sites</small></div>`;
-  }).join('')}</div><p class="note">${readiness(state.city,net)}</p>
-  <p>Homes, towers and ports are exercise sites. Each needs a road to a crew building. A diagonal contact does not connect a road.</p>
+    return `<div class="row"><i style="color:${a.colour}">${icon(a.icon)}</i><b>${a.name}</b><div class="spacer"></div>${[...c].filter(t=>t===k).length} ${nameOf(k)}<small> · ${reachable} sites</small></div>`;
+  }).join('')}</div><p class="note">${town()?plan.issue||'All serials have a route and a feasible arrival time.':readiness(state.city,net)}</p>
+  <p>Exercise sites need a road to a crew building. Diagonal contact does not connect a road.</p>
   ${net.targets.some(i=>!net.routes.has(i))?button('find','Show disconnected site','pin'):''}
   ${button('dismiss','Return to map','','primary')}`);
 }
 function help(){
   display('help','How to play',`
+    ${town()?`<h3>Design the training town</h3>
+    <p>Tap a tool and place blocks. Connect them by road to EXCON for engineers, an aid post for medics or a motor pool for logistics. Find those under More. Tap the tool again to put it away.</p>
+    <p>Select a block to change its height or entrance. Select a street and tap settings to close it for the exercise, preview changes to travel times or add a covered walkway between opposite blocks.</p>
+    <h3>Plan the exercise</h3><p>Open Exercise plan. Each serial is one scheduled task. Use Add serial to select the activity, site and report deadline. Choose Same time to practise coordinating two teams.</p>
+    <h3>Rehearse together</h3><p>Invite up to five players. Let a player help edit by switching on Plan in the team list. Each base has one vehicle. Dispatch it, wait for arrival, then report before the deadline. Late reports tie up vehicles.</p>
+    <h3>Explore</h3><p>Drag to rotate, pinch or scroll to zoom. In Grid, drag to pan. In Street, drag to look and walk with the pad or WASD. The exercise town and all timings are fictional.</p>`:`
     <h3>Build your city</h3><p>Choose a tool and tap land. Drag to paint roads, forests or water. Roads become bridges over water. Select the tool again to put it away.</p>
     <h3>Explore the table</h3><p>Drag to rotate, pinch or scroll to zoom. Slide two fingers or right-drag to pan. In Street view, drag to look and move with the pad or WASD.</p>
     <h3>Direct a relief exercise</h3><p>Invite up to five players before starting. Place an HQ, hospital or depot on a road leading to homes, towers or a port. Choose waves or add calls yourself.</p>
     <h3>Work together</h3><p>Pick a numbered call and dispatch a crew before time runs out. Each facility sends one vehicle at a time. Returning crews need time, too. Your team has two shared airlifts for tight deadlines.</p>
-    <p class="note">Earn 100 points per response plus speed and streak bonuses. An airlift costs 25 points. A missed call breaks the streak.</p>
+    <p class="note">Earn 100 points per response plus speed and streak bonuses. An airlift costs 25 points. A missed call breaks the streak.</p>`}
     <div class="row">${button('sound','Sound')}${button('dismiss','Got it','','primary')}</div>`);soundIcon();
 }
 function connect(code,opts) {
@@ -361,7 +463,9 @@ function roster(){
     const role=p.host?'Director':p.crew?crews[p.crew].name:'All crews';
     const control=select?`<select aria-label="Crew for ${esc(p.name)}" data-seat="${p.id}"><option value="">All crews</option>${Object.entries(crews).map(([k,c])=>`<option value="${k}" ${p.crew===k?'selected':''}>${c.name}</option>`).join('')}</select>`:
       `<small>${p.id===room.id?'You · ':''}${role}</small>`;
-    return `<div class="row">${icon(p.host?'flag':'people')}<b>${esc(p.name)}</b>${control}</div>`;
+    const permit=select&&!state.game?button('permit','Plan','', 'permit',`aria-pressed="${p.planner}" aria-label="Let ${esc(p.name)} plan" data-id="${p.id}"`):'';
+    const confirmed=town()&&!state.game&&p.reviewed?'<small class="confirmed">✓ Briefed</small>':'';
+    return `<div class="row">${icon(p.host?'flag':'people')}<b>${esc(p.name)}${p.planner&&!select?'<small> · Planner</small>':''}${confirmed}</b>${permit}${control}</div>`;
   }).join('');
   if($('roster').dataset.last!==html){$('roster').innerHTML=html;$('roster').dataset.last=html}
   $('seats').textContent=state.people.filter(p=>!p.host).length+' / 5 players';
@@ -375,27 +479,126 @@ function openRoom(){
   display('room','Exercise room',`<div class="qr"><div id="qr"></div></div>
     <div class="row">${button('copy','Copy link','copy','primary')}${navigator.share?button('share','Share','export'):''}</div>
     <div class="between"><h3>Team</h3><small id="seats"></small></div><div class="members" id="roster"></div>
-    <p>${director()?'Assign crews here or let everyone handle any call. You can always dispatch all crews. Keep this tab open.':'The director controls the exercise. Your team shares crews and airlifts.'}</p>
+    <p>${director()?'Assign crews or leave everyone on all crews. Enable Plan beside a player to share editing. Only you can run the exercise. Keep this tab open.':'The director starts the exercise and can give you planning access.'}</p>
     <div class="row">${button('leave',director()?'Close room':'Leave room','','danger')}${button('dismiss','Back to city')}</div>`);
   const qr=inviteQR(inviteURL(room.code));qr.setAttribute('aria-label','Scan to join this exercise');
   $('qr').insertAdjacentHTML('afterend',`<div class="stack"><b class="roomCode">${room.code}</b><p>Scan or enter this code in Join room.</p></div>`);
   $('qr').replaceWith(qr);roster();
 }
 
+function viewButtons(){
+  $('grid').setAttribute('aria-pressed',String(!!scene.overhead&&!scene.walk));
+  $('table').setAttribute('aria-pressed',String(!scene.walk&&!scene.overhead));
+  $('street').setAttribute('aria-pressed',String(scene.walk));
+}
+function renderPlan(){
+  const visible=town()&&!state.game&&!scene.walk&&!picking&&planOpen;
+  body.classList.toggle('picking',picking);
+  const p=$('planner');
+  $('planButton').setAttribute('aria-expanded',String(visible));
+  p.hidden=!visible;body.classList.toggle('planning',visible);
+  const route=visible&&!tool?plan.rows[serial-1]:null;
+  const key=route?.best&&!route.problem?[route.n,route.crew,...route.best.route].join(':'):'';
+  if(key!==lastRoute){scene.route(key?route.best.route:null,key?crews[route.crew].colour:null);lastRoute=key}
+  if(!visible)return;
+  const id=[state.rev,serial,editable(),director(),state.city.name,plan.duration,plan.issue,JSON.stringify(state.city.plan),net.routes.size,net.targets.length].join('/');
+  if(id===lastPlan)return;
+  lastPlan=id;
+  const scroll=p.querySelector('.serialList')?.scrollTop||0;
+  p.innerHTML=planPanel(state.city,plan,serial,editable(),director(),net.routes.size,net.targets.length,!flat);
+  const list=p.querySelector('.serialList');
+  list.scrollTop=scroll;
+  const picked=p.querySelector('.chosen');
+  if(picked) {
+    if(picked.offsetTop<list.scrollTop)list.scrollTop=picked.offsetTop;
+    if(picked.offsetTop+picked.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=picked.offsetTop+picked.offsetHeight-list.clientHeight;
+  }
+}
+function selectSerial(n,centre=false){
+  const row=plan.rows[n-1];
+  if(!row||state.game)return;
+  planOpen=true;serial=serial===n&&!centre?0:n;
+  selectTool('');
+  if(centre)scene.centre(row.i);
+  if(!wide.matches)promptLine();
+}
+function showBrief(){
+  const player=director()?null:state.people.find(p=>p.id===room.id);
+  const top=modal.open&&sheet==='brief'?modal.querySelector('.content').scrollTop:0;
+  display('brief','Exercise briefing',briefing(state,plan,player));
+  modal.querySelector('.content').scrollTop=top;
+}
+function download(data,name){
+  const url=URL.createObjectURL(data),a=document.createElement('a');
+  a.href=url;a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function newSerial(index=state.city.plan.length,i=-1){
+  if(!editable()||!town()||state.game)return;
+  if(index>=maxSerials)return toast('This plan already has ten serials.',true);
+  const s=state.city.plan[index],crew=net.routes.get(i)?.[0]?.crew;
+  const preferred=({y:'muster',j:'transport',c:'aid',v:'inspect',u:'comms',s:'relay'})[state.city.cells[i]];
+  const task=preferred&&net.routes.get(i)?.some(v=>v.crew===tasks[preferred].crew)?preferred:
+    Object.keys(tasks).find(k=>tasks[k].crew===crew||(!crew&&net.available.has(tasks[k].crew)))||'muster';
+  editRev=state.rev;
+  draft={index,...(s||{task,i,gap:index?15:0,window:30,level:1})};
+  showDraft();
+}
+function proposed(){
+  const {index,...data}=draft,entries=state.city.plan.slice();
+  entries[index]=data;return entries;
+}
+function showDraft(){
+  const crew=tasks[draft.task].crew;
+  const choices=net.targets.filter(i=>targetOk(state.city.cells,net,i,crew));
+  let problem='';
+  if(!choices.length)problem='Connect a '+nameOf(crew)+' by road to at least one exercise site.';
+  if(valid(draft.i)){
+    if(!choices.includes(draft.i))choices.push(draft.i);
+    problem=programme({...state.city,plan:proposed()},net).rows[draft.index].problem;
+  }
+  display('serial',draft.index<state.city.plan.length?'Edit serial':'Add serial',serialForm(state.city,draft,choices,problem));
+}
+function saveEntries(entries,n,rev=state.rev){
+  if(!editable()||state.game)return;
+  modal.close();serial=n;planOpen=true;selectTool('');
+  send({type:'plan',plan:entries,rev});
+}
+function moveEntry(n,step) {
+  if(!editable()||n<1||n>plan.rows.length||n+step<1||n+step>plan.rows.length)return;
+  const entries=state.city.plan.slice(),a=n-1,b=n-1+step;
+  // Keep each slot's start time when swapping the activities within it.
+  const before=entries[a],after=entries[b];
+  entries[a]={...after,gap:before.gap};entries[b]={...before,gap:after.gap};
+  saveEntries(entries,n+step);
+}
+function pickSite(){
+  modal.close();selectTool('');picking=true;scene.setTool('event');
+  renderPlan();renderPins();showHelp();
+}
+function stopPick(){
+  selectTool('');showDraft();
+}
 function setupScreen(){
-  const ready=net.routes.size>0;
+  if(town()&&!state.game&&sheet!=='setup')setup.mode='plan';
+  if(!town()&&setup.mode==='plan')setup.mode='joint';
+  const planned=setup.mode==='plan',ready=planned?!plan.issue:net.routes.size>0;
+  const detail=planned?(plan.issue||`${plan.rows.length} serials · ${clock(plan.duration)}. Dispatch the section, then confirm the task when it arrives.`):
+    town()?(ready?'Crews will use connected training sites.':'Connect an exercise site to EXCON, an aid post or a motor pool.'):readiness(state.city,net);
   display('setup','Run exercise',`
-    <div class="between"><span class="tag">Military relief exercise</span><small>${room?state.people.length-1+' / 5 players':'Solo rehearsal'}</small></div>
-    <div class="stack" id="modes">${Object.entries(modes).map(([k,m])=>button('mode',`<span>${m.name}<small>${m.detail}</small></span>${icon('check')}`,({joint:'people',surge:'time',custom:'flag'})[k],'choice',`data-mode="${k}" aria-pressed="${k===setup.mode}"`)).join('')}</div>
-    <div class="label">Time limit<div class="seg">${durations.map(t=>button('duration',clock(t*1000),'','',`data-id="${t}" aria-pressed="${setup.duration===t}"`)).join('')}</div></div>
-    <div class="note ${ready?'':'warn'}">${readiness(state.city,net)}</div>
-    ${!room?'<p>Play solo or invite the team before you start. Each facility sends one crew. Your team shares two airlifts.</p>':''}
-    <div class="row">${!room?button('room','Invite','invite'):''}${ready?button('start','Start drill','play','primary'):button('dismiss','Keep building','hammer','primary')}</div>`);
+    <div class="between"><span class="tag">${town()?'Military exercise':'Military relief exercise'}</span><small>${room?state.people.length-1+' / 5 players':'Solo rehearsal'}</small></div>
+    <div class="stack" id="modes">${Object.entries(modes).filter(([k])=>town()||k!=='plan').map(([k,m])=>button('mode',`<span>${m.name}<small>${m.detail}</small></span>${icon('check')}`,({plan:'plan',joint:'people',surge:'time',custom:'flag'})[k],'choice',`data-mode="${k}" aria-pressed="${k===setup.mode}"`)).join('')}</div>
+    ${planned?'':`<div class="label">Time limit<div class="seg">${durations.map(t=>button('duration',clock(t*1000),'','',`data-id="${t}" aria-pressed="${setup.duration===t}"`)).join('')}</div></div>`}
+    <div class="note ${ready?'':'warn'}">${detail}</div>
+    ${planned&&room&&!state.game?reviews(state.people):''}
+    ${!room?'<p>Rehearse solo or invite the team before you start.</p>':''}
+    <div class="row">${!room?button('room','Invite','invite'):''}${ready?button('start',planned?'Start plan':'Start drill','play','primary'):button('dismiss','Keep building','hammer','primary')}</div>`);
 }
 function chooseEvent(){
   if(!director()||!state.game)return;
-  display('event','Add a call',`<p>Choose an exercise event, then tap a connected home, tower or port on the map.</p>
-    <div class="stack">${Object.entries(crews).map(([key,c])=>button('crew',`<span>${c.job}<small>${net.available.has(key)?c.name+' · '+c.base:'Connect a '+c.base+' first'}</small></span>${icon('right')}`,c.icon,'slot',`data-crew="${key}" ${net.available.has(key)?'':'disabled'}`)).join('')}</div>
+  display('event','Add a call',`<p>Pick an extra task, then tap a connected site. Extra calls complete on arrival.</p>
+    <div class="stack">${Object.entries(crews).map(([key,c])=>button('crew',`<span>${c.job}<small>${net.available.has(key)?c.name+' · '+nameOf(key):'Connect a '+nameOf(key)+' first'}</small></span>${icon('right')}`,c.icon,'slot',`data-crew="${key}" ${net.available.has(key)?'':'disabled'}`)).join('')}</div>
     <small>Pause the exercise to place several events before the team moves.</small>`);
 }
 function setEvent(key){
@@ -428,8 +631,8 @@ function summary() {
     jobs.set(c.trip.name,job);
   }
   display('summary','Exercise debrief',`<div class="between"><b>${modes[g.mode].name}</b><small>${esc(g.reason)} · ${clock(g.ms)}</small></div>
-    <div class="result"><span><small>Calls resolved</small><b>${done} / ${total}</b></span><span><small>Team points</small><b>${num(score(g))}</b></span></div>
-    <p>${total===0?'No calls issued. Use Add call to create your own incidents.':done===total?'All calls resolved. The team made every deadline.':(total-done)+' calls missed. Try a shorter road or a second crew building.'}</p>
+    <div class="result"><span><small>${g.program?'Serials reported':'Calls resolved'}</small><b>${g.program?g.calls.filter(c=>c.report).length:done} / ${g.program?.length||total}</b></span><span><small>Team points</small><b>${num(score(g))}</b></span></div>
+    ${g.program?afterAction(g):`<p>${total===0?'No calls issued. Use Add call to create your own incidents.':done===total?'All calls resolved. The team made every deadline.':(total-done)+' calls missed. Try a shorter road or a second crew building.'}</p>`}
     <div class="members">${[...jobs].sort((a,b)=>b[1].points-a[1].points).map(([name,j])=>`<div class="row"><b>${esc(name)}</b><small>${j.count} resolved</small>${j.points} pts</div>`).join('')}</div>
     ${director()?`<div class="row">${button('edit','Edit city','hammer')}${button('again','Run again','play','primary')}</div>`:'<p>Waiting for the director to set up the next exercise.</p>'}`);
 }
@@ -439,8 +642,9 @@ function panel(force=false) {
   if(!g){lastPanel='';p.replaceChildren();return}
   const calls=g.calls.filter(pending);
   const team=assignment();
-  if(!calls.some(c=>c.id===selected&&c.status==='open'&&(!team||team===c.crew))) {
-    const next=calls.find(c=>!c.trip&&(!team||c.crew===team))?.id||calls.find(c=>c.id===selected)?.id||calls[0]?.id||null;
+  const actionable=c=>(!c.trip||c.status==='arrived')&&(!team||team===c.crew);
+  if(!calls.some(c=>c.id===selected&&actionable(c))) {
+    const next=calls.find(actionable)?.id||calls.find(c=>c.id===selected)?.id||calls[0]?.id||null;
     if(selected!==next){selected=next;renderPins()}
   }
   const active=calls.find(c=>c.id===selected),t=ms(),end=g.phase==='ended',paused=g.phase==='paused';
@@ -448,45 +652,48 @@ function panel(force=false) {
   if(k!==lastPanel||force) {
     lastPanel=k;
     const who=director()?'Director':team?crews[team].name:'Player';
-    p.innerHTML=`<div class="between headline"><div><span class="tag">${who} · ${paused?'Paused':end?'Complete':g.mode==='custom'?'Live':'Wave '+Math.min(3,1+Math.floor(3*t/g.duration))+' / 3'}</span>
+    p.innerHTML=`<div class="between headline"><div><span class="tag">${who} · ${paused?'Paused':end?'Complete':g.program?'Serial '+g.next+' / '+g.program.length:g.mode==='custom'?'Live':'Wave '+Math.min(3,1+Math.floor(3*t/g.duration))+' / 3'}</span>
       <h3>${paused?'Paused':end?'Complete':team?crews[team].name:modes[g.mode].name}</h3></div>
       <b id="timer" class="${paused?'frozen':''}"></b>${mini('compact','down','Expand or collapse controls','id="compact"')}</div>
       <div class="meter"><i id="remaining"></i></div>
-      <div id="tally"><span><small>Resolved</small><b>${served(g)}/${g.calls.length}</b></span><span><small>Points</small><b>${num(score(g))}</b></span><span><small>Airlifts</small><b>${g.air}</b></span></div>
-      <h3 class="sectionTitle">${end?'Results':'Live calls'}</h3>
+      <div id="tally"><span><small>${g.program?'Reported':'Resolved'}</small><b>${g.program?g.calls.filter(c=>c.report).length:served(g)}/${g.program?.length||g.calls.length}</b></span><span><small>Points</small><b>${num(score(g))}</b></span><span><small>${g.program?'Missed':'Airlifts'}</small><b>${g.program?g.calls.filter(c=>c.status==='missed').length:g.air}</b></span></div>
+      <h3 class="sectionTitle">${end?'Results':g.program?'Active tasks':'Live calls'}</h3>
       ${end?button('debrief','View debrief','flag','primary'):''}
       <div id="calls">${calls.map(c=>{
         const crew=crews[c.crew];
-        return button('call',`<span class="num">${c.id}</span><span>${crew.job}<small>${address(c.i)} · ${c.trip?esc(c.trip.name)+' en route':crew.name}</small></span><time id="due${c.id}"></time>`,'','callTab',`aria-pressed="${c.id===selected}" data-id="${c.id}" style="--accent:${c.trip?'var(--mint)':crew.colour}"`)
+        return button('call',`<span class="num">${callNumber(c)}</span><span>${job(c)}<small>${siteLabel(c)} · ${c.status==='arrived'?'Awaiting report':c.trip?esc(c.trip.name)+' en route':crew.name}</small></span><time id="due${c.id}"></time>`,'','callTab',`aria-pressed="${c.id===selected}" data-id="${c.id}" style="--accent:${c.trip?'var(--mint)':crew.colour}"`)
       }).join('')}</div>
       <div id="dispatch"></div>
-      <div id="feed"><div class="tag">Exercise log</div>${g.calls.slice().reverse().slice(0,6).map(c=>`<div><b>${describe(c)}</b> · <span class="${c.status==='done'?'good':c.status==='missed'?'bad':''}">${c.status==='done'?esc(c.trip.name)+' +'+c.points:c.status==='missed'?'Missed':c.trip?esc(c.trip.name)+' sent':'New call'}</span></div>`).join('')||'Waiting for the first call.'}</div>
+      ${g.program&&!end&&g.program[g.next]?`<div class="nextTask">Up next · ${clock(g.program[g.next].at)}<b>${describe(g.program[g.next])}</b></div>`:''}
+      <div id="feed"><div class="tag">Exercise log</div>${g.calls.slice().reverse().slice(0,6).map(c=>`<div><b>${describe(c)}</b> · <span class="${c.status==='done'?'good':c.status==='missed'?'bad':''}">${c.status==='done'?esc(c.report?.name||c.trip.name)+' +'+c.points:c.status==='missed'?'Missed':c.status==='arrived'?'Arrived':c.trip?esc(c.trip.name)+' sent':'New call'}</span></div>`).join('')||'Waiting for the first call.'}</div>
       ${!director()?'':end?`<div class="row" id="admin">${button('edit','Edit city')}${button('again','Run again','','primary')}</div>`:`<div class="row" id="admin">${button('event','Add call','plus','outline')}${mini(paused?'resume':'pause',paused?'play':'pause',paused?'Resume':'Pause')}${mini('end','end','End exercise')}</div>`}`;
     const b=p.querySelector('.callTab[aria-pressed=true]');
     if(b&&b.parentNode.scrollWidth>b.parentNode.clientWidth)b.parentNode.scrollLeft=b.offsetLeft-b.parentNode.offsetLeft;
   }
   $('timer').textContent=clock(g.duration-t);
   $('remaining').style.width=(100-100*t/g.duration)+'%';
-  for(const c of calls)$('due'+c.id).textContent=clock((c.trip?.arrive??c.due)-t);
+  for(const c of calls)$('due'+c.id).textContent=clock((c.status==='sent'?c.trip.arrive+accessTime(c):c.due)-t);
   dispatch(g,active,t);
 }
 
 function dispatch(g,c,t) {
   if(g.phase==='ended')return;
   let html='';
-  if(c&&!c.trip&&g.phase==='live'&&assignment()&&assignment()!==c.crew){
+  if(c&&c.status!=='sent'&&g.phase==='live'&&assignment()&&assignment()!==c.crew){
     html=`<div class="waiting"><b>${crews[c.crew].name} needed</b>Waiting for a call for your crew.</div>`;
+  }else if(c?.status==='arrived'&&g.phase==='live'){
+    html=button('checkIn',tasks[c.task].report,'check','primary','data-id="'+c.id+'"');
   }else if(!c||c.trip||g.phase==='paused') {
     const next=g.schedule[g.next];
-    const title=g.phase==='paused'?'Clock paused':c?.trip?'Crew en route':next!=null?'Next call in '+clock(next-t):'Ready for a call';
+    const title=g.phase==='paused'?'Clock paused':c?.trip?(c.level>1&&t>=c.trip.arrive?'Going up to level '+c.level:'Crew en route'):next!=null?(g.program?'Next serial in ':'Next call in ')+clock(next-t):'Ready for a call';
     const detail=g.phase==='paused'?(director()?'Add calls or resume when ready.':'Waiting for the director to resume.'):
-      c?.trip?esc(c.trip.name)+' sent '+crews[c.crew].name.toLowerCase()+' to '+address(c.i):
-      next!=null?'Prepare to dispatch the next crew.':director()?'Choose Add call, then tap a site.':'The director will place a call on the map.';
+      c?.trip?esc(c.trip.name)+' sent '+crews[c.crew].name.toLowerCase()+' to '+address(c.i)+(c.task?'. Report on arrival.':''):
+      g.program?.[g.next]?describe(g.program[g.next]):next!=null?'Prepare to dispatch the next crew.':director()?'Choose Add call, then tap a site.':'The director will place a call on the map.';
     html=`<div class="waiting"><b>${title}</b>${detail}</div>`;
   }else{
     const o=options(g,net,c,t);
     const go=(air,error,time)=>button('dispatch',`<span>${icon(air?'air':'truck')}${air?'Airlift':'Dispatch'}</span><small>${error||Math.ceil(time/1000)+'s · '+(air?'−25 pts':crews[c.crew].name)}</small>`,'',air?'outline':'primary',`data-id="${c.id}" data-air="${air}" ${error?'disabled':''}`);
-    html=`<div class="row">${go(false,o.roadError,o.roadTime)}${go(true,o.airError,o.airTime)}</div>`;
+    html=`<div class="row">${go(false,o.roadError,o.roadTime+accessTime(c))}${g.program?'':go(true,o.airError,o.airTime)}</div>`;
   }
   if($('dispatch').dataset.last!==html){$('dispatch').innerHTML=html;$('dispatch').dataset.last=html}
 }
@@ -494,6 +701,40 @@ function action(b){
   const {do:cmd,id,crew,air,mode}=b.dataset;
   switch(cmd) {
     case 'cities': cities();break;
+    case 'previous':useCity(previousCity());break;
+    case 'plan':{
+      if(!town()||state.game)break;
+      planOpen=!planOpen;serial=0;selectTool('');
+      if(planOpen&&!wide.matches)promptLine();
+      break;
+    }
+    case 'brief':showBrief();break;
+    case 'serial':selectSerial(+id);break;
+    case 'walkSite':{
+      const site=plan.rows[+id-1];if(!site||flat)break;
+      serial=site.n;selectTool('');scene.street(true,site.i);break;
+    }
+    case 'locate':selectSerial(+id,true);break;
+    case 'earlier':case 'later':moveEntry(+id,cmd==='earlier'?-1:1);break;
+    case 'addSerial':newSerial();break;
+    case 'changeSerial':newSerial(+id-1);break;
+    case 'here':newSerial(state.city.plan.length,focus);break;
+    case 'pickSite':pickSite();break;
+    case 'stopPick':stopPick();break;
+    case 'keepSerial':if(valid(draft.i))saveEntries(proposed(),draft.index+1,editRev);break;
+    case 'deleteSerial':saveEntries(state.city.plan.filter((_,n)=>n!==draft.index),0,editRev);break;
+    case 'building':
+      editRev=state.rev;display('building',nameOf(state.city.cells[focus]),buildingForm(state.city,focus));break;
+    case 'keepBlock':{
+      const turn=+$('turn').value,floors=Number($('floors')?.value||0);
+      modal.close();send({type:'customise',rev:editRev,i:focus,turn,floors});break;
+    }
+    case 'keepStreet':{
+      const closed=$('access').value==='1',span=Number($('span')?.value||0);
+      modal.close();send({type:'street',rev:editRev,i:focus,closed,span});break;
+    }
+    case 'permit':send({type:'permit',id,planner:b.getAttribute('aria-pressed')!=='true'});break;
+    case 'ackBrief':send({type:'review',rev:state.rev,crew:assignment()});break;
     case 'dismiss':
       if(sheet==='connect'){leave(false);break}
       if(sheet==='join'&&!room)history.replaceState(null,'',location.pathname);
@@ -518,9 +759,16 @@ function action(b){
     }
     case 'export':{
       const city={...state.city,name:label($('newName').value)||state.city.name};
-      const url=URL.createObjectURL(new Blob([JSON.stringify(city)],{type:'application/json'}));
-      const a=document.createElement('a');a.href=url;a.download=city.name+'.sims.json';a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),4000);break;
+      download(new Blob([JSON.stringify(city)],{type:'application/json'}),city.name+'.sims.json');break;
+    }
+    case 'sheet':{
+      const {city,game}=state,review=sheet==='summary'&&game?.program;
+      const picture=exerciseSheet(city,plan,review?game:null);
+      picture.toBlob(blob=>{
+        if(blob)download(blob,city.name+(review?' - review':' - plan')+'.png');
+        else warning('Could not create sheet. Please try again.');
+        picture.width=picture.height=1;
+      });break;
     }
     case 'import':$('file').click();break;
     case 'report':report();break;
@@ -535,12 +783,19 @@ function action(b){
       if(inject)cancelEvent();else selectTool('');
       break;
     case 'in':case 'out':scene.zoom(cmd==='in'?1.28:1/1.28);break;
-    case 'reset':scene.home();break;
+    case 'reset':if(scene.overhead)scene.gridView();else scene.home();break;
     case 'north':scene.orbit.clear();scene.az=0;scene.dirty=true;break;
     case 'street':case 'visit':{
       const plot=focus;if(inject)cancelEvent();selectTool('');scene.street(true,plot);break;
     }
-    case 'table':if(scene.walk)scene.street(false);else scene.home();break;
+    case 'grid':
+      scene.gridView();viewButtons();showHelp();break;
+    case 'table':{
+      const restore=scene.walk&&!scene.overhead;
+      if(scene.walk)scene.street(false);
+      if(!restore){scene.overhead=false;scene.home();scene.setTool(scene.tool)}
+      viewButtons();showHelp();break;
+    }
     case 'inspect':if(!tool)inspect(+id);break;
     case 'join':joinForm();break;
     case 'enter':{
@@ -564,20 +819,24 @@ function action(b){
       else manual();
       break;
     }
-    case 'setup':setupScreen();break;
+    case 'setup':setup.mode=town()?'plan':'joint';setupScreen();break;
     case 'mode':case 'duration':{
-      if(cmd==='mode')setup.mode=mode;else setup.duration=+id;
+      if(cmd==='mode'){setup.mode=mode;setupScreen();break}else setup.duration=+id;
       for(const el of b.parentNode.querySelectorAll('button'))el.setAttribute('aria-pressed',String(el===b));
       break;
     }
-    case 'start':case 'again':modal.close();selectTool('');send({type:'start',...setup});break;
+    case 'start':case 'again':{
+      if(cmd==='again')setup={mode:state.game.mode,duration:state.game.duration/1000};
+      modal.close();selectTool('');send({type:'start',...setup});break;
+    }
     case 'edit':case 'pause':case 'resume':modal.close();send({type:cmd});break;
     case 'end':confirmBox('End this exercise?','Open calls will count as missed. Everyone will see the debrief.','End drill',()=>send({type:'end'}));break;
     case 'event':chooseEvent();break;
     case 'crew':setEvent(crew);break;
-    case 'site':if(inject)place([+id]);break;
+    case 'site':if(inject||picking)place([+id]);break;
     case 'call':selectCall(+id);break;
     case 'dispatch':send({type:'dispatch',id:+id,air:air==='true'});break;
+    case 'checkIn':send({type:'report',id:+id});break;
     case 'debrief':summary();break;
     case 'compact':$('director').classList.toggle('compact');break;
   }
@@ -585,25 +844,32 @@ function action(b){
 
 function boot() {
   modal.addEventListener('change',e=>{
+    if(sheet==='building'&&e.target.id==='access')$('impact').textContent=streetImpact(state.city,focus,e.target.value==='1');
     if(e.target.dataset.seat)send({type:'assign',id:e.target.dataset.seat,crew:e.target.value});
+    if(sheet==='serial'){
+      draft.task=$('activity').value;draft.gap=Number($('gap')?.value||0);
+      draft.window=Number($('reportWindow').value);
+      draft.level=draft.i===Number($('lot').value)?Number($('level')?.value||1):1;draft.i=Number($('lot').value);
+      const field=e.target.id;showDraft();$(field)?.focus({preventScroll:true});
+    }
   });
   for(const node of document.querySelectorAll('[data-icon]'))node.outerHTML=icon(node.dataset.icon);
   makeTools();header();soundIcon();
   scene=new Scene($('map'),{
-    act:place,outside:()=>{if(!state.game)selectTool('')},
-    ok:i=>inject?targetOk(state.city.cells,net,i,inject):placed(state.city.cells[i],tool)!==state.city.cells[i],
+    act:place,outside:()=>{if(!state.game&&!picking)selectTool('')},
+    ok:i=>picking||inject?targetOk(state.city.cells,net,i,picking?tasks[draft.task].crew:inject):placed(state.city.cells[i],tool)!==state.city.cells[i],
     inset:()=>body.classList.contains('building')&&!scene?.walk?$('tools').offsetHeight+21:0,
     position,travel,
     mode:on=>{
       body.classList.toggle('walk',on);$('stick').hidden=!on;
-      $('table').setAttribute('aria-pressed',String(!on));$('street').setAttribute('aria-pressed',String(on));showHelp();
+      viewButtons();showHelp();renderPlan();
     },
     flat:()=>{flat=true;$('view').hidden=true;toast('3D unavailable. Using a flat map.')},
     lost:value=>{$('loading').hidden=!value;$('loading').querySelector('b').textContent='Restoring 3D…';$('loading').querySelector('button').hidden=false}
   });
   narrow.addEventListener('change',()=>{
-    makeTools();thumbnails(document.querySelectorAll('[data-kind]'))(scene.renderer);scene.resize();
-    if(!scene.walk&&!inject)selectTool(tool);
+    makeTools();header();scene.resize();
+    if(!scene.walk&&!inject&&!picking)selectTool(tool);
   });
   $('file').onchange=async e=>{
     const file=e.target.files[0];e.target.value='';if(!file)return;
@@ -616,7 +882,7 @@ function boot() {
   document.addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b||b.disabled)return;
     if(b.dataset.kind){
-      if(!state.game&&director())selectTool(tool===b.dataset.kind?'':b.dataset.kind);
+      if(!state.game&&editable())selectTool(tool===b.dataset.kind?'':b.dataset.kind);
     }else action(b);
   });
   modal.addEventListener('cancel',e=>{e.preventDefault();action({dataset:{do:'dismiss'}})});
@@ -634,7 +900,7 @@ function boot() {
       return;
     }
     if(e.key==='Escape'){
-      if(scene.walk)scene.street(false);else if(inject)cancelEvent();else selectTool('');
+      if(scene.walk)scene.street(false);else if(inject)cancelEvent();else if(picking)stopPick();else selectTool('');
     }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&director()&&!state.game){
       e.preventDefault();send({type:e.shiftKey?'redo':'undo'});

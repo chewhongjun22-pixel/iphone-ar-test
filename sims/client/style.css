@@ -60,6 +60,8 @@ header .icon{width:39px}
 .glass,#info,#status,#hint{background:var(--deep);border:1px solid #b4d6f02e;box-shadow:var(--shadow);border-radius:14px}
 #meta,#camera{top:var(--pad);display:flex;flex-direction:column;gap:10px}
 #meta{left:calc(var(--sl) + var(--pad));align-items:flex-start}
+#meta,#camera{pointer-events:none}
+#meta>*,#camera>*{pointer-events:auto}
 .stats{padding:5px 2px}
 .stats button{padding:5px 13px;gap:10px;text-align:left}
 .stats i{color:#93d7ff}.stats button+button i{color:var(--mint)}
@@ -342,6 +344,8 @@ hr{margin:0;border:0;border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 #roster select{flex:none;min-height:36px;font:14px Geist,sans-serif;padding:5px;width:130px}
+.briefStatus,#roster b .confirmed{color:var(--mint);overflow-wrap:anywhere}
+.briefStatus small,#roster b .confirmed{display:block;text-align:left;font-size:12px}
 #roster b{overflow-wrap:anywhere;min-width:0}
 #pins .target{
  position:absolute;top:0;left:0;margin:-9px;width:18px;height:18px;min-height:0;
@@ -359,3 +363,170 @@ hr{margin:0;border:0;border-top:1px solid var(--line)}
 .travelling{position:absolute;top:0;left:0;z-index:5;display:grid;place-items:center;width:24px;height:24px;margin:-12px;border:2px solid #f5fbff;color:#10202b;border-radius:50%;background:var(--accent);box-shadow:0 2px 5px #06192896,0 0 0 3px #18384d55;will-change:transform}
 .travelling i svg{width:15px;height:15px;stroke-width:2.3}
 @media(max-width:600px){.travelling{width:20px;height:20px;margin:-10px;border-width:1px}.travelling i svg{width:13px;height:13px}}
+
+
+/* The programme shares the table with the editor. The whole panel can
+   fold away and the map always owns its own unobstructed pointer area. */
+body.town{
+ --base:#111d20;--panel:#1c2a2b;--deep:#101e21f0;--mint:#92edc5;--soft:#a3b9bd;--line:#cde6e528;
+ --ink:#f3f9f8;--shadow:0 7px 18px #07171229,0 1px 4px #07171230
+}
+.town header{background:#111c20;border-bottom-color:#ccdcd425}
+.town #field{background:#3b4a35;container-type:inline-size}
+.town .glass,.town #tools .glass{background:#102023f5;border-radius:12px}
+.town #tools button{border-radius:8px}
+.town .stats,.guest #history,body.planning #hint:not(:has(button)),body.picking :is(#tools,#history,#planButton){display:none}
+.town.planning #planButton{display:none}
+body.picking{--dock:0px}
+.town #tools [aria-pressed=true],.town #view [aria-pressed=true]{background:#304b44;color:#eefff6}
+.town #view{left:auto;right:calc(var(--pad) + var(--sr));bottom:calc(var(--sb) + var(--pad))}
+.town #view button{min-height:40px;padding:0 10px}
+.town #view #grid svg{height:16px;width:16px}
+.town #meta{gap:8px}
+#axis{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#axis span{position:absolute;display:grid;place-items:center;top:0;left:0;margin:-8px;width:16px;height:16px;border-radius:3px;font:10px var(--mono);color:#e8f9f2;background:#10201eee}
+.town #planButton{gap:9px;color:var(--ink);padding:0 11px;min-height:44px;font-size:14px;border:1px solid #b4d6f035}
+.town #planButton i,.town #planButton[aria-expanded=true]{color:var(--mint)}
+#serialCount{display:grid;place-items:center;border-radius:6px;font:13px var(--mono);min-width:22px;height:22px;background:#87fdd625}
+#serialCount.warn{color:var(--orange);background:#ffa65022}
+.town #history{border-radius:10px}
+.town #meta .stats{display:none}
+.town #north{background:#122122e8}
+.town .pin.station{font:14px var(--mono);background:#101e20ed;color:#fff;border:2px solid var(--accent);border-radius:50%;width:29px;height:29px;margin:-39px 0 0 -14.5px}
+.pin.station:after{border-top-color:var(--accent);bottom:-8px}
+.town .pin.station.selected,.pin.call.arrived{outline:2px solid white;outline-offset:3px;color:#101e20;background:var(--accent);z-index:3}
+.town #pins .target{pointer-events:auto;min-height:0;width:21px;height:21px;margin:-10.5px;font-size:17px}
+.town #pins .target:after{content:"";position:absolute;inset:-5px}
+.town #pins .target:hover{background:white;z-index:2}
+.town #tools #extra{display:grid;grid-template-columns:repeat(3,1fr)}
+.town #info span{max-width:200px}
+#planner{
+ width:clamp(315px,24.5vw,372px);padding:19px calc(17px + var(--sr)) calc(19px + var(--sb)) 17px;
+ background:#111d20;border-left:1px solid #ceded823;
+ display:flex;flex-direction:column;gap:15px;overflow:auto;scrollbar-width:thin
+}
+.planHead .tag{color:var(--mint);font-size:10.5px;margin-bottom:4px}
+.planHead h2{font-size:24px}
+.planHead .icon{background:#c6eeea0e}
+.pstats,.pstats span,.pstats button{display:flex;align-items:center}
+.pstats{justify-content:space-between;gap:5px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:7px 0}
+.pstats span,.pstats button{gap:5px;font-size:12px;white-space:nowrap;font-weight:500;color:#c6dbd8}
+.pstats button{min-height:32px;color:var(--mint);padding:0 5px}
+.pstats i svg{height:15px;width:15px}
+#planner .warn{padding:10px 12px;background:#df8c2017;border-left:2px solid #e6a34e;border-radius:3px;color:#ffdcaa}
+.serialList{overflow:auto;scrollbar-width:thin;position:relative;min-height:110px;flex:1}
+.serialList:empty{display:none}
+.serial{position:relative}
+.serial:before{content:'';position:absolute;top:0;bottom:0;left:22px;width:1px;background:#daeae641}
+.serial:first-child:before{top:32px}.serial:last-child:before{height:32px;bottom:auto}
+.serial:only-child:before{display:none}
+.serialSelect{width:100%;text-align:left;padding:13px 7px 13px 8px;position:relative;gap:12px;min-height:68px;border-radius:7px}
+.serialSelect[aria-expanded=true]{color:white;background:#c8ede509;border-color:var(--line);border-bottom:0;border-radius:8px 8px 0 0}
+.serial:not(.chosen)+.serial:not(.chosen) .serialSelect:before{content:'';position:absolute;right:6px;top:0;left:47px;height:1px;background:#c6eeea13}
+.stationNo{width:27px;height:27px;flex:none;display:grid;place-items:center;border-radius:50%;background:#162529;border:1.5px solid var(--accent);color:var(--accent);font:13px var(--mono)}
+.chosen .stationNo{background:var(--accent);color:#102226}
+.taskName{flex:1;display:grid;gap:3px;font-size:14px;line-height:1.35;white-space:normal}
+.taskName small{font-size:11.5px}
+.serialSelect time{font:12px var(--mono);color:#bbd2cf}
+.invalid .taskName,.invalid time{color:var(--orange)}
+.serialDetail{padding:0 9px 10px 47px;border-radius:0 0 8px 8px;background:#c8ede509;border:1px solid var(--line);border-top:0}
+.serialDetail p{font-size:12px;margin:0 0 9px}
+.serialDetail .row{gap:4px;flex-wrap:wrap}.serialDetail button{padding:0 7px;font-size:13px;min-height:36px}
+.serialDetail button.icon{width:36px;background:#d8eddf0c}.serialDetail button i svg{width:16px;height:16px}
+.emptyPlan{margin:auto 0;padding:12px 18px;text-align:center}
+.emptyPlan i svg{color:var(--mint);width:38px;height:38px;margin-bottom:9px}
+.emptyPlan p{font-size:14px;margin-top:8px}
+.plannerActions{display:grid;grid-template-columns:1fr;gap:5px}
+.plannerActions button{font-size:14px}
+.plannerActions .outline{color:var(--mint);border-color:#94efc773;min-height:45px}
+.plannerActions i svg{height:17px;width:17px}
+.plannerNote{font-size:12px;line-height:1.55;color:#9eb0b1;border-top:1px solid var(--line);padding-top:13px}
+.timing{align-items:flex-end}.timing label{font-size:12px}.timing select{font-size:14px}
+.content .lotRow label:nth-child(2){flex:0 0 86px}
+.content .lotRow label{min-width:0}
+.briefList{display:grid;gap:0}.briefList>div{padding:12px 0;display:flex;gap:14px;align-items:baseline;border-top:1px solid var(--line)}
+.briefList time{color:var(--mint);font:12px var(--mono)}.briefList span{display:grid;gap:4px;overflow-wrap:anywhere}
+.briefList.debrief time{min-width:54px}.briefList time.no{color:var(--orange)}
+#roster .permit{flex:none;padding:4px 9px;min-height:35px;font-size:13px;border:1px solid var(--line);color:var(--soft)}
+#roster .permit[aria-pressed=true]{background:#89ffcc1e;color:var(--mint);border-color:var(--mint)}
+.town #director{background:#101d21}
+#director .nextTask{display:grid;gap:3px;font-size:12px;color:var(--soft)}
+#director .nextTask b{color:var(--ink);font-size:14px}
+#dispatch [data-do=checkIn]{font-size:15px;height:54px;width:100%}
+@container (max-width:1280px){
+ .town #view span{display:none}
+ .town #view button{width:42px;padding:0}
+}
+@container (max-width:1150px){
+ .town #view{bottom:calc(var(--sb) + var(--pad) + var(--dock) + 12px)}
+ .town #tools button{width:clamp(55px,9cqw,74px);font-size:12px}
+ .town #info,.town #hint{max-width:calc(100% - 318px)}
+}
+@container (max-width:720px){
+ .town #tools button{width:clamp(43px,9.4cqw,62px);font-size:11px}
+ .town #view button{width:37px}
+ .town #info,.town #hint{max-width:calc(100% - 157px);left:10px;transform:none}
+ .town #info{font-size:12px;gap:4px;padding:6px 8px}
+ .town #info span{font-size:12px}
+ .town #info span small{font-size:11px;line-height:1.28}
+ .town #info button{width:33px}
+ .town #info:has([data-do=building]){max-width:calc(100% - 20px)}
+ .town #info:not([hidden]):has([data-do=building])~#status{top:65px}
+}
+@media(max-width:1099px),(max-height:579px){
+ .town.planning #tools{display:none}
+ .town.planning{--dock:0px}
+ #planner{padding:12px calc(12px + var(--sr)) calc(12px + var(--sb)) 12px;gap:9px}
+ .planHead h2{font-size:20px}.planHead .tag,.plannerNote{display:none}
+ .plannerActions{display:flex;gap:5px}.plannerActions>*{flex:1;padding:0 6px}
+ .serialSelect{min-height:56px;padding-top:8px;padding-bottom:8px}
+ .pstats{padding:1px 0}
+}
+@media(max-width:760px) and (orientation:portrait),(max-width:540px) and (min-height:520px){
+ .town #city span{max-width:clamp(92px,calc(100vw - 215px),255px)}
+ .town.planning main{flex-direction:column}
+ #planner{width:100%;max-height:45dvh;min-height:min(44dvh,340px);border:0;border-top:1px solid var(--line);padding-top:8px;gap:6px}
+ #planner .planHead h2{font-size:17px}
+ #planner .planHead button{width:37px;min-height:35px}
+ #planner .pstats{position:absolute;top:0;visibility:hidden}
+ #planner .serialList{min-height:86px}
+ #planner .serialSelect{min-height:54px}
+ .town.planning #meta,.town.planning #camera #north,.town.planning #view,#director .nextTask{display:none}
+ .town #tools button{width:min(69px,calc((100vw - 34px) / 6));font-size:10.5px}
+ .town #tools #extra{grid-template-columns:repeat(3,1fr)}
+ .town #tools #extra button{width:min(84px,24vw);font-size:12px}
+ .town #tools #extra:has([data-kind]){grid-template-columns:repeat(3,1fr)}
+ .town #planButton{min-height:42px;gap:6px;font-size:13px}
+ .town #meta .glass{border-radius:10px}
+ .town #view{right:8px;bottom:calc(var(--sb) + var(--dock) + 14px)}
+ .town .pin.station{width:24px;height:24px;font-size:12px;margin:-32px 0 0 -12px}
+ .town #pins .target{width:16px;height:16px;margin:-8px;font-size:12px}
+ .town #hint:has(button){max-width:calc(100% - 18px)}
+ #roster select{width:107px;font-size:13px}
+ #roster .row{gap:6px;font-size:13px}
+ #roster .row:has(.permit)>i{display:none}
+}
+@media(max-height:530px){
+ #planner{width:clamp(230px,40vw,310px);padding-top:6px}
+ #planner .plannerActions button{font-size:12px;padding:0 3px;gap:4px}
+ #planner .plannerActions button i{display:none}
+ #planner .pstats,#director .nextTask{display:none}
+ #planner .planHead h2{font-size:17px}
+ #planner .planHead button{min-height:32px}
+ .town #view{bottom:calc(var(--sb) + 7px + var(--dock))}
+ .town #tools button{font-size:10px}
+ .town #tools #extra{grid-template-columns:repeat(4,1fr)}
+ .town #tools #extra button{width:63px}
+ .town #info{bottom:calc(15px + var(--dock))}
+}
+@media(max-width:720px),(max-height:530px){
+ .town.extra :is(#camera,#view){display:none}
+ .town #field:has(#info:not([hidden])) #view{display:none}
+ .town #info:not([hidden]){max-width:calc(100% - 20px)}
+ .town #field:has(#grid[aria-pressed=true]) #north{display:none}
+ .town #field:has(#grid[aria-pressed=true]) #camera .glass{flex-direction:row}
+ .town #field:has(#grid[aria-pressed=true]) #camera [data-do=reset]:before{display:none}
+}
+@media(max-width:339px){
+ .town #field:has(#grid[aria-pressed=true]) #camera button.icon{width:36px}
+}

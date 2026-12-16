@@ -1,5 +1,8 @@
 // Minimal line glyphs share a 24-unit grid throughout the control surface.
 const paths={
+ grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18m6-18v18',
+ plan:'M8 5H5v16h14V5h-3M9 3h6v4H9zM8 12h1m3 0h4m-8 5h1m3 0h4',
+ move:'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
  down:'M6 9l6 6 6-6',up:'M6 15l6-6 6 6',right:'M9 6l6 6-6 6',
  plus:'M5 12h14M12 5v14',minus:'M5 12h14',close:'M5 5l14 14M5 19L19 5',
  check:'M4 12l5 5L20 6',settings:'M3 6h10m4 0h4M3 12h4m4 0h10M3 18h9m4 0h5M13 4v4m-6 2v4m9 2v4',
@@ -43,4 +46,7 @@ const paths={
 export function icon(key){
   return `<i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${paths[key]||paths.box}"${key==='play'||key==='end'?' fill="currentColor"':''}/></svg></i>`;
 }
-export const art={r:'road',h:'house',t:'city',p:'tree',f:'tree',m:'medic',q:'flag',d:'box',k:'box',l:'city','~':'water','.':'table',x:'erase'};
+export const art={r:'road',h:'house',t:'city',p:'tree',f:'tree',m:'medic',q:'flag',d:'box',k:'box',l:'city','~':'water','.':'table',x:'erase',a:'city',u:'city',j:'truck',y:'grid',c:'house',s:'house',v:'box',o:'grid'};
+export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+export const button=(action,text,glyph='',cls='outline',extra='')=>`<button type="button" class="${cls}" data-do="${action}" ${extra}>${glyph?icon(glyph):''}${text}</button>`;
+export const mini=(action,glyph,title,extra='')=>button(action,'',glyph,'icon',`aria-label="${title}" title="${title}" ${extra}`);

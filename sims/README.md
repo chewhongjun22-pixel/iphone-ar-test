@@ -1,19 +1,34 @@
 # Skyport Sims
 
-[Open the sandbox](https://chewhongjun.com/sims/). A director builds a fictional harbour city and runs a cooperative military disaster-relief exercise for up to five players. It also works as a private rehearsal with the director controlling all crews.
+[Open Skyport Sims](https://chewhongjun.com/sims/) to design a fictional military exercise town, run a private rehearsal, or host up to five players on a shared table.
 
-## Run a session
+## First exercise
 
-1. Open **Port Haven** in the top bar to select another layout. Choose **Open coast** or **Blank grid** to start fresh. Save a named copy before switching cities. You can also export and import a `.sims.json` layout.
-2. Pick a tool and tap a plot. Drag to paint roads, forest, meadow, water or clear. Roads across water become bridges. Put a home, tower or port next to a road and connect the road to an HQ, hospital or depot. The connected count opens a city report.
-3. Drag to orbit, pinch or scroll to zoom, and move two fingers or right-drag to slide the map. Use **Street** for a first-person view and the pad, arrow keys or WASD to walk. **Table** returns to your previous angle.
-4. Select **Invite**, or tap the people icon on a phone. Share the QR, link or six-character code with your players. They can also use **Join room**. Assign players to crews in the room panel, or leave them on **All crews**. The director can always cover a missing crew.
-5. Choose **Run exercise**. Joint relief and Rapid response schedule three waves. Director-led starts with an empty call list. Use **Add call**, choose a crew and tap a highlighted site. Pause to prepare several at once. Everyone sees the same calls, routes, scores and debrief.
-6. Dispatch a crew before the deadline. A truck follows a shortest connected road path from an available facility. It stays busy until it returns. Two shared airlifts can cover urgent trips. Each completed call gives 100 points plus up to 50 for speed and 40 for a streak. Airlifts cost 25 points. A missed call resets the streak. Choose **End exercise** to count outstanding calls as missed, review the result and edit the city or run another drill.
+Open **Seraya Training Town → Run exercise → Town exercise → Start plan**. Dispatch Logistics to the muster point. When the team arrives, **Confirm headcount**. Follow the other four numbered tasks through to the after-action review. The clock uses compressed game time.
+
+## Plan a town
+
+1. **Pick a layout.** The city name in the top bar opens the city menu. Seraya has five scheduled tasks. Banyan Estate pairs six tasks into three simultaneous starts. Open training ground starts with a clearing in the forest. Save a named copy before changing layouts if you want to keep several designs.
+2. **Build.** Drag a road. Put a training site and a crew base next to connected roads. Find exercise control (EXCON), the aid post and the motor pool under **More**. Each provides a vehicle for Engineers, Medics or Logistics respectively. Tap the active tool again to put it away.
+3. **Configure.** Select a building and tap settings. Change the facing or the storey count on a mid-rise, high-rise, school or shop row. Select a road to see what a closure would do to the schedule. Opposite blocks can share a covered pedestrian link. Vehicles still follow the roads. On desktop the director can undo with Ctrl/Cmd Z and redo with Ctrl/Cmd Shift Z.
+4. **Inspect.** Drag to orbit, pinch or scroll to zoom, and move two fingers or right-drag to pan. Grid gives a north-up, addressed view. Drag the grid to slide it. Street opens an exterior view. Look by dragging and walk with the pad, arrow keys or WASD. Table returns to the model.
+5. **Build the running order.** Each serial is a scheduled team task. Use the plus button on a site or **Exercise plan → Add serial**. Set its activity, plot, floor, start gap and deadline. Use **Same time** to run tasks in parallel. Select a serial to preview the route, inspect the street, edit the task or reorder it. Moving an activity keeps the slot times. Up to ten serials can run in one exercise.
+6. **Review.** The plan checks site and floor availability, road access, overlapping site bookings and vehicle return times. Changes can temporarily invalidate a plan. Repair the highlighted issue before starting. **View briefing → Save briefing image** produces an addressed PNG map and running order. The exercise review also exports a PNG. These images omit player names, codes and room credentials.
+
+## Run a shared exercise
+
+- Open **Invite** or the people icon. Share the QR, link or six-character code. The director can assign a crew and enable **Plan** for selected players. Co-planners can change the layout, streets and serials. The director controls shared undo, saved cities and the exercise clock.
+- Players open **Exercise plan → View briefing → I’ve read the plan**. The room shows who has reviewed this revision. Editing the town or schedule clears acknowledgements. Reassigning a player clears that player's acknowledgement. The director can start without waiting.
+- Dispatch each available crew and report when it arrives at its assigned floor. A vehicle remains committed through the report and return trip. If a report is late the team misses that serial. Extra calls from the director complete on arrival. Pause to prepare changes to the live call list. End the run to review the outcome, then edit and rehearse again.
+- **Other cities** preserves the original harbour layouts, bridges and relief drills. Joint relief and Rapid response schedule three waves. Director-led starts empty. In these modes shared airlifts can cover two urgent trips. A completed task gives 100 points plus speed and streak bonuses. A missed call resets the streak.
+
+## Architectural reference
+
+[Public photos at CNA](https://www.channelnewsasia.com/singapore/safti-city-mindef-ng-eng-hen-training-soldiers-wartime-simulation-5000446) and [MINDEF’s public overview](https://www.mindef.gov.sg/news-and-events/latest-releases/19mar25_fs/) informed the material palette and building types. The layout, geometry, lettering, foliage and surface textures are original. No source photos are shipped or loaded at runtime. The towns are fictional exterior models with simplified travel and floor timings.
 
 ## Storage and scope
 
-- The current layout and up to 16 named copies live in the browser's local storage. Use export to move a layout between devices. Import validates the name and 21 by 17 tile grid. Files contain no room details. A private rehearsal resets on reload.
+- The current layout and up to 16 named copies live in the browser's local storage. Use export to move a layout between devices. Import validates the name, 21 by 17 grid, building and road options, and serials. A legacy autosave is available under **Previous city**. Files contain no room details. A private rehearsal resets on reload.
 - The isolated `skyport-sims` Worker owns only `/sims` and `/sims/*`. It has a separate SQLite-backed Durable Object namespace. No changes to the AR or C3 deployments, asset lists, service workers or room schemas are needed.
 - Live rooms store the city, history, exercise state, chosen names, role assignments and per-seat resume secrets. Only the invitation code is in the URL. Keep the director tab open. A disconnect pauses play and reloading the same tab restores the director's controls. A player place is held for 45 seconds after a connection loss. Close the room to discard live state. Idle rooms expire after about six hours.
 - This is a game on fictional terrain. No real-world location, camera, operational data, accounts or third-party asset services are required.
@@ -27,15 +42,20 @@ node sims/build.mjs
 npm test
 wrangler dev --config sims/wrangler.jsonc --local --ip 127.0.0.1 --port 8857
 node sims/check-room.mjs http://127.0.0.1:8857
+node sims/check-plan.mjs http://127.0.0.1:8857 4
+node sims/check-plan.mjs http://127.0.0.1:8857 6
+node sims/check-planner-ui.mjs http://127.0.0.1:8857 smoke-out/sims/planner
+node sims/check-planner-ui.mjs http://127.0.0.1:8857 smoke-out/sims/planner-phone webkit phone
 node sims/check-ui.mjs http://127.0.0.1:8857 smoke-out/sims/desktop
 node sims/check-ui.mjs http://127.0.0.1:8857 smoke-out/sims/phone webkit phone
 wrangler deploy --config sims/wrangler.jsonc --dry-run
 ```
 
-The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT_MODULE` to a local module URL if `playwright-core` is installed outside the repo. Both checks use newly generated rooms and close them after normal completion. The Worker serves a release ID and player count at `/sims/status`. Build again after making changes, then deploy the isolated config with `wrangler deploy --config sims/wrangler.jsonc`.
+The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT_MODULE` to a local module URL if `playwright-core` is installed outside the repo. The checks use newly generated rooms and close them after normal completion. The Worker serves a release ID and player count at `/sims/status`. Build again after making changes, then deploy the isolated config with `wrangler deploy --config sims/wrangler.jsonc`.
 
 ## Implementation
 
 - `client/city.js` owns map presets, tile validation and street routing. `client/engine.js` runs identical timed rules on the host in private practice and on the server in live rooms. Actor checks, crew contention and scoring are authoritative in the room.
-- `client/model.js` and `client/scene.js` draw original instanced buildings, vehicles and island terrain. Motion interpolates from the shared exercise clock. WebKit uses Baylight's separate presentation surface. A 2D plan supports building and dispatch without WebGL.
+- `client/planner.js` and `client/sheet.js` present the plan, briefing and review.
+- `client/model.js`, `client/town.js` and `client/scene.js` draw instanced buildings, vehicles and terrain. Motion interpolates from the shared exercise clock. WebKit uses Baylight's separate presentation surface. A 2D plan supports building and dispatch without WebGL.
 - `build.mjs` copies an explicit browser allowlist into `.build`. It reuses Skyport's existing orbit controls and invitation QR encoder, Three.js r170 under MIT, and the Baylight Geist fonts under the SIL Open Font License. Both upstream license files ship with the game.

@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#101d28">
-  <title>Skyport Sims · City sandbox</title>
-  <meta name="description" content="Build a miniature harbour city, invite your team and direct a live relief exercise.">
+  <title>Skyport Sims · Exercise planner</title>
+  <meta name="description" content="Design a fictional training town, rehearse your exercise with a team and review how each station went.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='9' fill='%230d1b26'/%3E%3Cpath fill='%2366ebcd' d='M5 25V15l7-4v18zm11 6V7l7-4v32zm11-1V17l7-4v13z'/%3E%3C/svg%3E">
   <link rel="preload" href="./Geist-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./style.css">
   <link rel="modulepreload" href="./three.module.js">
   <link rel="modulepreload" href="./model.js">
   <link rel="modulepreload" href="./scene.js">
+  <link rel="modulepreload" href="./town.js">
   <link rel="modulepreload" href="./engine.js">
   <link rel="modulepreload" href="./city.js">
   <script type="module" src="./app.js"></script>
@@ -22,7 +23,7 @@
     <svg viewBox="0 0 40 40" fill="none" aria-hidden="true"><path fill="#5ce2c5" d="M2 24V13l8-4v20zm12 7V6l8-4v34zm12 2V16l8-4v17z"/><path fill="#c1fff0" d="M14 6l8-4 8 4-8 4zm12 10 8-4 5 2.5-8 4z"/><path fill="#2aa590" d="M22 10l8-4v4l-6 3v21.8L22 36zm9 8.5 8-4v12L31 31z"/></svg>
     <span>Skyport <b>Sims</b></span>
   </div>
-  <button id="city" data-do="cities" aria-label="City menu" title="Cities and saved layouts"><span id="cityName">Port Haven</span><i data-icon="down"></i></button>
+  <button id="city" data-do="cities" aria-label="City menu" title="Cities and saved layouts"><span id="cityName">Seraya Training Town</span><i data-icon="down"></i></button>
   <div class="spacer"></div>
   <button id="help" class="plain icon" data-do="help" aria-label="How to play" title="How to play"><i data-icon="help"></i></button>
   <button id="sound" class="plain icon" data-do="sound" aria-label="Toggle sound"></button>
@@ -33,8 +34,10 @@
 <main>
   <section id="field" aria-label="City">
     <canvas id="map" tabindex="0" aria-label="City table. Drag to rotate, pinch or scroll to zoom. Select a building then tap a plot."></canvas>
+    <div id="axis" hidden aria-hidden="true"></div>
     <div id="pins"></div>
     <div id="meta" class="float">
+      <button id="planButton" class="glass" data-do="plan" aria-controls="planner" aria-expanded="false" hidden><i data-icon="plan"></i>Exercise plan<b id="serialCount"></b></button>
       <div class="stats glass">
         <button data-do="report" title="City population"><i data-icon="people"></i><span><small>Population</small><b id="population">—</b></span></button>
         <button data-do="report" title="Sites connected to crews"><i data-icon="network"></i><span><small>Connected</small><b id="connected">—</b></span></button>
@@ -59,15 +62,17 @@
       <div class="glass" id="extra" role="group" aria-label="More tools" hidden></div>
     </div>
     <div id="view" class="float glass">
-      <button id="table" data-do="table" aria-pressed="true" aria-label="Table view"><i data-icon="table"></i><span>Table</span></button>
-      <button id="street" data-do="street" aria-pressed="false" aria-label="Street view"><i data-icon="street"></i><span>Street</span></button>
+      <button id="table" data-do="table" aria-pressed="true" aria-label="Table view" title="Table view"><i data-icon="table"></i><span>Table</span></button>
+      <button id="grid" data-do="grid" aria-pressed="false" aria-label="Overhead editing view" title="Overhead editing view" hidden><i data-icon="grid"></i><span>Grid</span></button>
+      <button id="street" data-do="street" aria-pressed="false" aria-label="Street view" title="Street view"><i data-icon="street"></i><span>Street</span></button>
     </div>
     <div id="info" class="float" hidden></div>
     <div id="stick" class="float" hidden role="button" aria-label="Drag to walk"><div></div></div>
     <div id="hint" class="float" hidden></div>
     <div id="status" class="float" role="status" aria-live="polite" hidden></div>
-    <div id="loading"><div class="loader"></div><b>Assembling your city…</b><button data-do="reload" hidden>Reload</button></div>
+    <div id="loading"><div class="loader"></div><b>Preparing the table…</b><button data-do="reload" hidden>Reload</button></div>
   </section>
+  <aside id="planner" aria-label="Exercise plan" hidden></aside>
   <aside id="director" aria-label="Exercise control" hidden></aside>
 </main>
 <dialog id="modal" aria-labelledby="modalTitle"></dialog>

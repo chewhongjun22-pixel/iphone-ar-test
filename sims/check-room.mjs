@@ -17,7 +17,7 @@ async function join(fields) {
   const socket=new WebSocket(u);
   const p={socket,errors:[],frame:null,id:null,act(action){socket.send(JSON.stringify({type:'action',action}))}};
   members.push(p);
-  socket.onopen=()=>socket.send(JSON.stringify({type:'join',v:1,...fields}));
+  socket.onopen=()=>socket.send(JSON.stringify({type:'join',v:2,...fields}));
   socket.onerror=()=>p.errors.push('Connection error');
   socket.onmessage=e=>{
     const m=JSON.parse(e.data);

@@ -1,9 +1,9 @@
 import {DurableObject} from 'cloudflare:workers';
-import {Board,crews} from './client/engine.js';
+import {Board,crews,programme} from './client/engine.js';
 import {label} from './client/city.js';
 import release from './.build/sims/version.json';
 
-const CAP=5, TTL=6*3600_000, V=1;
+const CAP=5, TTL=6*3600_000, V=2;
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'";
 const refuse=(status,text)=>new Response(text,{status,headers:{'Cache-Control':'no-store'}});
 export default {
@@ -104,7 +104,9 @@ export class ExerciseTable extends DurableObject {
   }
   publish() {
     if(!this.board)return;
-    const people=this.seats.filter(a=>this.seated(a.id)).map(({id,name,host,crew})=>({id,name,host,crew:crew||''}));
+    const people=this.seats.filter(a=>this.seated(a.id)).map(({id,name,host,crew,planner,reviewRev})=>({
+      id,name,host,crew:crew||'',planner:!!planner,reviewed:!host&&reviewRev===this.board.rev
+    }));
     const message=JSON.stringify({type:'frame',now:Date.now(),people,...this.board.snapshot()});
     for(const [ws,a] of this.sockets)if(a.id)send(ws,message);
   }
@@ -164,13 +166,30 @@ export class ExerciseTable extends DurableObject {
     }
     let changed=this.board.tick(now);
     try{
-      if(m.type==='action'&&m.action?.type==='assign'){
+      if(m.type==='action'&&m.action?.type==='review'){
+        // One acknowledgement per player and revision. A new town edit or
+        // assignment requires a new review. This is advisory for the host.
+        const {rev,crew}=m.action;
+        if(actor.host||this.board.game||this.board.city.theme!=='town')throw Error('Open the player briefing before the exercise.');
+        if(rev!==this.board.rev||crew!==(actor.crew||''))throw Error('Review the updated briefing first.');
+        if(actor.reviewRev!==rev){
+          if(programme(this.board.city,this.board.net).issue)throw Error('The plan still has unresolved issues.');
+          actor.reviewRev=rev;changed=true;
+        }
+      }
+      else if(m.type==='action'&&m.action?.type==='permit'){
+        const {id,planner}=m.action;
+        const seat=this.seats.find(s=>s.id===id&&!s.host);
+        if(!actor.host||!seat||typeof planner!=='boolean')throw Error('Only the director can appoint planners.');
+        if(!!seat.planner!==planner){seat.planner=planner;changed=true}
+      }
+      else if(m.type==='action'&&m.action?.type==='assign'){
         const {id,crew}=m.action;
         const seat=this.seats.find(s=>s.id===id&&!s.host);
         if(!actor.host||!seat||typeof crew!=='string'||(crew&&!Object.hasOwn(crews,crew)))
           throw Error('Only the director can assign a player to a crew.');
         if((seat.crew||'')!==crew){
-          seat.crew=crew;changed=true;
+          seat.crew=crew;delete seat.reviewRev;changed=true;
         }
       }
       else if(m.type==='action')changed=this.board.act(m.action,actor,now)||changed;

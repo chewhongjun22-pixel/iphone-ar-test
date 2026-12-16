@@ -58,6 +58,21 @@ async function aim(p,k){
 try{
   const p=await page(mobile?phone:desktop);
   await p.goto(url);await ready(p);
+  assert.equal(await text(p,'#cityName'),starter(4).name);
+  // Existing harbour users see the new town without losing their draft,
+  // even when the first town edit resaves the active layout.
+  const prior={...starter(1),name:'Harbour draft'},saved={...starter(0),name:'Old harbour'};
+  await p.evaluate(([draft,city])=>{
+    localStorage.setItem('sims.draft',JSON.stringify(draft));
+    localStorage.setItem('sims.cities',JSON.stringify([city]));
+  },[prior,saved]);
+  await p.reload();await ready(p);
+  assert.equal(await text(p,'#cityName'),starter(4).name);
+  await hit(p,'#city');await hit(p,'previous');await hit(p,'confirm');
+  await p.reload();await ready(p);
+  assert.equal(await text(p,'#cityName'),prior.name);
+  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('sims.cities'))),[saved]);
+  await hit(p,'#city');await hit(p,'[data-do="preset"][data-id="0"]');await hit(p,'confirm');
   await shot(p,'start');
   assert.equal(await text(p,'#connected'),'53 / 53');
   await hit(p,'#city');await p.fill('#newName','North Islands');await hit(p,'save');
@@ -129,7 +144,7 @@ try{
   await hit(p,'#modal [data-do="edit"]');await state(p,'#run');
   await hit(p,'#invite');await hit(p,'leave');await hit(p,'confirm');
   await state(q,'#run');
-  assert.equal(await text(q,'#cityName'),'Port Haven');
+  assert.equal(await text(q,'#cityName'),starter(4).name);
   assert.equal(await text(p,'#cityName'),'North Islands');
   assert.deepEqual(errors,[]);
   console.log('PASS',safari?'WebKit':'Chromium',mobile?'phone':'desktop','director, player, assigned crew, custom call, dispatch, reload, debrief and leave.');

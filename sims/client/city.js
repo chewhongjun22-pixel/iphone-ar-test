@@ -1,15 +1,23 @@
-// A city file is just a name and a row-major tile string. No executable content,
-// camera position, transient exercise state or multiplayer credentials.
+// Only authored terrain, building options and exercise serials go in a city
+// file. Never pass through room credentials, player names or live results.
 export const W = 21, H = 17, N = W * H, CX = W >> 1, CZ = H >> 1;
 export const tiles = {
   '.': 'Meadow', '~': 'Water', f: 'Woodland', r: 'Road', b: 'Bridge',
   h: 'Homes', t: 'Towers', p: 'Park', m: 'Hospital', d: 'Depot', q: 'HQ',
-  l: 'Lighthouse', k: 'Port', x: 'Clear'
+  l: 'Lighthouse', k: 'Port', x: 'Clear', a:'Block', u:'High-rise',
+  s:'Shops', j:'Station', y:'Square', c:'School', v:'Hall', o:'Atrium', w:'Closed road'
 };
-export const palette = ['r','h','t','p','m','d','q','k','f','.','~','l','x'];
+export const townTools=['r','a','u','s','j','c','y','v','o','q','m','d','f','.','x'];
+export const palette = [...new Set(['r','h','t','p','m','d','q','k','f','.','~','l','x',...townTools])];
+export const townNames={q:'EXCON',m:'Aid post',d:'Motor pool',a:'Mid-rise',s:'Shop row',j:'Rail stop',y:'Muster'};
+export const titleOf=(city,k)=>city.theme==='town'&&townNames[k]||tiles[k];
+export const townSite=k=>['a','u','s','j','y','c','v','o'].includes(k);
 export const road = c => c === 'r' || c === 'b';
+// A road closed for the exercise keeps its physical surface and entrances.
+// Only drivable edges are included in the crew graph.
+export const paved = c => road(c) || c==='w';
 export const sea = c => c === '~' || c === 'b';
-export const venue = c => c === 'h' || c === 't' || c === 'k';
+export const venue = c => c === 'h' || c === 't' || c === 'k' || townSite(c);
 export const facility = c => c === 'q' || c === 'm' || c === 'd';
 export const valid = i => Number.isInteger(i) && i >= 0 && i < N;
 export const xOf = i => i % W - CX;
@@ -25,8 +33,82 @@ export function adjacent(i) {
 }
 export function readCity(value) {
   const name=label(value?.name), cells=value?.cells;
-  if (!name || typeof cells!=='string' || cells.length!==N || !/^[.~frbhtpmdqlk]+$/.test(cells)) throw Error('Choose a valid Sims city file.');
+  if (!name || typeof cells!=='string' || cells.length!==N || !/^[.~frbhtpmdqlkausjycvow]+$/.test(cells)) throw Error('Choose a valid Sims city file.');
+  if(value.theme==='town') {
+    const plan=cleanPlan(value.plan??[]),mods=value.mods??'0'.repeat(N);
+    if(!/^[.frausjycvomdqw]+$/.test(cells)||typeof mods!=='string'||mods.length!==N||
+      [...mods].some((v,i)=>!validBlock(cells[i],v)))throw Error('Invalid training town layout.');
+    return {name,cells,theme:'town',plan,mods};
+  }
+  if(value.theme!=null||/[ausjycvow]/.test(cells))throw Error('Unknown city type.');
   return {name,cells};
+}
+
+export const tasks={
+  muster:{name:'Section muster',crew:'d',report:'Confirm headcount'},
+  comms:{name:'Radio check',crew:'q',report:'Confirm contact'},
+  aid:{name:'Medical handover',crew:'m',report:'Confirm handover'},
+  inspect:{name:'Site inspection',crew:'q',report:'Sign off site'},
+  transport:{name:'Transport drill',crew:'d',report:'Confirm boarding'},
+  relay:{name:'First aid drill',crew:'m',report:'Report ready'}
+};
+export const intervals=[0,10,15,20,30,45,60], windows=[20,30,45,60,90], maxSerials=10;
+export function cleanPlan(plan) {
+  if(!Array.isArray(plan)||plan.length>maxSerials)throw Error('Choose up to ten exercise serials.');
+  return Array.from(plan,(s,n)=>{
+    if(!valid(s?.i)||typeof s.task!=='string'||!Object.hasOwn(tasks,s.task)||
+      !intervals.includes(s.gap)||!windows.includes(s.window))throw Error('Invalid exercise serial.');
+    const level=s.level??1;
+    if(!Number.isInteger(level)||level<1||level>12)throw Error('Invalid training level.');
+    return {i:s.i,task:s.task,gap:n?s.gap:0,window:s.window,level};
+  });
+}
+// One character per lot keeps the entire customised town small enough
+// for a single room message. Zero means the auto-facing, standard building.
+const codes='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
+export const adjustable=k=>k==='a'||k==='u'||k==='s'||k==='c';
+const limits={a:[3,6],u:[7,12],s:[2,3],c:[2,5]};
+export const floorRange=k=>limits[k]||[0,0];
+function validBlock(k,v) {
+  if(paved(k))return v==='0'||v==='1'||v==='2';
+  const n=codes.indexOf(v),f=n>>2,[min,max]=floorRange(k);
+  return v==='0'||(n>=0&&(townSite(k)||facility(k))&&(!f||f>=min&&f<=max));
+}
+// Two opposing blocks can be joined by a covered walkway. Store the
+// preference so editing the adjoining buildings never leaves a floating span.
+export function walkwayAxis(city,i) {
+  if(!paved(city.cells[i]))return -1;
+  const x=i%W,z=Math.floor(i/W),canJoin=j=>adjustable(city.cells[j]);
+  if(canJoin(at(x,z-1))&&canJoin(at(x,z+1)))return 0;
+  if(canJoin(at(x-1,z))&&canJoin(at(x+1,z)))return 1;
+  return -1;
+}
+export function walkway(city,i) {
+  const choice=city.mods?.[i]||'0';
+  if(choice==='1'||choice==='0'&&(i%3===2||i%4===0&&i!==180))return -1;
+  return walkwayAxis(city,i);
+}
+export function streetEdit(city,i,closed,span) {
+  if(city.theme!=='town'||!valid(i)||!paved(city.cells[i])||typeof closed!=='boolean'||![0,1,2].includes(span))
+    throw Error('Select a road and a valid street setting.');
+  if(span===2&&walkwayAxis(city,i)<0&&city.mods[i]!=='2')throw Error('Place blocks on both sides first.');
+  return {...city,cells:city.cells.slice(0,i)+(closed?'w':'r')+city.cells.slice(i+1),
+    mods:city.mods.slice(0,i)+span+city.mods.slice(i+1)};
+}
+export function block(city,i) {
+  const n=codes.indexOf(city.mods?.[i]||'0'),k=city.cells[i];
+  const floors=(n>>2)||({a:4+i%2,u:9+i%4,s:2,c:3,m:2,d:1,q:3,o:2})[k]||1;
+  return {turn:n&3,floors};
+}
+export function levels(city,i) {
+  return adjustable(city.cells[i])||city.cells[i]==='o'?block(city,i).floors:1;
+}
+export function customise(city,i,turn,floors) {
+  const v=codes[floors*4+turn];
+  if(city.theme!=='town'||!valid(i)||!(townSite(city.cells[i])||facility(city.cells[i]))||
+    !Number.isInteger(turn)||turn<0||turn>3||!Number.isInteger(floors)||!validBlock(city.cells[i],v))
+    throw Error('Check the block and floor count.');
+  return {...city,mods:city.mods.slice(0,i)+v+city.mods.slice(i+1)};
 }
 export function seed(n) {
   let a=n|0;
@@ -53,17 +135,23 @@ export function placed(before,kind) {
   return sea(before)?before:kind;
 }
 export function paint(city,kind,indices) {
-  if (!palette.includes(kind) || !Array.isArray(indices) || indices.length>N || !indices.every(valid)) throw Error('Invalid building or location.');
+  if (!palette.includes(kind) || !(city.theme==='town'?townTools.includes(kind):!townSite(kind)) ||
+      !Array.isArray(indices) || indices.length>N || !indices.every(valid)) throw Error('Invalid building or location.');
   const board=[...city.cells];
   for(const i of indices) board[i]=placed(board[i],kind);
+  if(city.theme==='town')return {...city,cells:board.join(''),mods:board.map((k,i)=>k===city.cells[i]?city.mods[i]:'0').join('')};
   return {...city,cells:board.join('')};
 }
 export const presets = [
   ['Port Haven','Harbour city with two bridges'],
   ['Greenbank','River valley with a single crossing'],
   ['Open coast','Empty island for a custom city'],
-  ['Blank grid','Flat land from edge to edge']
+  ['Blank grid','Flat land from edge to edge'],
+  ['Seraya Training Town','Urban exercise · rail stop, school and housing'],
+  ['Open training ground','Build an exercise town from scratch'],
+  ['Banyan Estate','Two sections working in parallel']
 ];
+export const trainingTown=4;
 export function starter(id=0) {
   const rnd=seed(193+id), board=Array(N).fill('~');
   const put=(x,z,c)=>{const i=at(x,z);if(i>=0)board[i]=c};
@@ -76,6 +164,48 @@ export function starter(id=0) {
   }
   function ring(x,z,u,v) {
     roadLine(x,z,u,z); roadLine(x,v,u,v); roadLine(x,z,x,v); roadLine(u,z,u,v);
+  }
+  if(id>=trainingTown) {
+    // Invented, deliberately modular precincts. This is not the footprint
+    // of an existing facility. Each lot represents roughly 24 metres.
+    board.fill('.');
+    for(let z=0;z<H;z++)for(let x=0;x<W;x++) {
+      const edge=Math.min(x,z,W-x-1,H-z-1);
+      if(edge<1||edge===1&&rnd()<.79||edge===2&&rnd()<.33)put(x,z,'f');
+    }
+    const plan=[];
+    const station=(x,z,task,gap,window=30,level=1)=>plan.push({i:at(x,z),task,gap,window,level});
+    const row=(x,z,line)=>[...line].forEach((k,j)=>put(x+j,z,k));
+    if(id===4) {
+      ring(3,4,17,12);
+      roadLine(3,8,17,8);roadLine(8,4,8,12);roadLine(13,4,13,12);
+      roadLine(6,12,6,15);roadLine(13,2,13,4);
+      row(4,3,'cs..aa..v');row(14,3,'ss.a');
+      row(4,5,'caoa');row(9,5,'uoau');row(14,5,'voj');
+      row(4,6,'a..a');row(9,6,'a..u');row(14,6,'s.j');
+      row(4,7,'..ss');row(9,7,'aoaa');row(14,7,'s.v');
+      row(4,9,'qs.s');row(9,9,'aoua');row(14,9,'scc');
+      row(4,10,'..fy');row(9,10,'a..s');row(14,10,'s.v');
+      row(4,11,'vv..');row(9,11,'s..m');row(14,11,'.ss');
+      row(7,13,'dvy');row(13,13,'a.ss');
+      put(2,9,'m');put(18,6,'d');
+      station(7,10,'muster',0);station(9,5,'comms',15,30,6);
+      station(15,9,'aid',15,30,2);station(16,6,'transport',15);station(4,5,'inspect',15);
+    }
+    if(id===6) {
+      ring(4,3,16,13);roadLine(10,3,10,13);roadLine(4,7,16,7);roadLine(4,10,16,10);
+      row(5,4,'uaoaa');row(11,4,'cocvj');
+      row(5,5,'a...u');row(11,5,'s...j');
+      row(5,6,'a.ssu');row(11,6,'s.aau');
+      row(5,8,'q..yy');row(11,8,'s.ssm');
+      row(5,9,'aas..');row(11,9,'s...d');
+      row(5,11,'cs..a');row(11,11,'u.aas');
+      row(5,12,'v..ss');row(11,12,'av.ss');
+      station(5,4,'comms',0,30,4);station(15,5,'transport',0);
+      station(6,11,'relay',20);station(11,11,'inspect',0,30,5);
+      station(9,8,'muster',20);station(13,4,'aid',0,45);
+    }
+    return readCity({name:presets[id][0],cells:board.join(''),theme:'town',plan});
   }
   if(id===3) board.fill('.');
   if(id===2){

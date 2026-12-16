@@ -1,6 +1,6 @@
 // Shared rules for private rehearsal and live rooms. All times are elapsed
 // exercise milliseconds. A paused clock never consumes a response deadline.
-import {address,network,paint,readCity,seed,valid,venue,xOf,zOf,tiles,label} from './city.js';
+import {address,network,paint,readCity,seed,valid,venue,xOf,zOf,tiles,label,tasks,cleanPlan,customise,streetEdit,titleOf,levels} from './city.js';
 
 export const crews={
   q:{name:'Engineers',job:'Clear debris',base:'HQ',colour:'#ffb550',icon:'wrench'},
@@ -8,6 +8,7 @@ export const crews={
   d:{name:'Logistics',job:'Deliver supplies',base:'Depot',colour:'#70c5ff',icon:'box'}
 };
 export const modes={
+  plan:{name:'Town exercise',detail:'Run the stations and timings on your exercise plan.',window:30000,count:0},
   joint:{name:'Joint relief',detail:'Coordinate crews through three waves of calls.',window:36000,count:3},
   surge:{name:'Rapid response',detail:'Shorter deadlines and more calls at once.',window:23000,count:5},
   custom:{name:'Director-led',detail:'You place every call and set the pace.',window:45000,count:0}
@@ -15,7 +16,8 @@ export const modes={
 export const durations=[90,180,300];
 export const required='Build homes, a tower or a port. Connect it by road to an HQ, hospital or depot.';
 export const score=g=>g.calls.reduce((v,c)=>v+(c.points||0),0);
-export const pending=c=>c.status==='open'||c.status==='sent';
+export const pending=c=>c.status==='open'||c.status==='sent'||c.status==='arrived';
+export const job=c=>c.task?tasks[c.task].name:crews[c.crew].job;
 export const served=g=>g.calls.filter(c=>c.status==='done').length;
 export const clock=ms=>{const n=Math.ceil(Math.max(0,ms)/1000);return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')};
 export function elapsed(g,now) {
@@ -26,6 +28,40 @@ export function flightTime(origin,dest) {
 }
 export function driveTime(route) {
   return Math.round(2200+(route.length-1)*640);
+}
+// Compressed game time for the section to reach its assigned floor.
+// The vehicle stays outside while the team goes up and checks in.
+export const accessTime=s=>Math.max(0,(s.level||1)-1)*1300;
+// The plan stays editable if a street or building is removed. Validate at
+// start against the *actual* map, including competing requests for a crew.
+// Reserve only the fastest feasible round trip. A delay during play still
+// matters, since a vehicle waits for the player's report before returning.
+export function programme(city,net=network(city.cells)) {
+  const rows=[],free=new Map();
+  let at=0,duration=0;
+  for(const [index,s] of (city.plan||[]).entries()){
+    const {i,task}=s,{crew}=tasks[task],n=index+1;
+    at+=s.gap*1000;
+    const due=at+s.window*1000;
+    duration=Math.max(duration,due);
+    const paths=(net.routes.get(i)||[]).filter(p=>p.crew===crew);
+    const choices=paths.map(p=>{
+      const depart=Math.max(at,free.get(p.from)||0),time=driveTime(p.route);
+      return {...p,depart,time,arrive:depart+time+accessTime(s)};
+    }).sort((a,b)=>a.arrive-b.arrive);
+    const best=choices[0];
+    const problem=!venue(city.cells[i])?'Replace the missing site or move this serial.':
+      s.level>levels(city,i)?'Level '+s.level+' is unavailable. Change the floor or restore the block.':
+      rows.some(r=>r.i===i&&r.due>at)?'This site is already booked. Move it or start later.':
+      !best?'Connect by road to '+titleOf(city,crew)+'.':
+      best.arrive>=due?'Allow more time or move the crew base closer.':'';
+    if(!problem)free.set(best.from,best.arrive+Math.max(1400,Math.ceil(best.time*.62)));
+    rows.push({...s,n,crew,at,due,problem,best});
+  }
+  const bad=rows.find(s=>s.problem);
+  const issue=!rows.length?'Add a serial to your exercise plan.':
+    bad?'Serial '+bad.n+' · '+address(bad.i)+' — '+bad.problem:'';
+  return {rows,issue,duration};
 }
 export function options(g,net,call,t) {
   const occupied=new Set(g.calls.filter(c=>c.trip && !c.trip.air && c.trip.back>t).map(c=>c.trip.from));
@@ -38,18 +74,23 @@ export function options(g,net,call,t) {
   const airBusy=g.calls.some(c=>c.trip?.air && c.trip.back>t);
   return {
     route,roadTime,airFrom,airTime,
-    roadError:!route?'Crew busy':roadTime>remaining?'Too late by road':'',
+    roadError:!route?'Crew busy':(call.task?roadTime+accessTime(call)>=remaining:roadTime>remaining)?'Too late by road':'',
     airError:!g.air?'No flights left':airBusy?'Returning':airTime>remaining?'Too late to fly':''
   };
 }
 function check(condition,message) {if(!condition)throw Error(message)}
-function addCall(g,net,i,crew,t,manual=false) {
-  check(valid(i) && typeof crew==='string' && Object.hasOwn(crews,crew) && net.routes.get(i)?.some(r=>r.crew===crew),'Choose a connected home, tower or port.');
+function addCall(g,net,i,crew,t,manual=false,serial=null) {
+  check(valid(i) && typeof crew==='string' && Object.hasOwn(crews,crew) && net.routes.get(i)?.some(r=>r.crew===crew),'Choose a connected exercise site.');
   check(!g.calls.some(c=>c.i===i && pending(c)),'This site already has a call.');
-  check(g.calls.filter(pending).length<8,'Resolve a call before adding more.');
-  check(g.calls.length<40,'This exercise has reached 40 calls.');
-  check(g.duration-t>=6000,'There is too little time left for another call.');
-  g.calls.push({id:g.calls.length+1,crew,i,start:t,due:Math.min(g.duration,t+modes[g.mode].window),status:'open',manual});
+  if(manual&&g.program)check(!g.program.slice(g.next).some(s=>s.i===i),'Reserved for a later serial.');
+  if(!serial) {
+    check(g.calls.filter(pending).length<8,'Resolve a call before adding more.');
+    check(g.calls.length+(g.program?g.program.length-g.next:0)<40,'This exercise has reached 40 calls.');
+    check(g.duration-t>=6000,'There is too little time left for another call.');
+  }
+  const c={id:g.calls.length+1,crew,i,start:t,due:Math.min(g.duration,t+modes[g.mode].window),status:'open',manual};
+  if(serial)Object.assign(c,{task:serial.task,serial:serial.n,due:serial.due,level:serial.level});
+  g.calls.push(c);
 }
 function waves(mode,duration) {
   const count=modes[mode].count;
@@ -58,7 +99,14 @@ function waves(mode,duration) {
     out.push(Math.round(step*i+Math.min(6200,(step-19000)/Math.max(count-1,1))*j));
   return out;
 }
-function start(net,action,now) {
+function start(city,net,action,now) {
+  if(action.mode==='plan') {
+    const {rows,issue,duration}=programme(city,net);
+    check(!issue,issue);
+    return {phase:'live',mode:'plan',duration,ms:0,since:now,air:0,streak:0,
+      schedule:rows.map(r=>r.at),next:0,calls:[],
+      program:rows.map(({n,at,due,crew,task,i,level})=>({n,at,due,crew,task,i,level}))};
+  }
   check(net.routes.size>0,required);
   check(typeof action.mode==='string' && Object.hasOwn(modes,action.mode) && durations.includes(action.duration),'Choose an exercise and duration.');
   const duration=action.duration*1000;
@@ -67,7 +115,28 @@ function start(net,action,now) {
 }
 function end(g,t,reason) {
   g.phase='ended';g.ms=t;g.reason=reason;
-  for(const c of g.calls)if(pending(c))c.status='missed';
+  for(const c of g.calls)if(pending(c))miss(c,t);
+}
+function releaseCrew(call,t) {
+  const tr=call.trip;
+  tr.leave=t;tr.back=t+Math.max(1400,Math.ceil((tr.arrive-tr.depart)*.62));
+}
+function miss(c,t) {
+  if(c.task){
+    c.reason=c.status==='arrived'?'No report':c.trip?'Still travelling':'Not sent';
+    if(c.trip)releaseCrew(c,t);
+  }
+  c.status='missed';
+}
+function complete(g,call,at) {
+  call.status='done';
+  g.streak++;
+  const bonus=Math.min(50,Math.floor((call.due-at)/500));
+  call.points=100+Math.max(0,bonus)+Math.min(40,(g.streak-1)*5)-(call.trip.air?25:0);
+}
+function finishIfDone(g,t) {
+  if(g.phase==='live'&&g.mode!=='custom'&&g.next===g.schedule.length&&!g.calls.some(pending))
+    end(g,t,g.program?'Programme complete':'Waves complete');
 }
 // Resolve in chronological order so a sleeping tab and a continuously
 // running host produce the same results when they reach the same instant.
@@ -78,19 +147,21 @@ function advance(g,net,t) {
     const limit=Math.min(next,g.duration);
     let at=limit,call;
     for(const c of g.calls) if(pending(c)) {
-      const due=c.trip?.arrive??c.due;
+      const due=c.status==='sent'?c.trip.arrive+accessTime(c):c.due;
       if(due<=at){call=c;at=due}
     }
     if(at>t)break;
     changed=true;
     if(call) {
-      if(call.trip) {
-        call.status='done';
-        g.streak++;
-        const bonus=Math.min(50,Math.floor((call.due-at)/500));
-        call.points=100+Math.max(0,bonus)+Math.min(40,(g.streak-1)*5)-(call.trip.air?25:0);
-      } else {call.status='missed';g.streak=0}
+      if(call.status==='sent'){
+        if(call.task)call.status='arrived';
+        else complete(g,call,at);
+      }else {miss(call,at);g.streak=0}
     }else if(at===g.duration)end(g,t,'Time up');
+    else if(g.program) {
+      const serial=g.program[g.next++];
+      addCall(g,net,serial.i,serial.crew,at,false,serial);
+    }
     else {
       const keys=[...net.available];
       const crew=keys[g.next%keys.length],r=seed(276098+g.next*397);
@@ -100,8 +171,7 @@ function advance(g,net,t) {
       if(choices.length && g.calls.filter(pending).length<8 && g.calls.length<40)
         addCall(g,net,choices[Math.floor(r()*choices.length)],crew,at);
     }
-    if (g.phase==='live' && g.mode!=='custom' && g.next===g.schedule.length && !g.calls.some(pending))
-      end(g,at,'Waves complete');
+    finishIfDone(g,at);
   }
   return changed;
 }
@@ -131,9 +201,17 @@ export class Board {
   }
   act(a,actor,now) {
     check(a && typeof a.type==='string','Choose an action.');
-    check(actor.host || a.type==='dispatch','Only the director can do that.');
+    check(actor.host || ['dispatch','report'].includes(a.type) ||
+      (actor.planner&&['paint','customise','street','plan'].includes(a.type)),'Only the director can do that.');
     const g=this.game,t=g?elapsed(g,now):0;
-    if(a.type==='dispatch'){
+    if(a.type==='report'){
+      check(g?.phase==='live','The director must start or resume first.');
+      const call=g.calls.find(c=>c.id===a.id);
+      check(call?.status==='arrived'&&t<call.due,'Wait for a crew to arrive at an active station.');
+      check(actor.host||!actor.crew||actor.crew===call.crew,'This report needs a different crew.');
+      call.report={at:t,user:actor.id,name:label(actor.name,16)||'Director'};
+      releaseCrew(call,t);complete(g,call,t);finishIfDone(g,t);
+    }else if(a.type==='dispatch'){
       check(g?.phase==='live','The director must start or resume first.');
       const call=g.calls.find(c=>c.id===a.id);
       check(call?.status==='open','This call is already taken or closed.');
@@ -147,9 +225,10 @@ export class Board {
       call.status='sent';
       call.trip={from,air,depart:t,arrive,back:arrive+Math.max(1400,(arrive-t)*.62),
         user:actor.id,name:label(actor.name,16)||'Director',route:air?[from,call.i]:opt.route.route};
+      if(call.task)releaseCrew(call,call.due);
     } else if(a.type==='start'){
       check(!g || g.phase==='ended','An exercise is already running.');
-      this.game=start(this.net,a,now);
+      this.game=start(this.city,this.net,a,now);
       advance(this.game,this.net,0);
     } else if(a.type==='edit'){
       check(g?.phase==='ended','Finish the exercise first.');
@@ -171,6 +250,13 @@ export class Board {
       let next;
       switch(a.type){
         case 'paint': next=paint(this.city,a.kind,a.indices); break;
+        case 'customise':case 'street':case 'plan':{
+          check(this.city.theme==='town','Open a training town first.');
+          check(a.rev===this.rev,'The shared plan changed. Check the new layout and try again.');
+          if(a.type==='street')next=streetEdit(this.city,a.i,a.closed,a.span);
+          else next=a.type==='plan'?{...this.city,plan:cleanPlan(a.plan)}:customise(this.city,a.i,a.turn,a.floors);
+          break;
+        }
         case 'rename':next=readCity({...this.city,name:a.name});break;
         case 'load':next=readCity(a.city);break;
         case 'undo':case 'redo':{
@@ -181,7 +267,7 @@ export class Board {
         }
         default:throw Error('Unknown action.');
       }
-      if(next.cells===this.city.cells && next.name===this.city.name)return false;
+      if(JSON.stringify(next)===JSON.stringify(this.city))return false;
       if(!['undo','redo'].includes(a.type)) {
         this.undo.push(this.city);
         if(this.undo.length>48)this.undo.shift();
@@ -194,5 +280,6 @@ export class Board {
     return true;
   }
 }
-export const describe = c=>crews[c.crew].job+' · '+address(c.i);
+export const siteLabel=c=>address(c.i)+(c.level>1?' L'+c.level:'');
+export const describe = c=>job(c)+' · '+siteLabel(c);
 export const targetOk=(cells,net,i,crew)=>valid(i)&&venue(cells[i])&&!!net.routes.get(i)?.some(v=>v.crew===crew);

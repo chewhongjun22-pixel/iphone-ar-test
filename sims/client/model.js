@@ -28,17 +28,28 @@ export class Kit {
   }
   box(...args){this.add(0,...args)}
   post(x,y,z,w,h,c){this.add(4,x,y,z,w,h,w,c)}
-  group(shadows=true) {
-    const out=new T.Group();
+  group(shadows=true,surface=material) {
+    const out=new T.Group(),paints=new Map();
     this.shapes.forEach((a,k)=>{
       if(!a.length)return;
-      const m=new T.InstancedMesh(solids[k],material,a.length/10);
+      const m=new T.InstancedMesh(solids[k],surface,a.length/10);
+      m.userData.primitive=k;
       for(let i=0;i<a.length;i+=10) {
-        mat.position.set(a[i],a[i+1],a[i+2]);
-        mat.scale.set(a[i+3],a[i+4],a[i+5]);
-        mat.rotation.set(a[i+8],a[i+7],a[i+9],'YXZ');
-        mat.updateMatrix();m.setMatrixAt(i/10,mat.matrix);
-        m.setColorAt(i/10,colour.setHex(a[i+6]));
+        if(!a[i+8]&&!a[i+9]){
+          // Most of the scene is yaw-only. Write scaled basis vectors
+          // directly instead of composing a quaternion for each window.
+          const c=Math.cos(a[i+7]),s=Math.sin(a[i+7]),w=a[i+3],d=a[i+5];
+          mat.matrix.set(c*w,0,s*d,a[i], 0,a[i+4],0,a[i+1], -s*w,0,c*d,a[i+2], 0,0,0,1);
+        }else{
+          mat.position.set(a[i],a[i+1],a[i+2]);
+          mat.scale.set(a[i+3],a[i+4],a[i+5]);
+          mat.rotation.set(a[i+8],a[i+7],a[i+9],'YXZ');
+          mat.updateMatrix();
+        }
+        m.setMatrixAt(i/10,mat.matrix);
+        const tint=a[i+6];
+        if(!paints.has(tint))paints.set(tint,new T.Color(tint));
+        m.setColorAt(i/10,paints.get(tint));
       }
       m.castShadow=shadows;m.receiveShadow=shadows;out.add(m);
     });
