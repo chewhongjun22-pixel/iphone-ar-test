@@ -1,6 +1,6 @@
 // Attack & Defend. A shared, fully visible board game on invented towns.
 // All distances are in tiles. All timestamps are integer exercise milliseconds.
-import {N,adjacent,valid,xOf,zOf,clamp,address,seed} from './city.js';
+import {N,adjacent,valid,xOf,zOf,clamp,address,seed,road} from './city.js';
 
 export const teams=[
   {name:'Attackers',call:'Lion',verb:'Attack',colour:'#ff9759',icon:'assault'},
@@ -24,13 +24,13 @@ const check=(ok,message)=>{if(!ok)throw Error(message)};
 
 function flood(cells,start,to=-1,seen=new Set()){
   const parent=new Int16Array(N).fill(-1);
-  if(cells[start]!=='r')return {queue:[],parent};
+  if(!road(cells[start]))return {queue:[],parent};
   const queue=[start];
   seen.add(start);parent[start]=start;
   for(let n=0;n<queue.length;n++){
     const here=queue[n];if(here===to)break;
     for(const next of adjacent(here)){
-      if(cells[next]!=='r'||seen.has(next))continue;
+      if(!road(cells[next])||seen.has(next))continue;
       seen.add(next);parent[next]=here;queue.push(next);
     }
   }
@@ -47,7 +47,7 @@ export function streetPath(cells,start,to){
 export function streets(cells){
   let largest=[];
   const seen=new Set();
-  for(let i=0;i<N;i++)if(cells[i]==='r'&&!seen.has(i)){
+  for(let i=0;i<N;i++)if(road(cells[i])&&!seen.has(i)){
     const {queue}=flood(cells,i,-1,seen);
     if(queue.length>largest.length)largest=queue;
   }
@@ -154,7 +154,7 @@ function move(cells,u,i,t){
     u.origin=[x,z];u.start=t;u.route=[i];
     u.arrive=t+Math.max(1,Math.ceil(step*Math.hypot(xOf(i)-x,zOf(i)-z)));
   }else{
-    check(cells[i]==='r','Choose an open road or a lettered flag.');
+    check(road(cells[i]),'Choose an open road, bridge or a lettered flag.');
     const n=Math.floor((t-u.start)/step);
     const partial=t<u.arrive&&(t-u.start)%step!==0;
     const from=t>=u.arrive?dest(u):u.route[n+(partial?1:0)];

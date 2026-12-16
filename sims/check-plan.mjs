@@ -2,13 +2,13 @@
 // commands. No test clock or privileged endpoints are required.
 import assert from 'node:assert/strict';
 import {setTimeout as sleep} from 'node:timers/promises';
-import {starter,block} from './client/city.js';
+import {starter,block,tasks} from './client/city.js';
 import {served,score} from './client/engine.js';
 import {newCode,Room} from './client/room.js';
 
 const root=process.argv[2]||'http://127.0.0.1:8857',code=newCode();
 const layout=Number(process.argv[3]||6);
-assert.ok([4,6].includes(layout));
+assert.ok([4,6,7].includes(layout));
 const original=starter(layout);
 globalThis.location=new URL('/sims/',root);
 // Each virtual player owns a different browser profile.
@@ -56,7 +56,7 @@ try{
   await until('street closure',()=>all(f=>f.city.cells[0]==='w'));
   host.act({type:'undo'});
   await until('reopen',()=>all(f=>f.city.cells[0]==='r'));
-  const i=original.plan[layout===4?1:0].i;
+  const i=original.plan.find(s=>original.cells[s.i]==='u').i;
   deputy.act({type:'customise',rev:deputy.frame.rev,i,turn:2,floors:12});
   await until('rotate',()=>all(f=>block(f.city,i).turn===2&&block(f.city,i).floors===12));
   const serials=structuredClone(original.plan);serials[0].window=45;
@@ -73,7 +73,7 @@ try{
   await until('permission revoked',()=>received(deputy,'director'));
   deputy.act({type:'review',rev:deputy.frame.rev,crew:''});
   await until('updated briefing',()=>all(f=>reviewed(f)===1));
-  const roles=layout===4?['d','q','m','d','q']:['q','d','m','q','d'];
+  const roles=serials.slice(0,5).map(s=>tasks[s.task].crew);
   players.forEach((p,k)=>host.act({type:'assign',id:p.room.id,crew:roles[k]}));
   await until('roles',()=>all(f=>players.every((p,k)=>f.people.find(m=>m.id===p.room.id)?.crew===roles[k])));
   assert.ok(all(f=>reviewed(f)===0),'New team assignment requires another briefing');
@@ -120,6 +120,10 @@ try{
     assert.deepEqual(p.errors,[]);
   }
   assert.equal(served(g),original.plan.length);
+  if(layout===7){
+    assert.ok(g.calls.some(c=>c.trip.route.some(i=>original.cells[i]==='b')));
+    assert.deepEqual(host.frame.city.defences,original.defences);
+  }
   assert.equal(new Set(g.calls.map(c=>c.report.user)).size,5);
   assert.ok(score(g)>=served(g)*100);
   console.log('All six views agree',served(g),'reported by five players,',score(g),'points,',g.ms,'ms');

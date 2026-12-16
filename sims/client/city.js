@@ -5,18 +5,21 @@ export const tiles = {
   '.': 'Meadow', '~': 'Water', f: 'Woodland', r: 'Road', b: 'Bridge',
   h: 'Homes', t: 'Towers', p: 'Park', m: 'Hospital', d: 'Depot', q: 'HQ',
   l: 'Lighthouse', k: 'Port', x: 'Clear', a:'Block', u:'High-rise',
-  s:'Shops', j:'Station', y:'Square', c:'School', v:'Hall', o:'Atrium', w:'Closed road'
+  s:'Shops', j:'Station', y:'Square', c:'School', v:'Hall', o:'Atrium', w:'Closed road', B:'Closed bridge'
 };
-export const townTools=['r','a','u','s','j','c','y','v','o','q','m','d','f','.','x'];
-export const palette = [...new Set(['r','h','t','p','m','d','q','k','f','.','~','l','x',...townTools])];
+export const townTools=['r','b','~','a','u','s','j','c','y','v','o','q','m','d','f','.','x'];
+export const palette=['r','h','t','p','m','d','q','k','f','.','~','l','x'];
+export const defenceKinds=['gate','ice','slow'];
 export const townNames={q:'EXCON',m:'Aid post',d:'Motor pool',a:'Mid-rise',s:'Shop row',j:'Rail stop',y:'Muster'};
 export const titleOf=(city,k)=>city.theme==='town'&&townNames[k]||tiles[k];
 export const townSite=k=>['a','u','s','j','y','c','v','o'].includes(k);
 export const road = c => c === 'r' || c === 'b';
+export const bridge = c => c === 'b' || c === 'B';
+export const closedRoad = c => c === 'w' || c === 'B';
 // A road closed for the exercise keeps its physical surface and entrances.
 // Only drivable edges are included in the crew graph.
-export const paved = c => road(c) || c==='w';
-export const sea = c => c === '~' || c === 'b';
+export const paved = c => road(c) || closedRoad(c);
+export const sea = c => c === '~' || bridge(c);
 export const venue = c => c === 'h' || c === 't' || c === 'k' || townSite(c);
 export const facility = c => c === 'q' || c === 'm' || c === 'd';
 export const valid = i => Number.isInteger(i) && i >= 0 && i < N;
@@ -33,10 +36,10 @@ export function adjacent(i) {
 }
 export function readCity(value) {
   const name=label(value?.name), cells=value?.cells;
-  if (!name || typeof cells!=='string' || cells.length!==N || !/^[.~frbhtpmdqlkausjycvow]+$/.test(cells)) throw Error('Choose a valid Sims city file.');
+  if (!name || typeof cells!=='string' || cells.length!==N || !/^[.~frbBhtpmdqlkausjycvow]+$/.test(cells)) throw Error('Choose a valid Sims city file.');
   if(value.theme==='town') {
     const plan=cleanPlan(value.plan??[]),mods=value.mods??'0'.repeat(N);
-    if(!/^[.frausjycvomdqw]+$/.test(cells)||typeof mods!=='string'||mods.length!==N||
+    if(!/^[.~frbBausjycvomdqw]+$/.test(cells)||typeof mods!=='string'||mods.length!==N||
       [...mods].some((v,i)=>!validBlock(cells[i],v)))throw Error('Invalid training town layout.');
     const town={name,cells,theme:'town',plan,mods};
     if(value.course!=null){
@@ -51,9 +54,17 @@ export function readCity(value) {
         throw Error('Choose a start, three checkpoints and an exit on different plots.');
       town.crossing=route.slice();
     }
+    if(value.defences!=null){
+      const list=value.defences;
+      if(!Array.isArray(list)||list.length>defenceKinds.length||
+        !Array.from(list).every(p=>defenceKinds.includes(p?.kind)&&valid(p.i)&&road(cells[p.i]))||
+        new Set(list.map(p=>p.kind)).size!==list.length||new Set(list.map(p=>p.i)).size!==list.length)
+        throw Error('Use one of each defence on different open streets or bridges.');
+      if(list.length)town.defences=list.map(({kind,i})=>({kind,i}));
+    }
     return town;
   }
-  if(value.theme!=null||/[ausjycvow]/.test(cells))throw Error('Unknown city type.');
+  if(value.theme!=null||/[ausjycvowB]/.test(cells))throw Error('Unknown city type.');
   return {name,cells};
 }
 
@@ -83,6 +94,7 @@ export const adjustable=k=>k==='a'||k==='u'||k==='s'||k==='c';
 const limits={a:[3,6],u:[7,12],s:[2,3],c:[2,5]};
 export const floorRange=k=>limits[k]||[0,0];
 function validBlock(k,v) {
+  if(bridge(k))return v==='0';
   if(paved(k))return v==='0'||v==='1'||v==='2';
   const n=codes.indexOf(v),f=n>>2,[min,max]=floorRange(k);
   return v==='0'||(n>=0&&(townSite(k)||facility(k))&&(!f||f>=min&&f<=max));
@@ -90,7 +102,7 @@ function validBlock(k,v) {
 // Two opposing blocks can be joined by a covered walkway. Store the
 // preference so editing the adjoining buildings never leaves a floating span.
 export function walkwayAxis(city,i) {
-  if(!paved(city.cells[i]))return -1;
+  if(!paved(city.cells[i])||bridge(city.cells[i]))return -1;
   const x=i%W,z=Math.floor(i/W),canJoin=j=>adjustable(city.cells[j]);
   if(canJoin(at(x,z-1))&&canJoin(at(x,z+1)))return 0;
   if(canJoin(at(x-1,z))&&canJoin(at(x+1,z)))return 1;
@@ -104,9 +116,12 @@ export function walkway(city,i) {
 export function streetEdit(city,i,closed,span) {
   if(city.theme!=='town'||!valid(i)||!paved(city.cells[i])||typeof closed!=='boolean'||![0,1,2].includes(span))
     throw Error('Select a road and a valid street setting.');
+  const deck=bridge(city.cells[i]);
+  if(deck&&span)throw Error('Covered walkways require a road on land.');
   if(span===2&&walkwayAxis(city,i)<0&&city.mods[i]!=='2')throw Error('Place blocks on both sides first.');
-  return {...city,cells:city.cells.slice(0,i)+(closed?'w':'r')+city.cells.slice(i+1),
-    mods:city.mods.slice(0,i)+span+city.mods.slice(i+1)};
+  const type=deck?(closed?'B':'b'):(closed?'w':'r');
+  return clearOffRoad({...city,cells:city.cells.slice(0,i)+type+city.cells.slice(i+1),
+    mods:city.mods.slice(0,i)+span+city.mods.slice(i+1)});
 }
 export function block(city,i) {
   const n=codes.indexOf(city.mods?.[i]||'0'),k=city.cells[i];
@@ -144,15 +159,41 @@ export function line(i,j) {
 export function placed(before,kind) {
   if (kind==='x') return sea(before)?'~':'.';
   if (kind==='r') return sea(before)?'b':'r';
+  if (kind==='b') return ['.','f','~','r'].includes(before)?'b':before;
   if (kind==='~' || kind==='.') return kind;
   return sea(before)?before:kind;
 }
+// A single tap spans the water between two banks. Prefer existing road
+// approaches, then the shortest span. Drag to specify individual tiles.
+export function bridgeStroke(cells,indices) {
+  if(indices.length!==1)return indices.some(i=>cells[i]==='~')?indices.filter(i=>cells[i]==='~'):indices;
+  const i=indices[0];
+  if(cells[i]!=='~')return indices;
+  const choices=[];
+  for(const [dx,dz] of [[1,0],[0,1]]){
+    const water=[i],banks=[];
+    for(const s of [-1,1]){
+      let x=i%W,z=Math.floor(i/W),j;
+      while(cells[j=at(x+=s*dx,z+=s*dz)]==='~')water.push(j);
+      if(valid(j))banks.push(cells[j]);
+    }
+    if(banks.length===2)choices.push({water,connections:banks.filter(paved).length});
+  }
+  return choices.sort((a,b)=>b.connections-a.connections||a.water.length-b.water.length)[0]?.water||indices;
+}
+function clearOffRoad(next){
+  if(next.defences){
+    next.defences=next.defences.filter(p=>road(next.cells[p.i]));
+    if(!next.defences.length)delete next.defences;
+  }
+  return next;
+}
 export function paint(city,kind,indices) {
-  if (!palette.includes(kind) || !(city.theme==='town'?townTools.includes(kind):!townSite(kind)) ||
-      !Array.isArray(indices) || indices.length>N || !indices.every(valid)) throw Error('Invalid building or location.');
+  if (!(city.theme==='town'?townTools:palette).includes(kind) ||
+      !Array.isArray(indices) || indices.length>N || !Array.from(indices).every(valid)) throw Error('Invalid building or location.');
   const board=[...city.cells];
-  for(const i of indices) board[i]=placed(board[i],kind);
-  if(city.theme==='town')return {...city,cells:board.join(''),mods:board.map((k,i)=>k===city.cells[i]?city.mods[i]:'0').join('')};
+  for(const i of kind==='b'?bridgeStroke(city.cells,indices):indices) board[i]=placed(board[i],kind);
+  if(city.theme==='town')return clearOffRoad({...city,cells:board.join(''),mods:board.map((k,i)=>k===city.cells[i]?city.mods[i]:'0').join('')});
   return {...city,cells:board.join('')};
 }
 export const presets = [
@@ -162,7 +203,8 @@ export const presets = [
   ['Blank grid','Flat land from edge to edge'],
   ['Seraya Training Town','Urban exercise · rail stop, school and housing'],
   ['Open training ground','Build an exercise town from scratch'],
-  ['Banyan Estate','Two sections working in parallel']
+  ['Banyan Estate','Two sections working in parallel'],
+  ['Selat Quay','Three bridges · canal district with Crossing defences']
 ];
 export const trainingTown=4;
 export function starter(id=0) {
@@ -217,6 +259,30 @@ export function starter(id=0) {
       station(5,4,'comms',0,30,4);station(15,5,'transport',0);
       station(6,11,'relay',20);station(11,11,'inspect',0,30,5);
       station(9,8,'muster',20);station(13,4,'aid',0,45);
+    }
+    if(id===7){
+      // Selat Quay. Two walkable districts and a tidal canal with three
+      // crossings. All of the terrain and effects are ordinary editable lots.
+      for(let z=0;z<H;z++){
+        const a=z<2||z>14?7:z===5||z===6?8:9;
+        const b=z<2||z>14?13:z===10||z===11?12:11;
+        for(let x=a;x<=b;x++)put(x,z,'~');
+      }
+      ring(3,3,17,13);
+      roadLine(3,8,17,8);roadLine(7,3,7,13);roadLine(14,3,14,13);
+      roadLine(1,8,3,8);roadLine(17,8,19,8);
+      row(3,2,'..d.');row(14,2,'ss..');
+      row(4,4,'cau');row(4,5,'voa');row(4,6,'..s');row(4,7,'qss');
+      row(4,9,'a.a');row(4,10,'ou.');row(4,11,'scs');row(4,12,'v.y');
+      row(12,4,'s.');row(12,5,'au');row(12,7,'ss');row(15,4,'aj');
+      row(15,5,'oa');row(15,6,'sc');row(15,7,'sm');
+      row(15,9,'ss');row(15,10,'au');row(15,11,'oa');row(15,12,'ys');
+      row(12,12,'..');put(13,10,'s');put(8,9,'s');put(8,12,'s');
+      station(6,12,'muster',0);station(13,5,'comms',15,45,4);
+      station(4,4,'aid',15,45,2);station(16,4,'transport',15,45);station(16,10,'inspect',15,45,3);
+      const crossing=[at(3,8),at(13,3),at(12,8),at(7,13),at(17,8)];
+      const defences=[{kind:'gate',i:at(10,8)},{kind:'ice',i:at(10,3)},{kind:'slow',i:at(10,13)}];
+      return readCity({name:presets[id][0],cells:board.join(''),theme:'town',plan,crossing,defences});
     }
     return readCity({name:presets[id][0],cells:board.join(''),theme:'town',plan});
   }

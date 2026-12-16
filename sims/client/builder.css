@@ -1,0 +1,86 @@
+/* The build strip keeps one row. The defence pieces replace it in place. */
+.town #tools{width:max-content}
+.town.extra :is(#view,#camera){display:none}
+.town #info [data-do=defendCity]{color:var(--mint)}
+.town #field:has(#info:not([hidden]) [data-do=defendCity]) #view{display:none}
+.town #tools #palette,.town #tools #defenceTools{max-width:100%}
+.town #tools :is(#palette,#defenceTools) button{
+  width:clamp(45px,calc((100cqw - 84px - var(--sl) - var(--sr))/var(--count,6)),86px);
+  padding-inline:1px;flex-shrink:1
+}
+.town #tools #extra{
+  grid-template-columns:repeat(4,1fr);max-height:calc(100dvh - var(--sb) - var(--st) - var(--dock) - 95px);
+  overflow:auto;overscroll-behavior:contain;align-content:start
+}
+.town #tools #extra button{width:clamp(66px,10cqw,86px)}
+.town #tools small{
+  position:absolute;right:2px;top:2px;border-radius:6px;background:var(--tile,var(--mint));color:#112625;
+  display:grid;place-items:center;min-width:17px;height:17px;padding:0 4px;
+  font:600 11px var(--mono);letter-spacing:-.02em;box-shadow:0 0 0 2px #102023
+}
+#openDefence .model,#defenceTools [data-do=crossing]{color:var(--mint)}
+#defenceTools .model{color:var(--tile)}
+#defenceTools button[aria-pressed=true]{
+  border-color:var(--tile,#f8bd9b);color:var(--tile,#f8bd9b);
+  background:color-mix(in srgb,var(--tile,#f8bd9b) 15%,transparent)
+}
+.town #tools #defenceTools [data-do=crossing]{background:#b1ffde14}
+.town #tools #defenceTools [data-do=crossing] svg{width:21px}
+body.town:is(.preparing,.waterworks) #hint:not(:has(button)){display:block;background:#102023ef}
+body.walk #defenceLayer{display:none}
+#defenceLayer{position:absolute;inset:0;overflow:hidden;pointer-events:none;isolation:isolate}
+#buildDots{stroke:#dafff0;stroke-width:6px;filter:drop-shadow(0 1px 2px #0b1e22)}
+.buildMark{
+  display:grid;place-items:center;position:absolute;left:0;top:0;width:22px;height:22px;margin:-11px;
+  border-radius:50%;color:#fff;background:#163034;border:1.5px solid #ffcf76;box-shadow:0 2px 4px #061a20a6;
+  font:600 13px var(--mono)
+}
+.crossPad.prepared,.crossPad.prepared i{border-radius:29%}
+#defenceLayer .crossPad{width:23px;height:23px;margin:-11.5px}
+#defenceLayer .crossPad i svg{width:14px;height:14px}
+.preparing #defenceLayer .crossPad{outline:1px solid #101a21;box-shadow:0 2px 6px #091e2fc2}
+.planKey{font-size:13px;gap:6px;border-top:1px solid var(--line);padding-top:6px}
+.planKey>span{display:flex;gap:10px;flex-wrap:wrap}
+.planKey .crossInk{gap:3px}
+.planKey b{color:var(--mint)}
+.planKey .link{font-size:13px;padding:0 4px}
+@container (max-width:1680px){
+  .town.building:not(.walk) #view{bottom:calc(var(--sb) + var(--pad) + var(--dock) + 12px)}
+  .town.building #view span{display:none}
+  .town.building #view button{width:42px;padding:0}
+}
+@container (max-width:910px){
+  .town #tools #palette button{font-size:11px}
+}
+@container (max-width:720px){
+  .town #tools :is(#palette,#defenceTools) button{font-size:10.5px}
+  .town #tools #extra button{width:min(84px,21cqw)}
+  .town #tools small{right:1px;top:1px;height:15px;min-width:15px;font-size:10px;padding:0 3px;box-shadow:0 0 0 1px #102023}
+  .town.building #view button{width:37px}
+  #buildDots{stroke-width:4px}
+  #defenceLayer .crossPad,.buildMark{width:17px;height:17px;margin:-8.5px;font-size:10px}
+  #defenceLayer .crossPad i{width:14px;height:14px}
+  #defenceLayer .crossPad i svg{width:11px;height:11px}
+}
+@media(max-width:600px){
+  .town #tools :is(#palette,#defenceTools) button{width:min(74px,calc((100cqw - 33px)/var(--count,6)))}
+  .town #tools #palette button{font-size:clamp(10px,2.75vw,11px)}
+  .town #tools #extra:has([data-kind]){grid-template-columns:repeat(4,1fr)}
+  .town #tools #extra button{font-size:11px}
+  .town #tools #extra{left:0;right:0}
+  .town:is(.preparing,.waterworks) #hint{font-size:11.5px;max-width:calc(100% - 149px);text-align:left}
+  .planKey{font-size:12px}
+  .planKey>span{gap:6px}
+  .planKey .crossInk svg{width:14px;height:14px}
+}
+@media(max-height:500px){
+  .town #tools #extra:has([data-kind]){grid-template-columns:repeat(5,1fr)}
+  .town #tools #extra button{width:clamp(53px,10vw,72px);font-size:10.5px}
+  .town #tools #palette button{font-size:10.5px}
+  .town:is(.preparing,.waterworks) #hint{padding:5px 9px;font-size:11px}
+}
+@media(max-height:500px) and (min-width:600px){
+  .town:is(.preparing,.waterworks) #hint{
+    bottom:auto;top:var(--pad);left:50%;transform:translateX(-50%);max-width:calc(100% - 370px)
+  }
+}

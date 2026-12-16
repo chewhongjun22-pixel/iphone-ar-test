@@ -1,6 +1,6 @@
 // An offline, printable briefing. Draw only the editable town and planned
 // tasks. Invitation details, player identities and resume keys stay out.
-import {W,H,at,paved,facility,levels,tasks,titleOf,seed,walkway} from './city.js';
+import {W,H,at,paved,sea,closedRoad,facility,levels,tasks,titleOf,seed,walkway} from './city.js';
 import {clock,crews,siteLabel} from './engine.js';
 import {orientation} from './town.js';
 
@@ -49,6 +49,7 @@ export function exerciseSheet(city,plan,game=null){
   for(let i=0;i<city.cells.length;i++){
     const col=i%W,row=Math.floor(i/W),x=ox+col*size+size/2,y=oy+row*size+size/2,k=city.cells[i];
     g.save();g.translate(x,y);
+    if(sea(k))box(-21,-21,42,42,'#88c6d8');
     if(k==='f'){
       box(-21,-21,42,42,'#acc39e');
       const r=seed(23322+i*713);
@@ -64,10 +65,10 @@ export function exerciseSheet(city,plan,game=null){
         if(cross)line(-21,d,21,d,ink,2);
         else line(d,-21,d,21,ink,2);
       }
-      if(k==='w'){
+      if(closedRoad(k)){
         dot(0,0,13,'#b23b28');line(-7,-7,7,7,'white',3);line(-7,7,7,-7,'white',3);
       }
-    }else if(k!=='.'){
+    }else if(k!=='.'&&k!=='~'){
       const angle=orientation(city,i),n=levels(city,i);
       const tone=k==='y'?'#cec597':facility(k)?colors[k]:n>=7?'#475b60':n>=3?'#87999b':'#a0acae';
       box(-20,-20,40,40,'#e7e6da');

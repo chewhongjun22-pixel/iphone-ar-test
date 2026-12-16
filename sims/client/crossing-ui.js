@@ -8,7 +8,7 @@ import {diagram,editCourse} from './courses.js';
 import {autoCourse} from './flags.js';
 import {cue} from './audio.js';
 import {effects,markers,readyTime,capacity,refill,charges,readyIn,runnerAt,roleOf,seatsFor,
-  courseFor,crossingIssue,routeBudget,spotIssue,target,done,paces} from './crossing.js';
+  builtTime,liveGate,courseFor,crossingIssue,routeBudget,spotIssue,target,done,paces} from './crossing.js';
 
 const $=id=>document.getElementById(id);
 const set=(id,value)=>{const n=$(id);if(n&&n.textContent!==value)n.textContent=value};
@@ -52,13 +52,14 @@ export class CrossingUI{
     this.seats=seatsFor(ids(people),this.seats);
     this.revision=state.rev;
     const course=courseFor(city),issue=crossingIssue(city,course);
+    const prepared=city.defences?.length||0;
     const role=this.seats.indexOf(this.ui.id),side=role<0?2:role;
     const choose=online?bySeat(people,this.seats)+'<small>'+(people.length<2?'Invite a friend or start with the computer.':'Everyone else can watch.')+'</small>':
       '<div class="sideChoice">'+['Run','Defend','Watch'].map((title,n)=>button('runRole',title,glyphs[n],['lion','orchid','watch'][n],
         tag(n)+' aria-pressed="'+(side===n)+'"')).join('')+'</div>';
     const setup=host?choose+
       '<div class="label">Timer<div class="seg pace">'+Object.entries(paces).map(([id,opt],i)=>
-        button('runPace','<span>'+opt.name+'</span>'+(issue?'':'<b>'+clock(routeBudget(city.cells,course,id).seconds*1000)+'</b>'),'','',
+        button('runPace','<span>'+opt.name+'</span>'+(issue?'':'<b>'+clock(routeBudget(city.cells,course,id,prepared).seconds*1000)+'</b>'),'','',
           tag(i)+' aria-pressed="'+(this.pace===id)+'"')).join('')+'</div></div>':
       '<p>The director chooses the runner and defender. You can watch from the table or follow the runner.</p>';
     const help='<p class="crossRules">'+ink('Runner','runner')+' Reach two checkpoints and the exit. Use two passes to skip delays.</p>'+
@@ -69,6 +70,9 @@ export class CrossingUI{
       '<div class="matchSetup crossSetup"><section><div class="miniTerrain">'+diagram(city,course,-1,true)+'</div>'+
       '<div class="between"><b>'+esc(city.name)+'</b>'+(editor?button('editRun','Set course','edit','link'):'')+'</div>'+
       (issue?'<p class="note warn">'+issue+'</p>':'<div class="courseKey"><span>S · Start</span><span>A B C · Pick two</span><span>E · Exit</span></div>')+
+      (prepared?'<div class="between planKey"><span>'+city.defences.map(p=>ink(effects[p.kind].name,p.kind)).join(' ')+'</span>'+
+        '<b title="Extra time for the runner">+'+prepared*builtTime+'s</b>'+(editor?button('defendCity','Edit','edit','link','aria-label="Edit defences"'):'')+'</div>':
+        editor?button('defendCity','Prepare defences','shield','link'):'')+
       '</section><section>'+setup+help+'</section></div>'+
       '<div class="row playRow">'+(host&&!issue?actions:button('dismiss',host?'Keep building':'Back to town','city','primary'))+'</div>');
   }
@@ -98,7 +102,8 @@ export class CrossingUI{
       '<p>Use a <b>Pass</b> to clear a delay now, or save one for the next tile by arming it. Tap again to cancel. You get two per round.</p>'+
       '<p>'+ink('Defender','shield')+' Choose a tile and tap a dotted street. Keep the runner from reaching the exit before time runs out. You start with two charges and regain one every six seconds.</p>'+
       '<div class="crossFacts">'+kinds.map(k=>'<div>'+ink(effects[k].name,k)+'<p>'+effects[k].tip+'</p></div>').join('')+'</div>'+
-      '<p>Only one gate can be active at a time. Freeze and Slow are single-use and disappear after 12 seconds. The start, checkpoints, exit and current step stay clear.</p>'+
+      '<p>One live gate at a time. Freeze and Slow expire after 12 seconds. The start, checkpoints, exit and current step stay clear.</p>'+
+      '<p>In the builder, Defence lets you prepare one of each tile on roads or bridges. Prepared tiles wait for the runner. Each adds '+builtTime+' seconds to the round and resets on replay.</p>'+
       '<small>Keyboard · A B C and E choose destinations · Space uses a pass · 1–3 choose tiles · F toggles Follow</small>'+
       button('dismiss','Got it','check','primary'));
   }
@@ -173,7 +178,7 @@ export class CrossingUI{
       [1,2,3,4].map(n=>button('runMark',n===4?icon('finish'):markers[n],'','runMarker',tag(n)+' aria-label="'+
         (n===4?'Exit':'Checkpoint '+markers[n])+' at '+address(this.g.course[n])+'"')).join('');
     const pocket=$('pocket');
-    pocket.innerHTML=diagram(this.ui.state.city,this.g.course,-1,true).replace('</svg>',
+    pocket.innerHTML=diagram(this.ui.state.city,this.g.course,-1,true,false).replace('</svg>',
       '<path stroke="#ffbc79" stroke-width="6" opacity=".89" fill="none" id="miniRunPath"/>'+
       '<g id="miniRunPads"/><path id="miniRunner" d="M0 -22 16 15 0 9 -16 15Z" fill="#ff993f" stroke="#081c22" stroke-width="4" stroke-linejoin="round"/></svg>');
     this.labels={markers:[...pins.querySelectorAll('.runMarker')],lines:[...pins.querySelectorAll('.runLeader')],
@@ -213,7 +218,7 @@ export class CrossingUI{
     const pads=g.pads.map(p=>p.at+'/'+p.i).join();
     if(this.padsKey!==pads){
       this.padsKey=pads;
-      $('pads').innerHTML=g.pads.map(p=>'<span class="crossPad '+p.kind+'" title="'+effects[p.kind].name+' · '+address(p.i)+'">'+icon(p.kind)+'</span>').join('');
+      $('pads').innerHTML=g.pads.map(p=>'<span class="crossPad '+p.kind+(p.built&&p.at===0?' prepared':'')+'" title="'+effects[p.kind].name+' · '+address(p.i)+'">'+icon(p.kind)+'</span>').join('');
       this.labels.pads=[...$('pads').children];
       $('miniRunPads').innerHTML=g.pads.map(p=>'<rect x="'+(px(p.i)-9)+'" y="'+(pz(p.i)-9)+'" width="18" height="18" rx="4" stroke="#132129" stroke-width="4" fill="'+effects[p.kind].colour+'"/>').join('');
     }
@@ -275,7 +280,7 @@ export class CrossingUI{
     }else if(role===1){
       const charge=charges(g,t);
       inventory=charge+' / '+capacity;
-      const gate=this.tool==='gate'&&g.pads.find(p=>p.kind==='gate');
+      const gate=this.tool==='gate'&&liveGate(g);
       hint=this.scene.walk?'Return to Table to place tiles':wait>0?'Ready in '+num(wait):
         gate?'Gate active · Pick another tile':'Tap a dotted street to place '+effects[this.tool].name;
       detail=effects[this.tool].tip+' One charge returns every '+refill/1000+'s.';
@@ -289,7 +294,7 @@ export class CrossingUI{
     set('inventory',end?'':inventory);set('runTip',detail);
     for(const [n,b] of this.labels.pads.entries()){
       const item=g.pads[n];
-      b.style.setProperty('--left',clamp((item.until-t)/effects[item.kind].life,0,1)*360+'deg');
+      b.style.setProperty('--left',item.built&&item.at===0?'360deg':clamp((item.until-t)/effects[item.kind].life,0,1)*360+'deg');
     }
   }
   resizePocket(on){

@@ -2,7 +2,7 @@
 // exercise milliseconds. A paused clock never consumes a response deadline.
 import {address,network,paint,readCity,seed,valid,venue,xOf,zOf,tiles,label,tasks,cleanPlan,customise,streetEdit,titleOf,levels} from './city.js';
 import {advanceMatch,command,courseIssue,finish,match,roster} from './flags.js';
-import {newCrossing,advanceRun,finishRun,runAction,crossingIssue} from './crossing.js';
+import {newCrossing,advanceRun,finishRun,runAction,crossingIssue,editDefence} from './crossing.js';
 
 export const crews={
   q:{name:'Engineers',job:'Clear debris',base:'HQ',colour:'#ffb550',icon:'wrench'},
@@ -214,7 +214,7 @@ export class Board {
   act(a,actor,now,ids=[actor.id]) {
     check(a && typeof a.type==='string','Choose an action.');
     check(actor.host || ['dispatch','report','move','rally','runTo','tile','pass'].includes(a.type) ||
-      (actor.planner&&['paint','customise','street','plan','course','crossingCourse'].includes(a.type)),'Only the director can do that.');
+      (actor.planner&&['paint','customise','street','plan','course','crossingCourse','defence'].includes(a.type)),'Only the director can do that.');
     if(this.game?.mode==='flags'||this.game?.mode==='crossing')this.tick(now);
     const g=this.game,t=g?elapsed(g,now):0;
     if(g?.mode==='flags')check(!['dispatch','report','inject'].includes(a.type),'This is an Attack & Defend round.');
@@ -283,6 +283,10 @@ export class Board {
       let next;
       switch(a.type){
         case 'paint': next=paint(this.city,a.kind,a.indices); break;
+        case 'defence':{
+          check(a.rev===this.rev,'The layout changed. Check the streets and try again.');
+          next=editDefence(this.city,a.kind,a.i);break;
+        }
         case 'crossingCourse':{
           check(this.city.theme==='town'&&a.rev===this.rev,'The town changed. Check the course first.');
           next={...this.city};
@@ -325,8 +329,9 @@ export class Board {
         if(this.undo.length>48)this.undo.shift();
         this.redo.length=0;
       }
+      // Moving a prepared piece leaves the underlying road graph intact.
+      if(next.cells!==this.city.cells)this.net=network(next.cells);
       this.city=next;
-      this.net=network(next.cells);
     }
     this.rev++;
     return true;

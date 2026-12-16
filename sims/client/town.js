@@ -2,7 +2,8 @@
 // inform materials and proportions only. All footprints come from the editor.
 import * as T from './three.module.js';
 import {Kit,G,DECK} from './model.js';
-import {W,H,N,at,xOf,zOf,address,paved,seed,block,facility,adjustable,adjacent,clamp,walkway} from './city.js';
+import {W,H,N,at,xOf,zOf,address,paved,sea,seed,block,facility,adjustable,adjacent,clamp,walkway} from './city.js';
+import {canal,canalShader} from './quay.js';
 
 const F=.137, BASE=DECK+.009;
 const steel=0x454a4d,inside=0x2d2e30,slab=0xadaeac,trim=0xd5d2c8;
@@ -24,7 +25,7 @@ function contact(city,map){
   data.fill(255);
   for(let i=0;i<N;i++){
     const k=city.cells[i];
-    if(k==='.'||paved(k)||k==='y')continue;
+    if(k==='.'||paved(k)||sea(k)||k==='y')continue;
     const wood=k==='f',turned=Math.abs(Math.sin(orientation(city,i)))>.5;
     const wide=wood?.44:k==='o'?.47:.37,deep=wood?.41:k==='o'?.39:.274;
     const w=turned?deep:wide,d=turned?wide:deep;
@@ -121,6 +122,7 @@ function materials(){
       float shadow=texture2D(baseShade,district).r;
       diffuseColor.rgb*=mix(shadow,1.,smoothstep(.19,.31,geo.y));
       if(geo.y>.19 && faceDir.y<.2)diffuseColor.rgb*=.65+.35*smoothstep(.19,.29,geo.y);
+      ${canalShader}
     `).replace('#include <colorspace_fragment>',`
       #include <colorspace_fragment>
       gl_FragColor.rgb=clamp(.43+(gl_FragColor.rgb-.43)*1.17,0.,1.);
@@ -129,7 +131,7 @@ function materials(){
   surfaces={mat,tex,ao};
   return surfaces;
 }
-const signText=['EXCON','AID POST','TRANSPORT','SERAYA','ASSEMBLY','SCHOOL','HALL','RAIL','WAY OUT','BUS','TRAINING'];
+const signText=['EXCON','AID POST','TRANSPORT','SERAYA','ASSEMBLY','SCHOOL','HALL','RAIL','WAY OUT','BUS','TRAINING','SELAT','BANYAN','CENTRAL'];
 function signAtlas(){
   if(atlas)return atlas;
   const cv=document.createElement('canvas');cv.width=1536;cv.height=1152;
@@ -147,6 +149,9 @@ function signAtlas(){
 }
 class Signs {
   points=[];uv=[];indices=[];
+  constructor(name=''){
+    this.district=N+(/^Selat/i.test(name)?11:/^Banyan/i.test(name)?12:/^Seraya/i.test(name)?3:13);
+  }
   add(k,id,x,y,z,w,h){
     if(id<0)return;
     const n=this.points.length/3;
@@ -392,7 +397,7 @@ function transit(k,signs,i){
   }
   railing(k,0,.221,.332,.96,12,.06);
   k.box(0,.156,.341,.53,.057,.02,steel);
-  signs.add(k,N+3,-.085,.156,.353,.279,.055);
+  signs.add(k,signs.district,-.085,.156,.353,.279,.055);
   signs.add(k,N+7,.142,.156,.353,.158,.054);
   stair(k,-.09,0,.396,1);
   k.box(.186,.103,.392,.139,.206,.129,slab);
@@ -469,7 +474,7 @@ function avenue(k,signs,city,i,r) {
     if(n===3&&count>2){
       k.post(.263,.117,.257,.008,.165,steel);
       k.box(.263,.184,.26,.157,.048,.01,steel);
-      signs.add(k,N+3,.263,.184,.267,.15,.043);
+      signs.add(k,signs.district,.263,.184,.267,.15,.043);
     }
   }
   k.place(px,DECK-.004,pz);
@@ -519,6 +524,7 @@ function supportVan(k,x,y,z,paint) {
 }
 function grove(k,i,r){
   k.place(xOf(i),G,zOf(i));
+  k.box(0,-.07,0,1,.14,1,0x717550);
   for(let j=0;j<7;j++) {
     const x=(j%3-1)*.305+(r()-.5)*.23,z=(j<6?Math.floor(j/3)-.56:1)*.293+(r()-.5)*.18;
     const s=.57+r()*.85;
@@ -528,8 +534,32 @@ function grove(k,i,r){
     k.add(1,x+.073,.377*s,z+.024,.32*s,.3*s,.299*s,shade(tint,1.26),r()*6);
   }
 }
+function promenade(k,city,i,r){
+  // Landscaping belongs to an empty bank. Replacing the lot or adding
+  // an adjoining span clears the entire verge along with it.
+  const edge=adjacent(i).find(j=>city.cells[j]==='~');
+  if(edge==null||adjacent(i).some(j=>city.cells[j]==='b'||city.cells[j]==='B'))return;
+  const x=xOf(i),z=zOf(i);
+  k.place(x,G+.035,z,Math.atan2(xOf(edge)-x,zOf(edge)-z));
+  k.box(0,.003,.335,1,.008,.33,0xb9b4a2);
+  for(let n=-2;n<3;n++)k.box(n*.2,.007,.335,.004,.002,.328,0x8a8a7c);
+  const flip=i%2?1:-1;
+  for(const j of [-1,1]){
+    const u=flip*(.188+j*.097);
+    k.box(u,.031,.204,.017,.045,.069,steel);
+    k.box(u,.066,.169,.014,.066,.011,steel);
+  }
+  for(let n=0;n<3;n++)k.box(flip*.188,.055,.182+n*.025,.254,.009,.021,0x956444);
+  k.box(flip*.188,.085,.175,.254,.029,.008,0xa77650);
+  const s=.78+.45*r(),u=-flip*.235,tint=rndItem(r,treeGreens);
+  k.box(u,.01,.06,.195,.021,.195,0x676c59);
+  k.post(u,.126*s,.06,.025,.268*s,0x5e4c39);
+  k.add(1,u,.297*s,.06,.327*s,.26*s,.322*s,shade(tint,1.37),r()*6);
+  k.add(1,u+.055,.377*s,.045,.244*s,.213*s,.209*s,shade(tint,1.69),r()*6);
+}
 function lot(k,signs,city,i) {
   const type=city.cells[i],r=seed(i*37231+240),x=xOf(i),z=zOf(i);
+  if(sea(type))return canal(k,city.cells,i);
   k.place(x,G,z);
   if(paved(type))return avenue(k,signs,city,i,r);
   if(type==='f')return grove(k,i,r);
@@ -541,7 +571,10 @@ function lot(k,signs,city,i) {
       for(const s of [-1,1])k.box(s*.47,.043,0,.006,.002,.98,0xc6bba0);
       if(i%2)for(let n=0;n<=5;n++)k.box(.324,.043,n*.128-.32,.254,.002,.006,0xccc8af);
       if(i%3===0)for(const u of [-.19,0,.19])supportVan(k,-.27,.042,u,u?0x525946:0xb0b3aa);
-    }else k.box(0,.017,0,1,.036,1,0x777e55);
+    }else{
+      k.box(0,.017,0,1,.036,1,0x777e55);
+      promenade(k,city,i,r);
+    }
     return;
   }
   k.place(x,G,z,orientation(city,i));
@@ -564,7 +597,12 @@ function finish(k,signs,shadows=true) {
 // regenerated while painting and needs no update loop in an idle editor.
 export function surroundings(){
   const k=new Kit().place(0,G,0),r=seed(7781);
-  k.box(0,-.09,0,128,.18,128,0x717550);
+  // Keep the ground beneath the editable lots lower than the canal bed.
+  k.box(0,-.214,0,128,.18,128,0x717550);
+  for(const sign of [-1,1]){
+    k.box(sign*(32+W*.5),-.073,0,64,.146,H,0x717550);
+    k.box(0,-.073,sign*(32+H*.5),128,.146,64,0x717550);
+  }
   const trees=new Kit().place(0,G,0);
   for(let z=-23;z<=23;z++)for(let x=-25;x<=25;x++){
     const distance=Math.max(Math.abs(x)-W/2,Math.abs(z)-H/2);
@@ -579,7 +617,7 @@ export function surroundings(){
   out.children[0].receiveShadow=true;out.add(foliage(trees));return out;
 }
 export function townModel(city) {
-  const k=new Kit(),signs=new Signs();
+  const k=new Kit(),signs=new Signs(city.name);
   contact(city,materials().ao);
   for(let i=0;i<N;i++)lot(k,signs,city,i);
   const group=finish(k,signs);
@@ -593,6 +631,10 @@ export function townMini(kind){
   const cells=[...'.'.repeat(N)];cells[178]=kind;cells[177]=cells[179]='r';
   const city={cells:cells.join('')};
   const k=new Kit().place(0,G*.5,0),signs=new Signs();
+  if(sea(kind)){
+    canal(k,city.cells,178,true);
+    return finish(k,signs,false);
+  }
   k.box(0,-.012,0,.995,G,.995,0x78824d);
   if(kind==='.')k.box(0,.084,0,.984,.03,.988,0x8d945d);
   else lot(k,signs,kind==='r'?city:{cells:city.cells.replaceAll('r','.')},178);

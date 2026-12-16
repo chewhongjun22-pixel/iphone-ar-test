@@ -1,6 +1,6 @@
 // Shared briefing, programme editor and after-action report. All markup is
 // derived from validated task ids, addresses and the authoritative room state.
-import {tasks,address,titleOf,maxSerials,intervals,windows,block,adjustable,floorRange,valid,levels,paved,walkwayAxis,walkway,streetEdit} from './city.js';
+import {tasks,address,titleOf,maxSerials,intervals,windows,block,adjustable,floorRange,valid,levels,paved,bridge,closedRoad,walkwayAxis,walkway,streetEdit} from './city.js';
 import {crews,clock,job,accessTime,siteLabel,programme} from './engine.js';
 import {button,icon,mini,esc} from './icons.js';
 
@@ -69,12 +69,13 @@ export function streetImpact(city,i,closed){
 }
 export function buildingForm(city,i) {
   if(paved(city.cells[i])){
-    const span=Number(city.mods[i]),closed=city.cells[i]==='w',pair=walkwayAxis(city,i)!==-1;
-    return `<div class="tag">Street ${address(i)}</div>
+    const span=Number(city.mods[i]),closed=closedRoad(city.cells[i]),pair=walkwayAxis(city,i)!==-1,deck=bridge(city.cells[i]);
+    return `<div class="tag">${deck?'Bridge':'Street'} ${address(i)}</div>
       ${select('Vehicle access','access',[[0,'Open to crews'],[1,'Closed for the exercise']],Number(closed))}
       <p id="impact" class="note" role="status">${streetImpact(city,i,closed)}</p>
       ${pair||span?select('Elevated walkway','span',[[0,span?'Automatic':walkway(city,i)>=0?'Automatic · covered':'Automatic · none'],[1,'None'],...(pair||span===2?[[2,'Covered link']]:[])],span):''}
-      <p>${pair?'The walkway joins the two blocks above the road. Vehicles stay on the street.':'Place a block on each side to add a covered walkway.'}</p>
+      <p>${deck?'Close the bridge to remove this route. Reopen it to restore the crossing.':pair?'The walkway joins the two blocks above the road. Vehicles stay on the street.':'Place a block on each side to add a covered walkway.'}</p>
+      ${city.defences?.some(p=>p.i===i)?'<p class="note">Closing this tile also removes its Crossing defence.</p>':''}
       <div class="row">${button('dismiss','Cancel')}${button('keepStreet','Apply','check','primary')}</div>`;
   }
   const {turn,floors}=block(city,i),[min,max]=floorRange(city.cells[i]);

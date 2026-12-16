@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./flags.css">
   <link rel="stylesheet" href="./crossing.css">
+  <link rel="stylesheet" href="./builder.css">
   <link rel="modulepreload" href="./three.module.js">
   <link rel="modulepreload" href="./model.js">
   <link rel="modulepreload" href="./scene.js">
@@ -38,6 +39,7 @@
   <section id="field" aria-label="City">
     <canvas id="map" tabindex="0" aria-label="City table. Drag to rotate, pinch or scroll to zoom. Select a building then tap a plot."></canvas>
     <div id="axis" hidden aria-hidden="true"></div>
+    <div id="defenceLayer" hidden aria-hidden="true"></div>
     <div id="pins"></div>
     <div id="matchPins" hidden></div>
     <div id="matchHUD" hidden></div>
@@ -66,6 +68,7 @@
     </div>
     <div id="tools" class="float">
       <div class="glass" id="palette" role="group" aria-label="Build tools"></div>
+      <div class="glass" id="defenceTools" role="group" aria-label="Crossing defences" hidden></div>
       <div class="glass" id="extra" role="group" aria-label="More tools" hidden></div>
     </div>
     <div id="view" class="float glass">

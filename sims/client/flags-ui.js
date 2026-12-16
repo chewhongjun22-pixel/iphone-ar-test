@@ -1,6 +1,6 @@
 // Controls for the flag exercise. The board owns the clock and the units.
 // Only transient selections, camera preferences and form drafts live here.
-import {W,H,xOf,zOf,address,adjacent,valid,cell} from './city.js';
+import {W,H,xOf,zOf,address,adjacent,valid,cell,road} from './city.js';
 import {teams,pieces,team,kind,letters,limits,goalSeconds,seating,driver,autoCourse,
   courseIssue,position,dest,banked,captured,progress,full,boosted,cooldown,rallyLength} from './flags.js';
 import {clock} from './engine.js';
@@ -429,8 +429,8 @@ export class FlagUI{
     if(!this.canOrder){this.scene.centre(i);return}
     if(g.phase!=='live')return this.ui.say(g.phase==='paused'?'Exercise paused':'Round over');
     const unit=this.selected,city=this.ui.state.city;
-    if(kind(unit)!==2&&city.cells[i]!=='r'){
-      const near=adjacent(i).filter(j=>city.cells[j]==='r');
+    if(kind(unit)!==2&&!road(city.cells[i])){
+      const near=adjacent(i).filter(j=>road(city.cells[j]));
       if(city.cells[i]==='w'||!near.length)return this.ui.say('Choose an open road or A, B or C.',true);
       const p=position(g.units[unit],this.ui.time());
       const dist=j=>Math.hypot(p.x-xOf(j),p.z-zOf(j));
@@ -476,7 +476,7 @@ export class FlagUI{
       }else from=unit.route[Math.min(unit.route.length-1,Math.ceil((t-unit.start)/pieces[kind(unit.id)].step))];
     }
     const next=cell(xOf(from)+input.dx,zOf(from)+input.dz);
-    if(!valid(next)||kind(unit.id)!==2&&this.ui.state.city.cells[next]!=='r'){
+    if(!valid(next)||kind(unit.id)!==2&&!road(this.ui.state.city.cells[next])){
       input.blocked=true;
       this.ui.say(!valid(next)?'Edge of town':'No road there · Turn at a junction');
       return;

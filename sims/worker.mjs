@@ -3,8 +3,9 @@ import {Board,crews,programme} from './client/engine.js';
 import {label} from './client/city.js';
 import release from './.build/sims/version.json';
 
-const CAP=5, TTL=6*3600_000, V=4;
+const CAP=5, TTL=6*3600_000, V=5;
 const requiredVersion=mode=>mode==='crossing'?4:mode==='flags'?3:2;
+const newTown=city=>city?.theme==='town'&&(city.defences?.length||/[~bB]/.test(city.cells));
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'";
 const refuse=(status,text)=>new Response(text,{status,headers:{'Cache-Control':'no-store'}});
 export default {
@@ -123,7 +124,8 @@ export class ExerciseTable extends DurableObject {
   }
   join(ws,a,m,now) {
     // Older tabs can finish the existing planner and relief exercises.
-    if(!Number.isInteger(m.v)||m.v>V||m.v<requiredVersion(this.board?.game?.mode))
+    if(!Number.isInteger(m.v)||m.v>V||m.v<requiredVersion(this.board?.game?.mode)||
+      (m.v<5&&newTown(this.board?.city||m.city)))
       return this.reject(ws,'Refresh Sims to join this room.');
     if(m.create && this.board)return this.reject(ws,'That room exists. Create another room.');
     if(!m.create && !this.board)return this.reject(ws,'Room not found. Check the code with the director.');
@@ -206,7 +208,13 @@ export class ExerciseTable extends DurableObject {
         }
       }
       else if(m.type==='action'){
-        if(m.action?.type==='start'&&[...this.sockets.values()].some(p=>p.id&&p.v<requiredVersion(m.action.mode)))
+        const a=m.action;
+        const layout=a?.type==='load'?a.city:a?.type==='undo'?this.board.undo.at(-1):
+          a?.type==='redo'?this.board.redo.at(-1):null;
+        const extended=newTown(layout)||a?.type==='defence'||
+          this.board.city.theme==='town'&&a?.type==='paint'&&(a.kind==='b'||a.kind==='~');
+        const version=extended?5:a?.type==='start'?requiredVersion(a.mode):2;
+        if(version>2&&[...this.sockets.values()].some(p=>p.id&&p.v<version))
           throw Error('Ask everyone to refresh Sims for this exercise.');
         changed=this.board.act(m.action,actor,now,this.liveIds())||changed;
       }

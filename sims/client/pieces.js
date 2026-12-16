@@ -3,7 +3,7 @@
 import * as T from './three.module.js';
 import {Kit,DECK,release} from './model.js';
 import {team,kind,teams,position,boosted} from './flags.js';
-import {clamp,xOf,zOf,seed} from './city.js';
+import {clamp,xOf,zOf,seed,cell} from './city.js';
 import {done,effects,runnerAt} from './crossing.js';
 
 const boot=0x192220,slate=0x293432,olive=0x59603d,moss=0x798055,sand=0xb6b487;
@@ -420,17 +420,30 @@ function courseArt(g){
   }
   return k.group(false,bright);
 }
-function effectArt(g){
+export function effectMini(kind){
+  const k=new Kit().place(0,DECK,0);
+  k.box(0,-.061,0,.87,.116,.87,0x415456);
+  k.box(0,0,0,.81,.019,.81,0x1c272d);
+  const slab=k.group(false);
+  const glyph=effectArt({pads:[{kind,i:cell(0,0)}]});
+  glyph.scale.set(1.32,1.52,1.32);glyph.position.y=-DECK*.52;
+  slab.add(glyph);
+  return slab;
+}
+export function effectArt(g,preview=false){
   const k=new Kit(),field=new Kit();
   for(const p of g.pads){
     const col=Number('0x'+effects[p.kind].colour.slice(1));
     const x=xOf(p.i),z=zOf(p.i),gate=p.kind==='gate';
     k.place(x,DECK+.012,z);field.place(x,DECK+.012,z);
-    field.box(0,gate?.103:.014,0,.535,gate?.205:.025,.535,col);
+    const raised=gate&&!preview;
+    field.box(0,raised?.103:.014,0,.535,raised?.205:.025,.535,col);
     for(let n=0;n<4;n++){
       k.place(x,DECK+.012,z,n*Math.PI/2);
       k.box(0,.014,.267,.537,.013,.017,col);
-      if(gate){
+      if(gate&&preview){
+        for(let j=-2;j<=2;j++)k.box(j*.089,.028,.206,.021,.008,.081,col,.55);
+      }else if(gate){
         k.box(.267,.118,.267,.018,.23,.018,col);
         k.box(0,.235,.267,.54,.013,.017,col);
         for(let j=-2;j<=2;j++)k.box(j*.09,.118,.267,.021,.107,.012,col,0,0,-.62);

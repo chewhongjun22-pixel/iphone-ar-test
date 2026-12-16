@@ -1,6 +1,6 @@
 // Crossing is an asymmetric city board game. A single character travels
 // between plots. Both players share the same clock and visible board tiles.
-import {address,valid,xOf,zOf,clamp,seed,adjacent} from './city.js';
+import {address,valid,xOf,zOf,clamp,seed,adjacent,road,defenceKinds} from './city.js';
 import {autoCourse,courseIssue,streetPath} from './flags.js';
 
 export const readyTime=3000,stepTime=900,placeGap=1400,refill=6000,capacity=2;
@@ -12,6 +12,8 @@ export const effects={
 };
 export const markers=['Start','A','B','C','Exit'];
 export const courseFor=city=>city.crossing||autoCourse(city.cells);
+export const builtTime=2;
+export const liveGate=g=>g.pads.find(p=>p.kind==='gate'&&!p.built);
 export const done=g=>g.marks.length===2;
 export const atExit=g=>g.course[4]===g.route[0];
 export const target=g=>g.route.at(-1);
@@ -31,17 +33,45 @@ export function crossingIssue(city,course){
   if(!Array.isArray(course)||course.length!==5||new Set(course).size!==5||!course.every(valid))
     return 'Connect at least seven road tiles for a start, three checkpoints and an exit.';
   const issue=courseIssue(city,course);if(issue)return issue;
-  if(openStreets(city.cells,course[0]).length<7)return 'Add two spare street tiles for the defender.';
+  const streets=openStreets(city.cells,course[0]);
+  if(streets.length<7)return 'Add two spare street tiles for the defender.';
+  for(const p of city.defences||[]){
+    if(course.includes(p.i)||!streets.includes(p.i))
+      return 'Move '+effects[p.kind].name+' at '+address(p.i)+' onto a connected street away from the markers.';
+  }
   return '';
 }
-function openStreets(cells,start){
+export function openStreets(cells,start){
+  if(!road(cells[start]))return [];
   const seen=new Set([start]);
-  for(const i of seen)for(const j of adjacent(i))if(cells[j]==='r')seen.add(j);
+  for(const i of seen)for(const j of adjacent(i))if(road(cells[j]))seen.add(j);
   return [...seen];
+}
+// Each layout owns one reusable piece of each colour. Moving it never
+// repaints the road underneath. A round takes its own independent copy.
+export function editDefence(city,kind,i){
+  need(city.theme==='town'&&valid(i),'Select a training town plot.');
+  const list=city.defences||[],old=list.find(p=>p.i===i);
+  const next={...city};
+  if(kind==='remove'){
+    need(old,'Tap a placed defence to remove it.');
+    next.defences=list.filter(p=>p.i!==i);
+    if(!next.defences.length)delete next.defences;
+  }else{
+    need(defenceKinds.includes(kind),'Choose a defence tile.');
+    need(road(city.cells[i]),'Choose an open road or bridge.');
+    const course=courseFor(city);
+    need(!course.includes(i),'Keep the start, checkpoints and exit clear.');
+    need(!course.length||openStreets(city.cells,course[0]).includes(i),'Connect this road to the course first.');
+    need(!old||old.kind===kind,'Move or remove the existing defence first.');
+    if(old)return city;
+    next.defences=[...list.filter(p=>p.kind!==kind),{kind,i}];
+  }
+  return next;
 }
 // Find the fastest possible clean run over a pair of checkpoints.
 // Keep the time allowance proportional to the host's town, even after edits.
-export function routeBudget(cells,course,pace){
+export function routeBudget(cells,course,pace,prepared=0){
   const distance=(a,b)=>streetPath(cells,a,b).length-1;
   const posts=course.slice(1,4);
   let steps=Infinity;
@@ -49,7 +79,7 @@ export function routeBudget(cells,course,pace){
     if(i!==j)steps=Math.min(steps,distance(course[0],i)+distance(i,j)+distance(j,course[4]));
   }
   const allowance=Math.max(12,steps-6)+paces[pace].extra;
-  return {steps,seconds:Math.max(15,Math.ceil(steps*stepTime/1000)+allowance)};
+  return {steps,seconds:Math.max(15,Math.ceil(steps*stepTime/1000)+allowance)+prepared*builtTime};
 }
 export function seatsFor(ids,pref=[]){
   const seats=[null,null];
@@ -68,15 +98,19 @@ export function newCrossing(city,a,now,ids,round){
   need(!issue,issue);
   need(typeof a.pace==='string'&&Object.hasOwn(paces,a.pace),'Choose a timer.');
   validateSeats(ids,a.seats);
-  const budget=routeBudget(city.cells,course,a.pace);
+  const built=city.defences||[];
+  const budget=routeBudget(city.cells,course,a.pace,built.length);
+  const duration=readyTime+budget.seconds*1000;
   const start=course[0];
   const g={mode:'crossing',phase:'live',round,ms:0,since:now,pace:a.pace,calls:[],
-    duration:readyTime+budget.seconds*1000,course,streets:openStreets(city.cells,start),
+    duration,course,streets:openStreets(city.cells,start),
     seats:a.seats.slice(),started:false,winner:null,events:[],route:[start],previous:-1,
     facing:streetPath(city.cells,start,course[4])[1],
     depart:readyTime,step:stepTime,wait:null,slow:0,passes:2,armed:false,
-    marks:[],pads:[],spent:-capacity*refill,placed:-placeGap,
-    moves:0,used:0,hits:0,skips:0,turn:0,think:[750,1600]};
+    marks:[],pads:built.map(({kind,i})=>({kind,i,built:true,at:0,until:duration+1})),
+    spent:-capacity*refill,placed:-placeGap,
+    moves:0,used:built.length,hits:0,skips:0,turn:0,think:[750,1600]};
+  if(built.length)note(g,0,'place',built.length+' prepared · +'+built.length*builtTime+'s');
   return g;
 }
 export function finishRun(g,t,winner=null){
@@ -97,12 +131,15 @@ function depart(g,t){
   if(!g.started||g.route.length===1||g.wait)return;
   const next=pad(g,g.route[1]);
   if(next?.kind==='gate'&&next.until>t){
+    // A prepared gate starts its one countdown on first arrival, including
+    // when the runner subsequently turns away. Live gates count from placement.
+    if(next.built&&next.at===0){next.at=t;next.until=t+effects.gate.life}
     if(g.armed){skip(g,t,'gate');g.pads=g.pads.filter(p=>p!==next)}
     else block(g,t,'gate',next.i,next.until);
   }
 }
 function approach(g,cells,i,t){
-  need(valid(i)&&cells[i]==='r','Choose a street or checkpoint.');
+  need(valid(i)&&road(cells[i]),'Choose a street, bridge or checkpoint.');
   if(target(g)===i)return false;
   const mid=inMotion(g,t)&&t>g.depart;
   const start=g.route[mid?1:0],route=streetPath(cells,start,i);
@@ -159,7 +196,7 @@ export function spotIssue(g,i,kind,t){
   const {here,next}=runnerAt(g,t);
   if(i===here||i===next)return 'That step is already taken.';
   if(pad(g,i))return 'That street already has a tile.';
-  if(kind==='gate'&&g.pads.some(p=>p.kind==='gate'))return 'One gate at a time. Choose Freeze or Slow.';
+  if(kind==='gate'&&liveGate(g))return 'One live gate at a time. Choose Freeze or Slow.';
   if(readyIn(g,t)>0)return 'Ready in '+Math.ceil(readyIn(g,t)/1000)+'s.';
   return '';
 }
@@ -209,7 +246,7 @@ function bot(g,cells,t,side){
     return approach(g,cells,choices[0].i,t);
   }
   if(readyIn(g,t)>0)return false;
-  const kind=!g.pads.some(p=>p.kind==='gate')&&random()<.37?'gate':random()<.5?'ice':'slow';
+  const kind=!liveGate(g)&&random()<.37?'gate':random()<.5?'ice':'slow';
   const candidates=g.route.slice(2,kind==='gate'?5:7).filter(i=>!spotIssue(g,i,kind,t));
   if(!candidates.length&&g.started)return false;
   const options=candidates.length?candidates:g.streets.filter(i=>!spotIssue(g,i,kind,t));

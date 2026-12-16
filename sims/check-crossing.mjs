@@ -2,7 +2,7 @@
 // delays use real time. Every player should receive an identical outcome.
 import assert from 'node:assert/strict';
 import {setTimeout as wait} from 'node:timers/promises';
-import {starter} from './client/city.js';
+import {at,starter} from './client/city.js';
 import {autoCourse,streetPath} from './client/flags.js';
 import {Room,newCode} from './client/room.js';
 
@@ -40,6 +40,75 @@ try{
   host=await enter({create:true,city});
   guest=await enter({name:'Kai'});
   const extra=await enter({name:'Jun'});
+  if(city.defences)await preparedRound(extra);
+  else await liveRound(extra);
+}finally{
+  for(const c of clients)c.socket.stop(true);
+  await wait(250);
+}
+
+async function preparedRound(extra){
+  const guestID=guest.id,mid=at(10,8),span=[mid-1,mid,mid+1],c=city.crossing;
+  const defence=(kind,i)=>({type:'defence',kind,i,rev:host.frame.rev});
+  const sameCity=()=>all(f=>JSON.stringify(f.city)===JSON.stringify(host.frame.city));
+  const agreed=async(msg,check)=>until(msg,()=>sameCity()&&all(f=>check(f.city)));
+  await denied(extra,defence('remove',mid),/director/);
+  host.act({type:'permit',id:guestID,planner:true});
+  await until('Co-planner',()=>all(f=>f.people.some(p=>p.id===guestID&&p.planner)));
+  const stale=defence('gate',mid);
+  guest.act({type:'paint',kind:'x',indices:span});
+  await agreed('Water restored',a=>span.every(i=>a.cells[i]==='~')&&a.defences.length===2);
+  await denied(guest,stale,/changed/);
+  guest.act({type:'paint',kind:'b',indices:[mid]});
+  await agreed('One-tap bridge',a=>span.every(i=>a.cells[i]==='b'));
+  guest.act(defence('gate',mid));
+  await agreed('Gate',a=>a.defences.length===3);
+  host.act({type:'undo'});
+  await agreed('Undo',a=>a.defences.length===2&&a.cells[mid]==='b');
+  host.act({type:'redo'});
+  await agreed('Redo',a=>a.defences.length===3);
+  for(const [kind,i] of [['ice',at(5,8)],['slow',at(6,8)]]){
+    guest.act(defence(kind,i));
+    await agreed(kind,a=>a.defences.some(p=>p.kind===kind&&p.i===i));
+  }
+  await denied(guest,defence('slow',mid),/existing/);
+  for(const name of ['Lin','Rae','Dan'])await enter({name});
+  await until('Observers',()=>all(f=>f.people.length===6)&&sameCity());
+  const before=structuredClone(host.frame.city);
+  const start=()=>host.act({type:'start',mode:'crossing',pace:'normal',seats:[host.id,guestID],rev:host.frame.rev});
+  start();
+  await until('Three prepared tiles',()=>all(f=>f.game?.pads?.length===3));
+  const {round}=host.frame.game;
+  await denied(guest,defence('remove',mid),/before building/);
+  const move=n=>host.act({type:'runTo',i:c[n],round});
+  move(2);
+  await until('Freeze',()=>all(f=>f.game.wait?.kind==='ice'));
+  const token=drop(guest);
+  await until('Paused',()=>all(f=>f.game.phase==='paused'));
+  guest=await enter({resume:token});
+  assert.equal(guest.id,guestID);
+  assert.ok(agree()&&sameCity());
+  host.act({type:'resume'});
+  await until('Slow',()=>all(f=>f.game.slow===3&&f.game.step===1800));
+  await until('Gate on bridge',()=>all(f=>f.game.wait?.i===mid&&f.game.wait.kind==='gate'));
+  host.act({type:'pass',round});
+  await until('Crossed',()=>all(f=>f.game.marks.includes(2)&&!f.game.pads.length&&f.game.skips===1));
+  move(1);await until('Two marks',()=>all(f=>f.game.marks.length===2),17000);
+  move(4);await until('Exit',()=>all(f=>f.game.phase==='ended'),17000);
+  assert.ok(agree()&&sameCity());
+  assert.equal(host.frame.game.winner,0);assert.equal(host.frame.game.hits,3);
+  assert.deepEqual(host.frame.city,before);
+  console.log('Selat Quay · six clients agree on the bridge, three delays, reconnect and runner finish at',host.frame.game.ms-3000,'ms.');
+  start();
+  await until('Rematch restores three pieces',()=>all(f=>f.game.round!==round&&f.game.pads.length===3&&f.game.hits===0));
+  host.act({type:'end'});await until('Stop',()=>all(f=>f.game.phase==='ended'));
+  host.act({type:'edit'});await until('Editor',()=>all(f=>!f.game)&&sameCity());
+  assert.deepEqual(host.frame.city,before);
+  for(const p of clients)assert.deepEqual(p.errors,[]);
+  console.log('PASS · edit permissions, shared undo and redo, rematch and saved defence layout.');
+}
+
+async function liveRound(extra){
   const c=autoCourse(city.cells),seats=[host.id,guest.id];
   const run=()=>({type:'start',mode:'crossing',pace:'easy',rev:host.frame.rev,seats});
   host.act({type:'crossingCourse',course:c,rev:host.frame.rev});
@@ -101,7 +170,4 @@ try{
   host.act({type:'edit'});await until('Back to town',()=>all(f=>!f.game));
   for(const c of clients){assert.deepEqual(c.errors,[]);assert.ok(!JSON.stringify(c.frame).includes(c.socket.token))}
   console.log('PASS · director recovery, rematch, stale command rejection, role changes and return to editor.');
-}finally{
-  for(const c of clients)c.socket.stop(true);
-  await wait(250);
 }

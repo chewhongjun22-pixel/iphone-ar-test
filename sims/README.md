@@ -4,7 +4,7 @@
 
 ## Crossing
 
-[Play Crossing](https://chewhongjun.com/sims/?play=crossing) in Seraya Training Town, Banyan Estate or a training town you build. One runner navigates the streets. One defender changes the board. The exercise has no combat.
+[Play Crossing](https://chewhongjun.com/sims/?play=crossing) in Seraya Training Town, Banyan Estate, Selat Quay or a training town you build. One runner navigates the streets. One defender changes the board. The exercise has no combat.
 
 1. **Set the course.** In the town editor select **Crossing → Set course**. Choose the start, A, B, C and the exit on five different connected road tiles. Include at least two spare road tiles. Move a marker by tapping a road or selecting an address. Tap an occupied marker to swap positions. Save the layout to keep it with your town.
 2. **Choose roles.** Select **Invite a friend**. Share the QR or link, wait for their name to appear and select **Choose roles**. The director can take either role or assign two guests. Up to four others can watch. Solo players can choose **Play vs AI** to run or defend against the computer, or watch it play both roles.
@@ -25,6 +25,16 @@ On a keyboard use A, B, C or E for destinations on the table, F for Follow, and 
 5. **Win.** Lion banks time whenever it owns at least two flags. Reach 20 seconds in a one-minute round, 34 in a 90-second round or 48 in a two-minute round. Orchid wins if the clock runs out first. Pause to reassign units. After the review you can switch sides, replay or edit the town.
 
 The Singapore-inspired uniforms, unarmed exercise tank and quadcopter are original game pieces. All players see the same board. The exercise uses fictional places and flag scoring.
+
+## Bridges and prepared defences
+
+[Open Selat Quay](https://chewhongjun.com/sims/?town=quay) to try a canal town with three crossings. Select **Open city** to put it on the table. Undo returns to the previous layout. For a blank canvas, open the city menu and select **Open training ground**.
+
+- **Cut a channel.** Drag **Water** across the town. On phones look under **More**. **Meadow** fills in water.
+- **Build a bridge.** Select **Bridge** and tap water. The span favours existing road approaches, then the shortest crossing. Drag for an exact span. Drawing **Road** across a canal also creates a bridge. **Clear** lifts a deck and leaves the water.
+- **Change access.** Put away the active tool and select a bridge, then open settings to preview a closure. The exercise planner, Flag control and Crossing all use open bridges. Closing a tile removes its prepared piece. Undo restores both.
+- **Prepare a Crossing round.** Open **Defence**, select Gate, Freeze or Slow, then tap a dot on a street or bridge. Each colour has one piece. Tap a new dot to move it. **Remove** lifts just the selected piece. A director or a player with planning access can edit the layout between rounds. Save or export the city to reuse it.
+- **Play.** The director chooses **Play** in the defence tray and assigns roles. Each prepared piece waits for the runner and adds two seconds to the clock. Gate closes for 6.5 seconds on first approach, Freeze pauses for 3.5 seconds and Slow halves speed for three steps. A pass can skip the effect. The defender can still spend charges during play. Each rematch restores the layout. Other exercises ignore these pieces.
 
 ## First exercise
 
@@ -68,8 +78,13 @@ wrangler dev --config sims/wrangler.jsonc --local --ip 127.0.0.1 --port 8857
 node sims/check-room.mjs http://127.0.0.1:8857
 node sims/check-plan.mjs http://127.0.0.1:8857 4
 node sims/check-plan.mjs http://127.0.0.1:8857 6
+node sims/check-plan.mjs http://127.0.0.1:8857 7
 node sims/check-crossing.mjs http://127.0.0.1:8857 4
 node sims/check-crossing.mjs http://127.0.0.1:8857 6
+node sims/check-crossing.mjs http://127.0.0.1:8857 7
+node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder
+node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder-phone webkit phone
+node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder-flat phone flat
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-phone webkit phone
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-flat flat
@@ -91,6 +106,7 @@ The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT
 
 - `client/city.js` owns map presets, tile validation and street routing. `client/engine.js` runs identical timed rules on the host in private practice and on the server in live rooms. Actor checks, crew contention and scoring are authoritative in the room.
 - `client/planner.js` and `client/sheet.js` present the plan, briefing and review.
+- `client/builder.js` shows the defence tools and projects legal placements onto the table. `client/quay.js` draws water, banks, junctions and bridge spans. These towns use room protocol 5. Refresh older tabs to join a town with a canal or a defence layout.
 - `client/crossing.js` owns timed route changes, tile effects, passes and the two computer roles. `client/crossing-ui.js` renders controls for each role and the observer. `client/courses.js` provides the shared town diagram and marker picker.
 - `client/flags.js` owns the shared movement, seating, scoring and AI rules. `client/flags-ui.js` handles course editing and controls. `client/pieces.js` draws the animated units and flags.
 - `client/model.js`, `client/town.js` and `client/scene.js` draw instanced buildings, vehicles and terrain. Motion interpolates from the shared exercise clock. WebKit uses Baylight's separate presentation surface. A 2D plan supports building and dispatch without WebGL.

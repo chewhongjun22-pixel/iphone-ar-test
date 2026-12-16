@@ -1,10 +1,11 @@
 import * as T from './three.module.js';
 import {OrbitDrag,wheelZoom,lookGain} from './orbit.js';
-import {W,H,CX,CZ,xOf,zOf,seed,road,sea,cell,line,valid,clamp,adjacent,paved} from './city.js';
+import {W,H,CX,CZ,xOf,zOf,seed,road,sea,cell,line,valid,clamp,adjacent,paved,closedRoad,bridge,bridgeStroke} from './city.js';
 import {crews,elapsed} from './engine.js';
 import {G,DECK,Kit,mini,release,terrain,water,ship,vehicle,skyDome} from './model.js';
 import {townModel,townMini,surroundings,roofHeight,townSky,orientation} from './town.js';
-import {CrossingPieces,FieldPieces,miniature} from './pieces.js';
+import {bridgeView,onDeck} from './quay.js';
+import {CrossingPieces,FieldPieces,miniature,effectArt,effectMini} from './pieces.js';
 import {runnerAt} from './crossing.js';
 import {boosted} from './flags.js';
 
@@ -39,6 +40,10 @@ function frontage(city,i){
   return options.sort((a,b)=>b.score-a.score)[0];
 }
 const cached=new Map();
+export function buildThumbnails(renderer){
+  const buttons=document.querySelectorAll('#tools [data-kind],#tools [data-effect]:not([data-effect=remove])');
+  thumbnails(buttons)(renderer);
+}
 export function thumbnails(buttons) {
   return (renderer)=>{
     if(!renderer)return;
@@ -46,12 +51,12 @@ export function thumbnails(buttons) {
     lighting(tmp);
     let drawn=false;
     for(const button of buttons){
-      const unit=button.dataset.model;
-      const kind=button.dataset.kind;if(unit==null&&(!kind||kind==='x'))continue;
-      const town=button.hasAttribute('data-town'),key=unit!=null?'piece'+unit:(town?'town':'island')+kind;
+      const unit=button.dataset.model,pad=button.dataset.effect;
+      const kind=button.dataset.kind;if(unit==null&&!pad&&(!kind||kind==='x'))continue;
+      const town=button.hasAttribute('data-town'),key=pad?'effect'+pad:unit!=null?'piece'+unit:(town?'town':'island')+kind;
       if(!cached.has(key)) {
         if(!drawn){renderer.setSize(144,126,false);drawn=true}
-        const item=unit!=null?miniature(+unit):town?townMini(kind):mini(kind);
+        const item=pad?effectMini(pad):unit!=null?miniature(+unit):town?townMini(kind):mini(kind);
         if(unit!=null)item.scale.setScalar([.416,.221,.243][unit%3]);
         const bounds=new T.Box3().setFromObject(item,true);
         const centre=bounds.getCenter(new T.Vector3());
@@ -145,7 +150,7 @@ export class Scene {
       if(webkit)this.front=canvas.getContext('2d',{alpha:false});
       this.renderer=new T.WebGLRenderer({canvas:surface,context:gl,alpha:true,antialias:true});
       this.renderer.outputColorSpace=T.SRGBColorSpace;
-      thumbnails(document.querySelectorAll('[data-kind]'))(this.renderer);
+      buildThumbnails(this.renderer);
       const key=this.key=lighting(this.world);
       this.fill=this.world.children.find(c=>c.isHemisphereLight);
       key.castShadow=true;
@@ -187,6 +192,9 @@ export class Scene {
     if(this.renderer)this.renderer.setSize(Math.floor(this.w*ratio),Math.floor(this.h*ratio),false);
     if(!this.renderer||this.front){this.canvas.width=Math.floor(this.w*ratio);this.canvas.height=Math.floor(this.h*ratio)}
     this.ratio=ratio;this.dirty=true;
+    const portrait=(w,h)=>w<660&&h>w*1.14;
+    if(this.town&&!this.game&&!this.walk&&!this.overhead&&lastWidth&&
+      portrait(lastWidth,lastHeight)!==portrait(this.w,this.h))this.home();
     if(this.game?.course&&!this.walk&&!this.overhead&&
        (Math.abs(lastWidth-this.w)>60||this.game.mode==='crossing'&&Math.abs(lastHeight-this.h)>75))this.home();
   }
@@ -222,9 +230,23 @@ export class Scene {
   }
   setCity(city) {
     const town=city.theme==='town';
-    if(this.cells===city.cells&&this.city?.mods===city.mods&&town===this.town)return;
+    const pieces=JSON.stringify(city.defences||[]);
+    if(this.prepared!==pieces){
+      this.prepared=pieces;this.dirty=true;
+      release(this.defences);this.defences=null;
+      if(this.renderer&&city.defences?.length){
+        this.defences=effectArt({pads:city.defences},true);
+        this.defences.visible=!this.game;
+        this.world.add(this.defences);
+      }
+    }
+    const same=this.cells===city.cells&&this.city?.mods===city.mods&&town===this.town&&
+      (!town||this.city?.name===city.name);
+    this.city=city;
+    if(same)return;
     const swapped=town!==this.town;
-    this.cells=city.cells;this.city=city;this.town=town;
+    this.cells=city.cells;this.town=town;
+    this.cityRoads=Array.from(city.cells,(k,i)=>road(k)?i:-1).filter(valid);
     if(swapped){
       this.overhead=false;
       if(town&&this.flat)this.gridView();else this.home();
@@ -270,6 +292,7 @@ export class Scene {
     this.canvas.classList.toggle('editing',!!this.tool);
   }
   highlight(indices,ok=true) {
+    if(this.tool==='b'&&indices.length)indices=bridgeStroke(this.cells,indices);
     this.preview=indices;this.dirty=true;
     if(!this.brush)return;
     this.brush.count=indices.length;
@@ -287,6 +310,7 @@ export class Scene {
     const fresh=match&&(changed||game.round!==this.game.round);
     if(changed&&this.pieces){this.pieces.dispose();this.pieces=null}
     this.game=game;this.now=now;this.dirty=true;
+    if(this.defences)this.defences.visible=!game;
     if(match&&this.renderer){
       this.pieces??=game.mode==='crossing'?new CrossingPieces(this.world):new FieldPieces(this.world);
       this.pieces.sync(game);
@@ -331,7 +355,13 @@ export class Scene {
       this.heading=valid(look)?Math.atan2(xOf(look)-this.wx,this.wz-zOf(look)):0;this.tilt=.06;
       if(this.town) {
         this.tilt=.14;
-        if(valid(i)&&i!==start) {
+        if(bridge(this.cells[start])&&(!valid(i)||i===start)){
+          const view=bridgeView(this.cells,start);
+          if(view){
+            this.wx=view.x;this.wz=view.z;
+            this.heading=Math.atan2(xOf(start)-view.x,view.z-zOf(start));this.tilt=.055;
+          }
+        }else if(valid(i)&&i!==start) {
           const view=frontage(this.city,i);
           if(view){this.wx=view.x;this.wz=view.z}
           this.heading=Math.atan2(x-this.wx,this.wz-z);
@@ -433,12 +463,13 @@ export class Scene {
   }
   pick(x,y){
     const base=this.point(x,y);
-    if(this.game?.mode==='crossing'){
+    if(this.game?.mode==='crossing'||this.tool.startsWith('defence:')){
       // Board taps use the same street plane as the glowing targets.
       const i=cell(...base);
-      if(this.game.streets.includes(i))return i;
+      const streets=this.game?.streets||this.cityRoads;
+      if(streets.includes(i))return i;
       let best=19,near=i;
-      for(const j of this.game.streets){
+      for(const j of streets){
         const [a,b]=this.project(j,DECK+.016),d=Math.hypot(a-x,b-y);
         if(d<best){best=d;near=j}
       }
@@ -498,7 +529,7 @@ export class Scene {
       if(down.size>1){mode='pair';this.painting=null;drag=true;return}
       dead=e.pointerType==='touch'?8:4;origin=point(e);drag=false;
       const i=mouse(e);
-      const brush=['r','~','.','f','x'].includes(this.tool);
+      const brush=['r','b','~','.','f','x'].includes(this.tool);
       mode=this.walk?'look':e.button===2||e.shiftKey?'pan':valid(i)&&brush?'paint':this.overhead?'slide':'orbit';
       if(mode==='paint'){this.painting=[i];this.highlight([i])}
       else if(mode==='orbit')show(i);
@@ -589,7 +620,9 @@ export class Scene {
       const d=dt*(this.town?.39:1.85)/Math.max(1,Math.hypot(u,v)),s=Math.sin(this.heading),c=Math.cos(this.heading);
       const dx=(u*c+v*s)*d,dz=(u*s-v*c)*d;
       const free=(x,z)=>{const i=cell(x,z);
-        return valid(i)&&(!'thmdqklausjcvo'.includes(this.cells[i])||Math.max(Math.abs(x-xOf(i)),Math.abs(z-zOf(i)))>.45);
+        if(this.town&&bridge(this.cells[i]))return onDeck(this.cells,i,x,z);
+        return valid(i)&&(!this.town||this.cells[i]!=='~')&&
+          (!'thmdqklausjcvo'.includes(this.cells[i])||Math.max(Math.abs(x-xOf(i)),Math.abs(z-zOf(i)))>.45);
       };
       if(free(this.wx+dx,this.wz))this.wx+=dx;
       if(free(this.wx,this.wz+dz))this.wz+=dz;
@@ -672,9 +705,14 @@ export class Scene {
     c.save();c.transform(a[0]-o[0],a[1]-o[1],b[0]-o[0],b[1]-o[1],...o);
     for(let i=0;i<W*H;i++){
       const kind=this.cells[i],x=xOf(i),z=zOf(i);
-      if(kind==='~')continue;
-      c.fillStyle=colors[kind];c.fillRect(x-.495,z-.495,.99,.99);
-      if(kind==='w'){
+      if(kind==='~'&&!this.town)continue;
+      c.fillStyle=sea(kind)&&this.town?'#307790':colors[kind];c.fillRect(x-.495,z-.495,.99,.99);
+      if(bridge(kind)&&this.town){
+        c.fillStyle='#eec58c';c.fillRect(x-.32,z-.32,.64,.64);
+        for(const j of adjacent(i))if(paved(this.cells[j]))
+          c.fillRect(x-.32+(xOf(j)-x)*.18,z-.32+(zOf(j)-z)*.18,.64,.64);
+      }
+      if(closedRoad(kind)){
         c.fillStyle='#ae4719';c.fillRect(x-.49,z-.49,.98,.98);
         c.fillStyle='white';c.font='bold .64px sans-serif';c.textAlign='center';c.fillText('×',x,z+.2);
       }else if('mkqdhltausjcyvo'.includes(kind)){

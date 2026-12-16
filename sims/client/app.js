@@ -1,6 +1,7 @@
-import {W,H,clamp,starter,presets,palette,network,valid,label,readCity,placed,address,venue,facility,road,paved,sea,townTools,townSite,titleOf,trainingTown,tasks,block,adjustable,maxSerials,walkway} from './city.js';
+import {W,H,clamp,starter,presets,palette,network,valid,label,readCity,placed,address,venue,facility,road,paved,sea,closedRoad,townTools,townSite,titleOf,trainingTown,tasks,block,adjustable,maxSerials,walkway} from './city.js';
 import {Board,crews,modes,durations,elapsed,options,describe,readiness,clock,served,score,pending,targetOk,programme,job,accessTime,siteLabel} from './engine.js';
-import {Scene,thumbnails} from './scene.js';
+import {Scene,buildThumbnails} from './scene.js';
+import {BuildOverlay,preparing,defenceButton,buildHint,firstPiece} from './builder.js';
 import {roofHeight} from './town.js';
 import {planPanel,serialForm,buildingForm,briefing,afterAction,streetImpact,reviews} from './planner.js';
 import {exerciseSheet} from './sheet.js';
@@ -9,6 +10,7 @@ import {button,mini,esc,icon,art} from './icons.js';
 import {inviteQR} from './invite.js';
 import * as audio from './audio.js';
 import {CrossingUI} from './crossing-ui.js';
+import {effects} from './crossing.js';
 import {FlagUI} from './flags-ui.js';
 import {driver,kind,pieces,team,teams} from './flags.js';
 
@@ -31,6 +33,8 @@ function lastCity(){
 function previousCity(){try{return readCity(load('previous',null))}catch{return null}}
 function library(){try{return load('cities',[]).slice(0,16).map(readCity)}catch{return []}}
 const brief=['r','h','t','p','m','d','q'],narrow=matchMedia('(max-width:600px)');
+const compact=matchMedia('(max-width:960px)'),small=matchMedia('(max-width:350px)');
+const buildLayer=new BuildOverlay();
 let scene,solo=new Board(lastCity()),state={...solo.snapshot(),people:[hostActor]},net=solo.net;
 let room=null,link='',tool='',inject='',focus=-1,selected=null,extra=false,flat=false,noticeTimer;
 let sheet='',lastPanel='',lastPins='',setup={mode:'joint',duration:90};
@@ -76,7 +80,13 @@ function showHelp() {
   if(focus!==-1||extra)return promptLine();
   if(tool){
     const tips={r:'Drag a road across water to build a bridge',x:'Tap or drag to clear tiles','.':'Paint land where you want to build','~':'Paint water to carve a channel',f:'Tap or drag to plant woodland'};
-    if(town())tips.r='Drag to lay roads · Connect a crew base to a site';
+    if(preparing(tool))return promptLine(buildHint(state.city,tool,buildLayer.free.size));
+    if(town()){
+      tips.r='Drag to lay roads · Cross water to make a bridge';
+      tips.b=state.city.cells.includes('~')?'<b>Bridge</b> · Tap water to span it or drag to draw':
+        'Drag a bridge or carve a canal with <b>'+(narrow.matches?'More → ':'')+'Water</b>';
+      tips['~']='<b>Water</b> · Drag to carve a canal';
+    }
     return promptLine(tips[tool]||'Tap land to place <b>'+nameOf(tool)+'</b> · Tap tool again to finish');
   }
   promptLine((scene?.overhead?'Drag to pan':'Drag to rotate')+' · '+(matchMedia('(pointer:coarse)').matches?'Pinch':'Scroll')+' to zoom');
@@ -85,11 +95,14 @@ function showHelp() {
 function makeTools() {
   const item=k=>`<button data-kind="${k}" ${town()?'data-town':''} aria-label="${nameOf(k)}" aria-pressed="false" title="${nameOf(k)}"><span class="model">${icon(art[k])}</span>${nameOf(k)}</button>`;
   const tools=town()?townTools:palette.filter(k=>!townSite(k));
-  const main=(town()?townTools:brief).slice(0,narrow.matches?4:7);
-  $('palette').innerHTML=main.map(item).join('')+'<span class="sep"></span>'+
+  const main=town()?(narrow.matches?['r','b','a','u'].slice(0,small.matches?3:4):
+    townTools.slice(0,compact.matches?6:9)):brief.slice(0,narrow.matches?4:7);
+  $('palette').innerHTML=main.map(item).join('')+'<span class="sep"></span>'+(town()?defenceButton():'')+
     `<button data-do="extra" id="more" aria-label="More tools" aria-expanded="false"><span class="model">${icon('more')}</span>More</button>`+item('x');
   $('extra').innerHTML=tools.filter(k=>k!=='x'&&!main.includes(k)).map(item).join('');
-  if(scene?.renderer){thumbnails(document.querySelectorAll('[data-kind]'))(scene.renderer);scene.resize()}
+  if(!town())$('defenceTools').replaceChildren();
+  $('palette').style.setProperty('--count',main.length+(town()?3:2));
+  if(scene?.renderer){buildThumbnails(scene.renderer);scene.resize()}
 }
 function toggleExtra(value) {
   extra=value;body.classList.toggle('extra',value);$('extra').hidden=!value;
@@ -101,10 +114,19 @@ function selectTool(k) {
   if(k)serial=0;
   focus=-1;$('info').hidden=true;inject='';tool=k;
   for(const b of document.querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===k));
+  const defending=preparing(k);
+  body.classList.toggle('preparing',defending);
+  body.classList.toggle('waterworks',k==='b'||k==='~');
+  $('palette').hidden=defending;$('defenceTools').hidden=!defending;
   const inMore=k&&$('extra').querySelector('[aria-pressed=true]');
   $('more').setAttribute('aria-pressed',String(!!inMore));
   $('more').innerHTML=inMore?inMore.innerHTML:'<span class="model">'+icon('more')+'</span>More';
-  scene.setTool(k);toggleExtra(false);renderPins();renderPlan();
+  if(inMore&&town()&&narrow.matches){
+    const short={d:'Depot',s:'Shops',j:'Rail',f:'Trees'};
+    $('more').lastChild.textContent=short[k]||nameOf(k);
+  }
+  $('more').setAttribute('aria-label',inMore?nameOf(k)+' selected. More tools':'More tools');
+  scene.setTool(k);renderPins();toggleExtra(false);renderPlan();
 }
 function send(a) {
   if(room)return room.act(a);
@@ -135,25 +157,34 @@ function place(indices) {
     if(c)selectCall(c.id);return;
   }
   if(!tool||!editable())return inspect(i);
-  const changed=indices.filter(k=>placed(cells[k],tool)!==cells[k]);
-  if(!changed.length){
-    if(sea(cells[i])&&tool!=='r'&&tool!=='~'&&tool!=='x')toast('Add meadow before building on water.');
+  if(preparing(tool)){
+    const kind=tool.slice(8);
+    send({type:'defence',kind,i,rev:state.rev});
+    audio.cue(kind==='remove'?'clear':'build');
     return;
   }
-  send({type:'paint',kind:tool,indices:changed});
+  const changed=indices.filter(k=>placed(cells[k],tool)!==cells[k]);
+  if(!changed.length){
+    if(tool==='b')toast('Choose water, a road or open land for a bridge.');
+    else if(sea(cells[i])&&tool!=='r'&&tool!=='~'&&tool!=='x')toast('Add meadow before building on water.');
+    return;
+  }
+  send({type:'paint',kind:tool,indices:tool==='b'?indices:changed});
   audio.cue(tool==='x'||tool==='~'?'clear':'build');
 }
 function inspect(i){
   if(!valid(i)||state.game||picking)return;
   serial=0;renderPlan();
   const c=state.city.cells[i];focus=i;toggleExtra(false);promptLine();
-  const detail=venue(c)?(net.routes.has(i)?[...new Set(net.routes.get(i).map(v=>crews[v.crew].name))].join(' · '):'No road to a response crew'):
+  const piece=state.city.defences?.find(p=>p.i===i);
+  const detail=piece?'Crossing · '+effects[piece.kind].name:venue(c)?(net.routes.has(i)?[...new Set(net.routes.get(i).map(v=>crews[v.crew].name))].join(' · '):'No road to a response crew'):
     facility(c)?crews[c].name+(net.links.has(i)?' · Connected':' · No route to a site'):
-    c==='w'?'Closed to vehicles':road(c)?(town()&&walkway(state.city,i)>=0?'Covered walkway':'Carries response vehicles'):c==='~'?'Lay a road to build a bridge':c==='.'?'Open plot':c==='p'?'Community green':'City landmark';
+    closedRoad(c)?'Closed to vehicles':road(c)?(town()&&walkway(state.city,i)>=0?'Covered walkway':'Carries response vehicles'):c==='~'?'Lay a road to build a bridge':c==='.'?'Open plot':c==='p'?'Community green':'City landmark';
   $('info').hidden=false;
   const configurable=town()&&editable()&&(venue(c)||facility(c)||paved(c));
   $('info').innerHTML=`<span><b>${nameOf(c)} · ${address(i)}</b><small>${adjustable(c)?block(state.city,i).floors+' storeys · ':''}${detail}</small></span>`+
-    (configurable?mini('building','settings',paved(c)?'Configure road':'Configure block'):'')+
+    (configurable&&piece?mini('defendCity',piece.kind,'Move '+effects[piece.kind].name,'data-effect="'+piece.kind+'"'):'')+
+    (configurable?mini('building','settings','Configure '+(paved(c)?nameOf(c).toLowerCase():'block')):'')+
     (configurable&&venue(c)&&state.city.plan.length<maxSerials?mini('here','plus','Add serial here'):'')+
     (flat?'':mini('visit','street','View from nearby street'))+mini('cancel','close','Close details');
   scene.highlight([i]);renderPins();
@@ -187,7 +218,7 @@ function gridLabels(){
 }
 function position(){
   if(!scene?.cam)return;
-  gridLabels();
+  gridLabels();buildLayer.project(scene);
   $('bearing').style.transform='rotate('+scene.az+'rad)';
   const w=scene.w,h=scene.h;
   const accepted=[];
@@ -207,6 +238,7 @@ function position(){
 }
 function renderPins() {
   const g=state.game;
+  buildLayer.sync(state.city,tool,town()&&!g&&!inject&&!picking&&focus<0,director());
   const need=picking?tasks[draft.task].crew:inject;
   const list=need?net.targets.filter(i=>targetOk(state.city.cells,net,i,need)&&!g?.calls.some(c=>c.i===i&&pending(c))&&!g?.program?.slice(g.next).some(s=>s.i===i)).map(i=>({i,site:true,crew:need})):
     g?g.calls.filter(pending).map(c=>({i:c.i,call:c,crew:c.crew})):
@@ -278,7 +310,9 @@ function sync(next) {
   const prev=state,old=prev.game,newGame=next.game;
   const switched=next.city.theme!==prev.city.theme;
   const changed=next.city.cells!==prev.city.cells||next.city.mods!==prev.city.mods||switched;
-  const savedChange=changed||prev.city.name!==next.city.name||JSON.stringify(prev.city.plan)!==JSON.stringify(next.city.plan)||
+  const preparedChange=JSON.stringify(prev.city.defences)!==JSON.stringify(next.city.defences);
+  const planChanged=changed||JSON.stringify(prev.city.plan)!==JSON.stringify(next.city.plan);
+  const savedChange=planChanged||preparedChange||prev.city.name!==next.city.name||
     String(prev.city.course)!==String(next.city.course)||String(prev.city.crossing)!==String(next.city.crossing);
   const transition=old?.phase!==newGame?.phase;
   state=next;
@@ -287,8 +321,8 @@ function sync(next) {
     toast(assignment()?'Your team · '+crews[assignment()].name:'You can dispatch all crews');
     if(!newGame)showHelp();
   }
-  if(changed)net=network(next.city.cells);
-  if(savedChange)plan=programme(next.city,net);
+  if(prev.city.cells!==next.city.cells)net=network(next.city.cells);
+  if(planChanged)plan=programme(next.city,net);
   if(director() && savedChange){
     if(!save('draft',next.city))toast('Device storage is full. Export a copy from the city menu.',true);
     else save('plannerSeen',true);
@@ -311,7 +345,7 @@ function sync(next) {
     if(arrived)toast(arrived.name+' joined · '+(next.people.length-1)+'/5 players');
     else if(gone)toast(gone.name+' left the table.');
   }
-  if(changed || !scene.cells)scene.setCity(next.city);
+  if(changed||preparedChange||prev.city.name!==next.city.name||!scene.cells)scene.setCity(next.city);
   if(switched)viewButtons();
   if(serial>plan.rows.length)serial=0;
   if(transition){
@@ -341,9 +375,9 @@ function sync(next) {
   const games=old?.mode==='crossing'?[crossing,flags]:[flags,crossing];
   for(const game of games)game.onChange(old,prev,savedChange);
   header();panel(true);renderPlan();renderPins();
-  if(transition)showHelp();
+  if(transition||savedChange&&preparing(tool))showHelp();
   if(sheet==='room'&&modal.open)roster();
-  if(changed&&focus>=0&&!newGame)inspect(focus);
+  if((changed||preparedChange)&&focus>=0&&!newGame)inspect(focus);
   const briefingChanged=savedChange||JSON.stringify(prev.people)!==JSON.stringify(next.people);
   if(briefingChanged&&modal.open&&sheet==='brief')showBrief();
   if(briefingChanged&&modal.open&&sheet==='setup')setupScreen();
@@ -373,7 +407,7 @@ function cities(){
   <div class="row">${button('export','Export','export')}${button('import','Import','import')}</div>
   <p>Edits save here automatically. Save a named copy to keep different layouts on this device.</p>
   ${previous?button('previous','Previous city · '+esc(previous.name),'undo','slot'):''}
-  ${[['Training towns',[4,5,6]],['Other cities',[0,1,2,3]]].map(([title,ids])=>`<hr><h3>${title}</h3><div class="stack">${ids.map(i=>button('preset',`<span>${presets[i][0]}<small>${presets[i][1]}</small></span>${icon('right')}`,['city','tree','water','table','city','grid','flag'][i],'slot','data-id="'+i+'"')).join('')}</div>`).join('')}`:'<p>Only the director can switch cities between exercises.</p>'}
+  ${[['Training towns',[4,7,5,6]],['Other cities',[0,1,2,3]]].map(([title,ids])=>`<hr><h3>${title}</h3><div class="stack">${ids.map(i=>button('preset',`<span>${presets[i][0]}<small>${presets[i][1]}</small></span>${icon('right')}`,['city','tree','water','table','city','grid','flag','bridge'][i],'slot','data-id="'+i+'"')).join('')}</div>`).join('')}`:'<p>Only the director can switch cities between exercises.</p>'}
   <hr><div class="row">${button('help','Help','help')}${button('sound','Sound')}</div>
   <div class="row">${room?button('room','Room '+room.code,'people'):state.game?'':button('join','Join room','login')}${button('report','City report','network')}</div>`);
   soundIcon();
@@ -415,6 +449,7 @@ function report(){
     const reachable=[...net.routes.values()].filter(l=>l.some(v=>v.crew===k)).length;
     return `<div class="row"><i style="color:${a.colour}">${icon(a.icon)}</i><b>${a.name}</b><div class="spacer"></div>${[...c].filter(t=>t===k).length} ${nameOf(k)}<small> · ${reachable} sites</small></div>`;
   }).join('')}</div><p class="note">${town()?plan.issue||'All serials have a route and a feasible arrival time.':readiness(state.city,net)}</p>
+  ${town()?'<p>'+[...c].filter(k=>k==='b'||k==='B').length+' bridge tiles · '+(state.city.defences?.length||0)+' / 3 Crossing defences</p>':''}
   <p>Exercise sites need a road to a crew building. Diagonal contact does not connect a road.</p>
   ${net.targets.some(i=>!net.routes.has(i))?button('find','Show disconnected site','pin'):''}
   ${button('dismiss','Return to map','','primary')}`);
@@ -424,8 +459,10 @@ function help(){
   display('help','How to play',`
     ${town()?`<h3>Design the training town</h3>
     <p>Tap a tool and place blocks. Connect them by road to EXCON for engineers, an aid post for medics or a motor pool for logistics. Find those under More. Tap the tool again to put it away.</p>
+    <p>Drag Water to carve a canal. Tap Bridge and then the water to span it, or drag a road across. Clear a bridge to leave water. Paint Meadow to restore land.</p>
     <p>Select a block to change its height or entrance. Select a street and tap settings to close it for the exercise, preview changes to travel times or add a covered walkway between opposite blocks.</p>
     <h3>Crossing</h3><p>One runner visits two checkpoints and the exit while the defender places temporary tiles. Choose a role or invite a friend.</p>
+    <p>In Defence, tap a street dot to place Gate, Freeze or Slow. Tap a new dot to move it. Each piece works once per round and gives the runner two extra seconds. Press Play to choose sides. Open Selat Quay for a prepared example.</p>
     <h3>Flag control</h3><p>Set two starts and three flags on connected streets. Choose a side to play against AI or invite other players. Move a section, tank and drone around your town.</p>
     <h3>Plan the exercise</h3><p>Open Exercise plan. Each serial is one scheduled task. Use Add serial to select the activity, site and report deadline. Choose Same time to practise coordinating two teams.</p>
     <h3>Rehearse together</h3><p>Invite up to five players. Let a player help edit by switching on Plan in the team list. Each base has one vehicle. Dispatch it, wait for arrival, then report before the deadline. Late reports tie up vehicles.</p>
@@ -751,6 +788,14 @@ function action(b){
   if(crossing.button(cmd,+id)||flags.button(cmd,+id))return;
   switch(cmd) {
     case 'cities': cities();break;
+    case 'defendCity':
+      if(!town()||state.game||!editable())break;
+      modal.close();if(!wide.matches)planOpen=false;
+      selectTool('defence:'+(b.dataset.effect||firstPiece(state.city)));break;
+    case 'prepare':
+      if(town()&&!state.game&&editable())selectTool('defence:'+b.dataset.effect);
+      break;
+    case 'build':selectTool('');break;
     case 'previous':useCity(previousCity());break;
     case 'plan':{
       if(!town()||state.game)break;
@@ -910,7 +955,7 @@ function boot() {
   makeTools();header();soundIcon();
   scene=new Scene($('map'),{
     act:place,outside:()=>{if(!state.game&&!picking)selectTool('')},
-    ok:i=>picking||inject?targetOk(state.city.cells,net,i,picking?tasks[draft.task].crew:inject):placed(state.city.cells[i],tool)!==state.city.cells[i],
+    ok:i=>preparing(tool)?buildLayer.valid(tool,i):picking||inject?targetOk(state.city.cells,net,i,picking?tasks[draft.task].crew:inject):placed(state.city.cells[i],tool)!==state.city.cells[i],
     inset:()=>body.classList.contains('building')&&!scene?.walk?$('tools').offsetHeight+21:0,
     position,travel,units:(t,moved)=>boardGame()?.draw(t,moved),drive:(u,v,yaw)=>boardGame()?.drive(u,v,yaw),
     mode:on=>{
@@ -921,7 +966,14 @@ function boot() {
     flat:()=>{flat=true;$('view').hidden=true;toast('3D unavailable. Using a flat map.')},
     lost:value=>{$('loading').hidden=!value;$('loading').querySelector('b').textContent='Restoring 3D…';$('loading').querySelector('button').hidden=false}
   });
-  narrow.addEventListener('change',()=>{
+  wide.addEventListener('change',()=>{
+    // A docked plan becomes a modal sheet on compact screens. Leave
+    // the tools available if the user was building when the tablet turned.
+    if(!wide.matches&&planOpen&&(!serial||tool)){
+      planOpen=false;renderPlan();scene.resize();
+    }
+  });
+  for(const query of [narrow,compact,small])query.addEventListener('change',()=>{
     makeTools();header();scene.resize();
     if(!scene.walk&&!inject&&!picking)selectTool(tool);
   });
@@ -986,7 +1038,11 @@ function boot() {
     if(codeOK(code)){
       if(ticket(code))connect(code,{});else joinForm(code);
     }else{
-      const play=new URL(location.href).searchParams.get('play');
+      const url=new URL(location.href),play=url.searchParams.get('play');
+      if(url.searchParams.get('town')==='quay'){
+        url.searchParams.delete('town');history.replaceState(null,'',url);
+        useCity(starter(7));return;
+      }
       if(['crossing','flags','control'].includes(play)){
         if(!town())cities();
         else if(play==='control')flags.open(true);
