@@ -1,5 +1,11 @@
 // Minimal line glyphs share a 24-unit grid throughout the control surface.
 const paths={
+ runner:'M13 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM5 11l3-3 4-1 4 4h4M12 7l-2 7 5 2 2 6M10 14l-3 5H2',
+ gate:'M3 21V3h3v18H3Zm15 0V3h3v18h-3ZM6 7h12v8H6M6 14l6-7m0 8 6-7',
+ ice:'M12 2v20m-3-18 3 3 3-3m-6 16 3-3 3 3M3.3 7l17.4 10M4 11l3.5-1.6L7 5m10 14-.5-4.4L20 13M3.3 17 20.7 7M4 13l3.5 1.6L7 19M17 5l-.5 4.4L20 11',
+ slow:'M3 17a10 10 0 1 1 18 0H3Zm9-3L7 9m5 4a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM12 5v2m6 1-1 1M6 20h12',
+ pass:'M3 5h18v4a3 3 0 0 0 0 6v4H3v-4a3 3 0 0 0 0-6V5Zm5 7 3 3 5-6',
+ finish:'M5 22V3m0 1c6-5 8 4 15-1v11c-7 5-9-4-15 1M5 9c6-5 8 4 15-1M10 3v11m5-9v10',
  assault:'M3 19 12 4l9 15-9-4zM12 15v5',
  shield:'M12 2 3.5 5v6Q4 18 12 22q8-4 8.5-11V5ZM8 11l3 3 5-5',
  section:'M6 18v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2H6ZM8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0ZM5 7h14M4 11q-3 1-3 5h2m17-5q3 1 3 5h-2',

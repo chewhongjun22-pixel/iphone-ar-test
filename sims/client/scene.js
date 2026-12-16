@@ -4,7 +4,8 @@ import {W,H,CX,CZ,xOf,zOf,seed,road,sea,cell,line,valid,clamp,adjacent,paved} fr
 import {crews,elapsed} from './engine.js';
 import {G,DECK,Kit,mini,release,terrain,water,ship,vehicle,skyDome} from './model.js';
 import {townModel,townMini,surroundings,roofHeight,townSky,orientation} from './town.js';
-import {FieldPieces,miniature} from './pieces.js';
+import {CrossingPieces,FieldPieces,miniature} from './pieces.js';
+import {runnerAt} from './crossing.js';
 import {boosted} from './flags.js';
 
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
@@ -180,19 +181,20 @@ export class Scene {
     requestAnimationFrame(this.frame);
   }
   resize(){
-    const lastWidth=this.w;
+    const lastWidth=this.w,lastHeight=this.h;
     this.w=Math.max(1,this.canvas.clientWidth);this.h=Math.max(1,this.canvas.clientHeight);
     const ratio=Math.min(devicePixelRatio,2,Math.sqrt(2360000/this.w/this.h));
     if(this.renderer)this.renderer.setSize(Math.floor(this.w*ratio),Math.floor(this.h*ratio),false);
     if(!this.renderer||this.front){this.canvas.width=Math.floor(this.w*ratio);this.canvas.height=Math.floor(this.h*ratio)}
     this.ratio=ratio;this.dirty=true;
-    if(this.game?.mode==='flags'&&!this.walk&&!this.overhead&&Math.abs(lastWidth-this.w)>60)this.home();
+    if(this.game?.course&&!this.walk&&!this.overhead&&
+       (Math.abs(lastWidth-this.w)>60||this.game.mode==='crossing'&&Math.abs(lastHeight-this.h)>75))this.home();
   }
   home(){
     const upright=this.town&&this.w<660&&this.h>this.w*1.14;
     this.az=upright?-1.48:this.town?-.28:.51;this.el=upright?.93:this.town?.744:.806;
     this.scale=this.town?1.24:1;this.x=upright?-1.55:0;this.z=upright?0:this.town?1.25:-.2;
-    if(this.game?.mode==='flags'){
+    if(this.game?.course){
       const xs=this.game.course.map(xOf),zs=this.game.course.map(zOf);
       const x=(Math.min(...xs)+Math.max(...xs))*.5,z=(Math.min(...zs)+Math.max(...zs))*.5;
       const width=Math.max(...xs)-Math.min(...xs),depth=Math.max(...zs)-Math.min(...zs);
@@ -205,8 +207,9 @@ export class Scene {
       const spanX=rotate?depth:width,spanZ=rotate?width:depth;
       const unit=upright?Math.min(this.w/16.7,this.h/19.4):
         Math.min(this.w/(this.w<610?23.9:Math.max(22.8,15.6*this.w/this.h)),this.h/(this.h<450?15.7:15.3));
+      const reserve=this.game.mode==='crossing'&&upright?144:this.h<410?83:112;
       const fit=Math.min((this.w-(this.w>630?124:76))/Math.max(3.5,spanX+.15*spanZ),
-        (this.h-(this.h<410?83:112))/Math.max(3.5,.92*spanZ+.13*spanX));
+        (this.h-reserve)/Math.max(3.5,.92*spanZ+.13*spanX));
       this.scale=clamp(Math.min(this.scale*Math.max(1,Math.min(1.7,11/Math.max(spanX,spanZ))),fit/unit),.65,2.2);
     }
     if(this.overhead){this.az=0;this.x=0;this.z=0;this.scale=1}
@@ -279,13 +282,15 @@ export class Scene {
   }
 
   setGame(game,now) {
-    const flags=game?.mode==='flags',was=this.game?.mode==='flags';
-    if(this.followId>=0&&!flags)this.street(false);
-    const fresh=flags&&(!was||game.round!==this.game.round);
+    const match=!!game?.course,was=!!this.game?.course,changed=game?.mode!==this.game?.mode;
+    if(this.followId>=0&&changed)this.street(false);
+    const fresh=match&&(changed||game.round!==this.game.round);
+    if(changed&&this.pieces){this.pieces.dispose();this.pieces=null}
     this.game=game;this.now=now;this.dirty=true;
-    if(flags&&this.renderer){
-      this.pieces??=new FieldPieces(this.world);this.pieces.sync(game);
-    }else if(this.pieces){this.pieces.dispose();this.pieces=null}
+    if(match&&this.renderer){
+      this.pieces??=game.mode==='crossing'?new CrossingPieces(this.world):new FieldPieces(this.world);
+      this.pieces.sync(game);
+    }
     if(fresh||was&&!game)this.home();
     const moving=game&&game.phase!=='ended'?game.calls.filter(c=>c.trip&&c.trip.back>elapsed(game,now())):[];
     for(const [id,obj] of this.trips)if(!moving.some(c=>c.id===id&&c.trip.depart===obj.trip.depart)) {
@@ -346,13 +351,17 @@ export class Scene {
     if(!this.pieces||!this.pieces.models[id])return;
     if(!this.walk)this.street(true);
     this.followId=id;this.heading=0;this.tilt=id%3===2?.59:.277;
+    // Steering runs before the first camera frame. Bind a fast first
+    // joystick input to this runner, even immediately after swapping sides.
+    if(this.game.mode==='crossing')this.followYaw=runnerAt(this.game,elapsed(this.game,this.now())).angle;
     this.orbit.clear();this.dirty=true;this.hooks.mode(true);
   }
   followPose(){
     const item=this.pieces.models[this.followId],cam=this.eye,id=this.followId;
     const {x,y,z}=item.model.position;
-    const air=id%3===2,arm=air?1.36:id%3===1?.59:.46;
-    const yaw=item.angle+this.heading-.26;
+    const running=this.game.mode==='crossing';
+    const air=id%3===2,arm=running?.39:air?1.36:id%3===1?.59:.46;
+    const yaw=item.angle+this.heading-(running?0:.26);
     this.followYaw=yaw;
     const dx=-Math.sin(yaw),dz=-Math.cos(yaw);
     let length=arm;
@@ -364,7 +373,7 @@ export class Scene {
            Math.abs(xOf(i)-px)<.485&&Math.abs(zOf(i)-pz)<.485){length=Math.max(.12,r-.04);break}
       }
     }
-    const aim=y+(air?-.13:id%3===1?.074:.055);
+    const aim=y+(running?.102:air?-.13:id%3===1?.074:.055);
     const tilt=clamp(this.tilt,air?.08:.02,air?1.31:1.22);
     const r=length*Math.cos(tilt);
     cam.position.set(x+dx*r,aim+length*Math.sin(tilt),z+dz*r);
@@ -424,6 +433,17 @@ export class Scene {
   }
   pick(x,y){
     const base=this.point(x,y);
+    if(this.game?.mode==='crossing'){
+      // Board taps use the same street plane as the glowing targets.
+      const i=cell(...base);
+      if(this.game.streets.includes(i))return i;
+      let best=19,near=i;
+      for(const j of this.game.streets){
+        const [a,b]=this.project(j,DECK+.016),d=Math.hypot(a-x,b-y);
+        if(d<best){best=d;near=j}
+      }
+      return near;
+    }
     if(!this.town||this.flat||this.tool&&this.tool!=='event'&&this.tool!=='x')return cell(...base);
     // A tall block can project across several other lots. Intersect only
     // simple lot bounds, never the thousands of instanced window parts.
@@ -608,9 +628,11 @@ export class Scene {
     if(!this.cells||document.hidden||this.lost)return;
     const dt=Math.min(.06,(now-(this.last||now))/1000);this.last=now;
     this.orbit.tick(now);this.steer(dt);
-    const match=this.game?.mode==='flags',t=match?elapsed(this.game,this.now()):0;
-    let active=match&&this.game.phase==='live'&&this.game.units.some(u=>u.arrive>t||boosted(u,t));
-    const idleFlight=match&&this.game.phase==='live'&&!reduce.matches&&this.pieces;
+    const match=!!this.game?.course,t=match?elapsed(this.game,this.now()):0;
+    const crossing=this.game?.mode==='crossing';
+    let active=match&&this.game.phase==='live'&&(crossing?runnerAt(this.game,t).going:
+      this.game.units.some(u=>u.arrive>t||boosted(u,t)));
+    const idleFlight=match&&!crossing&&this.game.phase==='live'&&!reduce.matches&&this.pieces;
     if(idleFlight&&!active&&now-this.drawn>=(this.followId>=0?34:83))this.dirty=true;
     if(this.trips.size&&this.game?.phase==='live'){
       const time=elapsed(this.game,this.now());
@@ -626,12 +648,13 @@ export class Scene {
     this.moving=active;
     if(!this.dirty && !active && (this.town||reduce.matches||now-this.drawn<49))return;
     if(this.pieces)this.pieces.animate(this.game,t,this.followId,reduce.matches,this.unit||55,dt);
-    if(this.dirty||this.followId>=0) {
+    const cameraMoved=this.dirty||this.followId>=0;
+    if(cameraMoved) {
       this.pose();this.hooks.position();this.dirty=false;
     }
     this.drawn=now;
     this.animate(reduce.matches?0:now*.001);
-    if(match)this.hooks.units?.(t);
+    if(match)this.hooks.units?.(t,cameraMoved);
     if(this.renderer){
       this.renderer.render(this.world,this.cam);
       this.front?.drawImage(this.renderer.domElement,0,0);

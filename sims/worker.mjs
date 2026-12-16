@@ -3,7 +3,8 @@ import {Board,crews,programme} from './client/engine.js';
 import {label} from './client/city.js';
 import release from './.build/sims/version.json';
 
-const CAP=5, TTL=6*3600_000, V=3;
+const CAP=5, TTL=6*3600_000, V=4;
+const requiredVersion=mode=>mode==='crossing'?4:mode==='flags'?3:2;
 const policy="default-src 'self'; base-uri 'none'; object-src 'none'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'";
 const refuse=(status,text)=>new Response(text,{status,headers:{'Cache-Control':'no-store'}});
 export default {
@@ -76,8 +77,13 @@ export class ExerciseTable extends DurableObject {
   seated(id){return [...this.sockets.values()].some(a=>a.id===id)}
   liveIds(){return this.seats.filter(s=>s.host||this.seated(s.id)).map(s=>s.id)}
   pauseIfAlone(){
-    if(this.board?.game?.phase==='live'&&!this.seated('director')) {
-      this.board.act({type:'pause'},{host:true},Date.now());this.save();
+    const g=this.board?.game;
+    if(g?.phase==='live'&&(!this.seated('director')||
+      (g.mode==='crossing'&&g.seats.some(id=>id&&!this.seated(id))))) {
+      const now=Date.now();
+      this.board.tick(now);
+      if(g.phase==='live')this.board.act({type:'pause'},{host:true},now);
+      this.save();
     }
   }
   save(soon=false) {
@@ -117,7 +123,8 @@ export class ExerciseTable extends DurableObject {
   }
   join(ws,a,m,now) {
     // Older tabs can finish the existing planner and relief exercises.
-    if(m.v!==V&&(m.v!==2||this.board?.game?.mode==='flags'))return this.reject(ws,'Refresh Sims to join this room.');
+    if(!Number.isInteger(m.v)||m.v>V||m.v<requiredVersion(this.board?.game?.mode))
+      return this.reject(ws,'Refresh Sims to join this room.');
     if(m.create && this.board)return this.reject(ws,'That room exists. Create another room.');
     if(!m.create && !this.board)return this.reject(ws,'Room not found. Check the code with the director.');
     let seat=this.seats.find(p=>p.token===m.resume);
@@ -199,8 +206,8 @@ export class ExerciseTable extends DurableObject {
         }
       }
       else if(m.type==='action'){
-        if(m.action?.type==='start'&&m.action.mode==='flags'&&[...this.sockets.values()].some(p=>p.id&&p.v!==V))
-          throw Error('Ask everyone to refresh Sims for Attack & Defend.');
+        if(m.action?.type==='start'&&[...this.sockets.values()].some(p=>p.id&&p.v<requiredVersion(m.action.mode)))
+          throw Error('Ask everyone to refresh Sims for this exercise.');
         changed=this.board.act(m.action,actor,now,this.liveIds())||changed;
       }
       else throw Error('Unknown message.');

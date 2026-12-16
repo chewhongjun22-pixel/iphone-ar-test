@@ -2,6 +2,7 @@
 // exercise milliseconds. A paused clock never consumes a response deadline.
 import {address,network,paint,readCity,seed,valid,venue,xOf,zOf,tiles,label,tasks,cleanPlan,customise,streetEdit,titleOf,levels} from './city.js';
 import {advanceMatch,command,courseIssue,finish,match,roster} from './flags.js';
+import {newCrossing,advanceRun,finishRun,runAction,crossingIssue} from './crossing.js';
 
 export const crews={
   q:{name:'Engineers',job:'Clear debris',base:'HQ',colour:'#ffb550',icon:'wrench'},
@@ -198,7 +199,9 @@ export class Board {
   tick(now) {
     if(this.game?.phase!=='live')return false;
     const g=this.game,t=elapsed(g,now);
-    if(g.mode==='flags'?advanceMatch(g,this.city,t):advance(g,this.net,t)){this.rev++;return true}
+    const changed=g.mode==='crossing'?advanceRun(g,this.city,t):
+      g.mode==='flags'?advanceMatch(g,this.city,t):advance(g,this.net,t);
+    if(changed){this.rev++;return true}
     return false;
   }
   rejoin(ids,slot,id){
@@ -210,12 +213,15 @@ export class Board {
   }
   act(a,actor,now,ids=[actor.id]) {
     check(a && typeof a.type==='string','Choose an action.');
-    check(actor.host || ['dispatch','report','move','rally'].includes(a.type) ||
-      (actor.planner&&['paint','customise','street','plan','course'].includes(a.type)),'Only the director can do that.');
-    if(this.game?.mode==='flags')this.tick(now);
+    check(actor.host || ['dispatch','report','move','rally','runTo','tile','pass'].includes(a.type) ||
+      (actor.planner&&['paint','customise','street','plan','course','crossingCourse'].includes(a.type)),'Only the director can do that.');
+    if(this.game?.mode==='flags'||this.game?.mode==='crossing')this.tick(now);
     const g=this.game,t=g?elapsed(g,now):0;
     if(g?.mode==='flags')check(!['dispatch','report','inject'].includes(a.type),'This is an Attack & Defend round.');
-    if(a.type==='move'||a.type==='rally'){
+    if(g?.mode==='crossing')check(!['dispatch','report','inject'].includes(a.type),'This is a Crossing round.');
+    if(['runTo','tile','pass','runSeats'].includes(a.type)){
+      if(!runAction(g,this.city,a,actor,t,ids))return false;
+    }else if(a.type==='move'||a.type==='rally'){
       if(!command(g,this.city,a,actor,t))return false;
     }else if(a.type==='roles'){
       check(g?.mode==='flags'&&g.phase==='paused'&&a.round===g.round&&Array.isArray(a.seats),'Pause the round before assigning roles.');
@@ -244,7 +250,10 @@ export class Board {
       if(call.task)releaseCrew(call,call.due);
     } else if(a.type==='start'){
       check(!g || g.phase==='ended','An exercise is already running.');
-      if(a.mode==='flags'){
+      if(a.mode==='crossing'){
+        check(a.rev===this.rev,'The town changed. Review the course first.');
+        this.game=newCrossing(this.city,a,now,ids,this.rev+1);
+      }else if(a.mode==='flags'){
         check(a.rev===this.rev,'The layout changed. Check the flags before starting.');
         this.game=match(this.city,a,now,ids,this.rev+1);
       }else{
@@ -259,10 +268,12 @@ export class Board {
       g.phase='paused';g.ms=t;
     } else if(a.type==='resume'){
       check(g?.phase==='paused','Exercise is not paused.');
+      if(g.mode==='crossing')check(g.seats.every(id=>!id||ids.includes(id)),'Wait for the player to rejoin or change the roles.');
       g.phase='live';g.since=now;
     } else if(a.type==='end'){
       check(g && g.phase!=='ended','Exercise is already over.');
-      if(g.mode==='flags')finish(g,t,'Stopped by director');
+      if(g.mode==='crossing')finishRun(g,t);
+      else if(g.mode==='flags')finish(g,t,'Stopped by director');
       else end(g,t,'Ended by director');
     } else if(a.type==='inject'){
       check(g && g.phase!=='ended','Start an exercise first.');
@@ -272,6 +283,16 @@ export class Board {
       let next;
       switch(a.type){
         case 'paint': next=paint(this.city,a.kind,a.indices); break;
+        case 'crossingCourse':{
+          check(this.city.theme==='town'&&a.rev===this.rev,'The town changed. Check the course first.');
+          next={...this.city};
+          if(a.course===null)delete next.crossing;
+          else{
+            const issue=crossingIssue(this.city,a.course);check(!issue,issue);
+            next.crossing=a.course.slice();
+          }
+          break;
+        }
         case 'course':{
           check(this.city.theme==='town'&&a.rev===this.rev,'The town changed. Review the flag layout first.');
           if(a.course===null){next={...this.city};delete next.course}

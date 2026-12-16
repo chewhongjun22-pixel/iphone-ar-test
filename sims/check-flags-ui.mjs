@@ -42,7 +42,7 @@ const shows=(p,sel,value)=>p.waitForFunction(([s,v])=>document.querySelector(s)?
 const piece=(p,n)=>hit(p,'.unitCard[data-id="'+n+'"]');
 const mark=(p,n)=>hit(p,'.quickFlag[data-id="'+n+'"]');
 const prompt=(p,which)=>see(p,'dialog[open][data-sheet="'+which+'"]');
-const pageURL=new URL('/sims/?play=flags',root).href;
+const pageURL=new URL('/sims/?play=control',root).href;
 async function visibleControls(p){
   const clipped=await p.evaluate(()=>[...document.querySelectorAll('#squad button,#matchHUD,#view button,#stick,#pocket')]
     .filter(b=>b.offsetWidth>0).filter(b=>{

@@ -8,6 +8,7 @@ import {Room,newCode,codeOK,inviteURL,ticket} from './room.js';
 import {button,mini,esc,icon,art} from './icons.js';
 import {inviteQR} from './invite.js';
 import * as audio from './audio.js';
+import {CrossingUI} from './crossing-ui.js';
 import {FlagUI} from './flags-ui.js';
 import {driver,kind,pieces,team,teams} from './flags.js';
 
@@ -43,12 +44,14 @@ const nameOf=k=>titleOf(state.city,k);
 const assignment=()=>state.people.find(p=>p.id===room?.id)?.crew||'';
 const now=()=>room?room.now():Date.now();
 const ms=()=>state.game?elapsed(state.game,now()):0;
-const flags=new FlagUI({
+const boardUI={
   get state(){return state},get scene(){return scene},get online(){return !!room},
   get host(){return director()},get editor(){return editable()},get id(){return room?.id||hostActor.id},
   get sheet(){return modal.open?sheet:''},time:ms,show:display,hide:()=>modal.close(),
   say:toast,warn:warning,send,room:openRoom
-});
+};
+const flags=new FlagUI(boardUI),crossing=new CrossingUI(boardUI);
+const boardGame=()=>crossing.active?crossing:flags.active?flags:null;
 function toast(text,warn=false) {
   clearTimeout(noticeTimer);$('status').hidden=!text;$('status').textContent=text;
   $('status').classList.toggle('warn',warn);
@@ -60,7 +63,7 @@ function promptLine(text=''){
 function showHelp() {
   const g=state.game;
   clearTimeout(showHelp.timer);
-  if(flags.active)return promptLine();
+  if(boardGame())return promptLine();
   if(scene?.walk){
     const task=plan.rows[serial-1];
     if(task&&!g)return promptLine('<b>'+siteLabel(task)+'</b> · '+job(task));
@@ -116,7 +119,7 @@ function send(a) {
 function place(indices) {
   if(extra){toggleExtra(false);return}
   const i=indices.at(-1),g=state.game,cells=state.city.cells;
-  if(flags.active)return flags.order(i);
+  if(boardGame())return boardGame().order(i);
   if(picking){
     if(!targetOk(cells,net,i,tasks[draft.task].crew))return toast('Choose a marked site with a road to '+nameOf(tasks[draft.task].crew)+'.',true);
     if(draft.i!==i)draft.level=1;
@@ -276,7 +279,7 @@ function sync(next) {
   const switched=next.city.theme!==prev.city.theme;
   const changed=next.city.cells!==prev.city.cells||next.city.mods!==prev.city.mods||switched;
   const savedChange=changed||prev.city.name!==next.city.name||JSON.stringify(prev.city.plan)!==JSON.stringify(next.city.plan)||
-    String(prev.city.course)!==String(next.city.course);
+    String(prev.city.course)!==String(next.city.course)||String(prev.city.crossing)!==String(next.city.crossing);
   const transition=old?.phase!==newGame?.phase;
   state=next;
   if(assignment()!==previousCrew){
@@ -322,7 +325,7 @@ function sync(next) {
     if(newGame?.phase!=='ended'&&sheet==='summary')modal.close();
     scene.dirty=true;
   }
-  if(newGame && old && !transition&&!flags.active){
+  if(newGame && old && !transition&&!boardGame()){
     if(newGame.calls.some((c,i)=>c.status==='arrived'&&old.calls[i]?.status!=='arrived'))audio.cue('open');
     if(newGame.calls.length>old.calls.length)audio.cue('open');
     if(served(newGame)>served(old)){
@@ -334,7 +337,9 @@ function sync(next) {
     if(newGame.calls.some((c,i)=>c.trip&&!old.calls[i]?.trip))audio.cue('sent');
   }
   if(newGame!==null)scene.setGame(newGame,now);else if(old)scene.setGame(null,now);
-  flags.onChange(old,prev,savedChange);
+  // The exercises share one HUD. Clear the previous controls first.
+  const games=old?.mode==='crossing'?[crossing,flags]:[flags,crossing];
+  for(const game of games)game.onChange(old,prev,savedChange);
   header();panel(true);renderPlan();renderPins();
   if(transition)showHelp();
   if(sheet==='room'&&modal.open)roster();
@@ -415,12 +420,13 @@ function report(){
   ${button('dismiss','Return to map','','primary')}`);
 }
 function help(){
-  if(flags.active)return flags.explain();
+  if(boardGame())return boardGame().explain();
   display('help','How to play',`
     ${town()?`<h3>Design the training town</h3>
     <p>Tap a tool and place blocks. Connect them by road to EXCON for engineers, an aid post for medics or a motor pool for logistics. Find those under More. Tap the tool again to put it away.</p>
     <p>Select a block to change its height or entrance. Select a street and tap settings to close it for the exercise, preview changes to travel times or add a covered walkway between opposite blocks.</p>
-    <h3>Attack &amp; Defend</h3><p>Set two starts and three flags on connected streets. Choose a side to play against AI or invite other players. Move a section, tank and drone around your town.</p>
+    <h3>Crossing</h3><p>One runner visits two checkpoints and the exit while the defender places temporary tiles. Choose a role or invite a friend.</p>
+    <h3>Flag control</h3><p>Set two starts and three flags on connected streets. Choose a side to play against AI or invite other players. Move a section, tank and drone around your town.</p>
     <h3>Plan the exercise</h3><p>Open Exercise plan. Each serial is one scheduled task. Use Add serial to select the activity, site and report deadline. Choose Same time to practise coordinating two teams.</p>
     <h3>Rehearse together</h3><p>Invite up to five players. Let a player help edit by switching on Plan in the team list. Each base has one vehicle. Dispatch it, wait for arrival, then report before the deadline. Late reports tie up vehicles.</p>
     <h3>Explore</h3><p>Drag to rotate, pinch or scroll to zoom. In Grid, drag to pan. In Street, drag to look and walk with the pad or WASD. The exercise town and all timings are fictional.</p>`:`
@@ -461,7 +467,7 @@ function connect(code,opts) {
   });
 }
 function leave(sendLeave=true) {
-  flags.returnToSetup=false;
+  flags.returnToSetup=false;crossing.returnToSetup=false;
   const city=room?.host?state.city:solo.city;
   room?.stop(sendLeave);room=null;link='';
   history.replaceState(null,'',location.pathname);modal.close();sheet='';
@@ -478,12 +484,17 @@ function joinForm(code=''){
 function roster(){
   if(!$('roster'))return;
   const html=state.people.map(p=>{
+    if(crossing.active){
+      const role=state.game.seats.indexOf(p.id);
+      return '<div class="row">'+icon(role===0?'runner':role===1?'shield':'follow')+'<b>'+esc(p.name)+'</b><small>'+
+        (role===0?'Runner':role===1?'Defender':'Observer')+'</small></div>';
+    }
     if(flags.active){
       const a=state.game.units.filter(u=>driver(state.game.seats,u.id)===p.id);
       return '<div class="row">'+icon(a.length?teams[team(a[0].id)].icon:'follow')+'<b>'+esc(p.name)+'</b><small>'+
         (a.length?teams[team(a[0].id)].call+' · '+(a.length===3?'All units':a.map(u=>pieces[kind(u.id)].name).join(' + ')):'Observer')+'</small></div>';
     }
-    if(flags.returnToSetup&&!state.game){
+    if((flags.returnToSetup||crossing.returnToSetup)&&!state.game){
       return '<div class="row">'+icon(p.host?'flag':'people')+'<b>'+esc(p.name)+'</b><small>'+(p.host?'Director':'Player')+'</small></div>';
     }
     const select=director()&&!p.host;
@@ -506,10 +517,12 @@ function openRoom(){
   display('room','Exercise room',`<div class="qr"><div id="qr"></div></div>
     <div class="row">${button('copy','Copy link','copy','primary')}${navigator.share?button('share','Share','export'):''}</div>
     <div class="between"><h3>Team</h3><small id="seats"></small></div><div class="members" id="roster"></div>
-    <p>${flags.active?'Unassigned units go to a teammate. The director can pause to change teams.':
-      flags.returnToSetup?'Return to Attack &amp; Defend to choose teams. Keep this tab open while hosting.':
-      director()?'Crew assignments apply to drills. Choose sides separately in Attack &amp; Defend. Enable Plan to share editing. Keep this tab open.':'The director starts the exercise and can give you planning access.'}</p>
-    <div class="row">${button('leave',director()?'Close room':'Leave room','','danger')}${flags.returnToSetup&&!state.game?button('versus','Choose teams','','primary'):button('dismiss',flags.active?'Back to round':'Back to city')}</div>`);
+    <p>${crossing.active?'One runner and one defender play. Pause to change roles.':
+      crossing.returnToSetup?'Choose a runner and a defender after your friend joins. Everyone else can watch.':
+      flags.active?'Unassigned units go to a teammate. The director can pause to change teams.':
+      flags.returnToSetup?'Return to Flag control to choose teams. Keep this tab open while hosting.':
+      director()?'Assign roles in Crossing or Flag control. Crew assignments apply to drills. Enable Plan to share editing. Keep this tab open.':'The director starts the exercise and can give you planning access.'}</p>
+    <div class="row">${button('leave',director()?'Close room':'Leave room','','danger')}${crossing.returnToSetup&&!state.game?button('crossing','Choose roles','','primary'):flags.returnToSetup&&!state.game?button('versus','Choose teams','','primary'):button('dismiss',boardGame()?'Back to round':'Back to city')}</div>`);
   const qr=inviteQR(inviteURL(room.code));qr.setAttribute('aria-label','Scan to join this exercise');
   $('qr').insertAdjacentHTML('afterend',`<div class="stack"><b class="roomCode">${room.code}</b><p>Scan or enter this code in Join room.</p></div>`);
   $('qr').replaceWith(qr);roster();
@@ -617,7 +630,8 @@ function setupScreen(){
     town()?(ready?'Crews will use connected training sites.':'Connect an exercise site to EXCON, an aid post or a motor pool.'):readiness(state.city,net);
   display('setup','Run exercise',`
     <div class="between"><span class="tag">${town()?'Military exercise':'Military relief exercise'}</span><small>${room?state.people.length-1+' / 5 players':'Solo rehearsal'}</small></div>
-    ${town()?button('versus','<span>Attack &amp; Defend<small>Move your section, tank and drone against AI or friends.</small></span>'+icon('right'),'shield','slot versusChoice'):''}
+    ${town()?button('crossing','<span>Crossing<small>One runner, one defender. Reach the exit before time runs out.</small></span>'+icon('right'),'runner','slot versusChoice')+
+      button('versus','<span>Flag control<small>Play a team game with six units and three flags.</small></span>'+icon('right'),'flag','slot'):''}
     <div class="stack" id="modes">${Object.entries(modes).filter(([k])=>town()||k!=='plan').map(([k,m])=>button('mode',`<span>${m.name}<small>${m.detail}</small></span>${icon('check')}`,({plan:'plan',joint:'people',surge:'time',custom:'flag'})[k],'choice',`data-mode="${k}" aria-pressed="${k===setup.mode}"`)).join('')}</div>
     ${planned?'':`<div class="label">Time limit<div class="seg">${durations.map(t=>button('duration',clock(t*1000),'','',`data-id="${t}" aria-pressed="${setup.duration===t}"`)).join('')}</div></div>`}
     <div class="note ${ready?'':'warn'}">${detail}</div>
@@ -653,7 +667,7 @@ function selectCall(id) {
 function summary() {
   const g=state.game;
   if(!g||g.phase!=='ended')return;
-  if(flags.active)return flags.summary();
+  if(boardGame())return boardGame().summary();
   const total=g.calls.length,done=served(g);
   const jobs=new Map();
   for(const c of g.calls)if(c.trip){
@@ -669,7 +683,7 @@ function summary() {
 }
 function panel(force=false) {
   const g=state.game,p=$('director');
-  if(flags.active){p.hidden=true;flags.panel(ms());return}
+  if(boardGame()){p.hidden=true;boardGame().panel(ms());return}
   p.hidden=!g;
   if(!g){lastPanel='';p.replaceChildren();return}
   const calls=g.calls.filter(pending);
@@ -731,8 +745,10 @@ function dispatch(g,c,t) {
 }
 function action(b){
   const {do:cmd,id,crew,air,mode}=b.dataset;
-  if(cmd==='versus'||cmd==='dismiss'&&sheet==='room')flags.returnToSetup=false;
-  if(flags.button(cmd,+id))return;
+  if(cmd==='versus'||cmd==='crossing'||cmd==='dismiss'&&sheet==='room'){
+    flags.returnToSetup=false;crossing.returnToSetup=false;
+  }
+  if(crossing.button(cmd,+id)||flags.button(cmd,+id))return;
   switch(cmd) {
     case 'cities': cities();break;
     case 'previous':useCity(previousCity());break;
@@ -820,7 +836,7 @@ function action(b){
     case 'reset':if(scene.overhead)scene.gridView();else scene.home();break;
     case 'north':scene.orbit.clear();scene.az=0;scene.dirty=true;break;
     case 'street':case 'visit':{
-      if(flags.active){flags.follow();break}
+      if(boardGame()){boardGame().follow();break}
       const plot=focus;if(inject)cancelEvent();selectTool('');scene.street(true,plot);break;
     }
     case 'grid':
@@ -865,7 +881,7 @@ function action(b){
       modal.close();selectTool('');send({type:'start',...setup});break;
     }
     case 'edit':case 'pause':case 'resume':modal.close();send({type:cmd});break;
-    case 'end':if(flags.active)confirmBox('Stop this round?','Everyone will see the results. A stopped round has no winner.','Stop round',()=>send({type:'end'}));
+    case 'end':if(boardGame())confirmBox('Stop this round?','Everyone will see the results. A stopped round has no winner.','Stop round',()=>send({type:'end'}));
       else confirmBox('End this exercise?','Open calls will count as missed. Everyone will see the debrief.','End drill',()=>send({type:'end'}));break;
     case 'event':chooseEvent();break;
     case 'crew':setEvent(crew);break;
@@ -880,7 +896,7 @@ function action(b){
 
 function boot() {
   modal.addEventListener('change',e=>{
-    if(flags.change(e.target))return;
+    if(crossing.change(e.target)||flags.change(e.target))return;
     if(sheet==='building'&&e.target.id==='access')$('impact').textContent=streetImpact(state.city,focus,e.target.value==='1');
     if(e.target.dataset.seat)send({type:'assign',id:e.target.dataset.seat,crew:e.target.value});
     if(sheet==='serial'){
@@ -896,10 +912,10 @@ function boot() {
     act:place,outside:()=>{if(!state.game&&!picking)selectTool('')},
     ok:i=>picking||inject?targetOk(state.city.cells,net,i,picking?tasks[draft.task].crew:inject):placed(state.city.cells[i],tool)!==state.city.cells[i],
     inset:()=>body.classList.contains('building')&&!scene?.walk?$('tools').offsetHeight+21:0,
-    position,travel,units:t=>flags.draw(t),drive:(u,v,yaw)=>flags.drive(u,v,yaw),
+    position,travel,units:(t,moved)=>boardGame()?.draw(t,moved),drive:(u,v,yaw)=>boardGame()?.drive(u,v,yaw),
     mode:on=>{
-      body.classList.toggle('walk',on);$('stick').hidden=!on||flags.active;
-      flags.view();
+      body.classList.toggle('walk',on);$('stick').hidden=!on||!!boardGame();
+      boardGame()?.view();
       viewButtons();showHelp();renderPlan();
     },
     flat:()=>{flat=true;$('view').hidden=true;toast('3D unavailable. Using a flat map.')},
@@ -937,7 +953,7 @@ function boot() {
       }
       return;
     }
-    if(flags.keyboard(e)){e.preventDefault();return}
+    if(boardGame()?.keyboard(e)){e.preventDefault();return}
     if(e.key==='Escape'){
       if(scene.walk)scene.street(false);else if(inject)cancelEvent();else if(picking)stopPick();else selectTool('');
     }
@@ -969,8 +985,13 @@ function boot() {
     const code=new URL(location.href).searchParams.get('room')?.toUpperCase();
     if(codeOK(code)){
       if(ticket(code))connect(code,{});else joinForm(code);
-    }else if(new URL(location.href).searchParams.get('play')==='flags'){
-      if(town())flags.open(true);else cities();
+    }else{
+      const play=new URL(location.href).searchParams.get('play');
+      if(['crossing','flags','control'].includes(play)){
+        if(!town())cities();
+        else if(play==='control')flags.open(true);
+        else crossing.open(true);
+      }
     }
   });
 }

@@ -2,9 +2,21 @@
 
 [Open Skyport Sims](https://chewhongjun.com/sims/) to design a fictional military exercise town, run a private rehearsal, or host up to five players on a shared table.
 
-## Attack & Defend
+## Crossing
 
-[Play a round](https://chewhongjun.com/sims/?play=flags) in Seraya Training Town, Banyan Estate or a town you build. Pick **Attack** or **Defend**, then **Play against AI**. Choose **Watch** to follow both sides without taking a seat.
+[Play Crossing](https://chewhongjun.com/sims/?play=crossing) in Seraya Training Town, Banyan Estate or a training town you build. One runner navigates the streets. One defender changes the board. The exercise has no combat.
+
+1. **Set the course.** In the town editor select **Crossing → Set course**. Choose the start, A, B, C and the exit on five different connected road tiles. Include at least two spare road tiles. Move a marker by tapping a road or selecting an address. Tap an occupied marker to swap positions. Save the layout to keep it with your town.
+2. **Choose roles.** Select **Invite a friend**. Share the QR or link, wait for their name to appear and select **Choose roles**. The director can take either role or assign two guests. Up to four others can watch. Solo players can choose **Play vs AI** to run or defend against the computer, or watch it play both roles.
+3. **Run.** Collect any two different checkpoints in either order, then reach the exit before time runs out. Tap a checkpoint, its letter, or a road. Tap a different street to change course. In Follow, drag to look and move with the stick or arrow keys. Each pass can clear a delay or skip the next tile. Tap an armed pass again to cancel. Two passes are available per round.
+4. **Defend.** Choose a tile and tap a dotted street. Gate closes a board tile for 6.5 seconds. Freeze holds the character for 3.5 seconds. Slow halves speed for the next three steps. Freeze and Slow disappear after use or after 12 seconds. Start with two charges and regain one every six seconds. The start, checkpoints, exit and runner’s current stride stay clear. All players see the same tiles.
+5. **Review and replay.** The timer depends on the town’s shortest valid course and the selected pace. A three-second countdown lets the runner choose a destination and the defender place tiles. If an active player disconnects, the room pauses. After they rejoin, the director can resume. The director can also change roles while paused. After the round, switch roles to try the same course from the other side.
+
+On a keyboard use A, B, C or E for destinations on the table, F for Follow, and 1–3 to select defender tiles. The 2D fallback supports both roles when WebGL is unavailable.
+
+## Flag control
+
+[Play Flag control](https://chewhongjun.com/sims/?play=control) from **Run exercise**. Pick **Attack** or **Defend**, then **Play against AI**. Choose **Watch** to follow both sides without taking a seat. The former Attack & Defend shortcut opens Crossing. The two exercises keep their own course layouts.
 
 1. **Lay out the course.** Choose **Set flags**. Pick a start or flag, then tap a street on the map or choose an address. All five positions must be on distinct, connected road tiles. **Auto place** fits the course to the largest connected street network. **Save layout** keeps your markers with the town.
 2. **Invite friends.** Share the QR or link through **Invite → Choose teams**. The director can play alongside five guests for a full 3v3 or watch from the table. Each player starts on their assigned unit. The first teammate in the roster controls spare units. AI plays a side that has no human players.
@@ -56,6 +68,11 @@ wrangler dev --config sims/wrangler.jsonc --local --ip 127.0.0.1 --port 8857
 node sims/check-room.mjs http://127.0.0.1:8857
 node sims/check-plan.mjs http://127.0.0.1:8857 4
 node sims/check-plan.mjs http://127.0.0.1:8857 6
+node sims/check-crossing.mjs http://127.0.0.1:8857 4
+node sims/check-crossing.mjs http://127.0.0.1:8857 6
+node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing
+node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-phone webkit phone
+node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-flat flat
 node sims/check-flags.mjs http://127.0.0.1:8857 4
 node sims/check-flags.mjs http://127.0.0.1:8857 6
 node sims/check-flags-ui.mjs http://127.0.0.1:8857 smoke-out/sims/flags
@@ -74,6 +91,7 @@ The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT
 
 - `client/city.js` owns map presets, tile validation and street routing. `client/engine.js` runs identical timed rules on the host in private practice and on the server in live rooms. Actor checks, crew contention and scoring are authoritative in the room.
 - `client/planner.js` and `client/sheet.js` present the plan, briefing and review.
+- `client/crossing.js` owns timed route changes, tile effects, passes and the two computer roles. `client/crossing-ui.js` renders controls for each role and the observer. `client/courses.js` provides the shared town diagram and marker picker.
 - `client/flags.js` owns the shared movement, seating, scoring and AI rules. `client/flags-ui.js` handles course editing and controls. `client/pieces.js` draws the animated units and flags.
 - `client/model.js`, `client/town.js` and `client/scene.js` draw instanced buildings, vehicles and terrain. Motion interpolates from the shared exercise clock. WebKit uses Baylight's separate presentation surface. A 2D plan supports building and dispatch without WebGL.
 - `build.mjs` copies an explicit browser allowlist into `.build`. It reuses Skyport's existing orbit controls and invitation QR encoder, Three.js r170 under MIT, and the Baylight Geist fonts under the SIL Open Font License. Both upstream license files ship with the game.

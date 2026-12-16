@@ -1,0 +1,158 @@
+/* Crossing shares the town camera, view switcher and room controls. */
+dialog:is([data-sheet=crossing],[data-sheet=runCourse],[data-sheet=runHelp],[data-sheet=runSeats]){background:#112024}
+dialog[data-sheet=crossing]{width:min(770px,calc(100% - 24px))}
+dialog[data-sheet=crossing] .content{gap:17px;padding-top:6px}
+dialog[data-sheet=crossing] .modalHead{padding-bottom:10px}
+.crossSetup .miniTerrain{background-color:#162d29;background-image:radial-gradient(#a9c8b728 1px,transparent 1px),radial-gradient(#213b37,#122322);background-size:17px 17px,auto}
+.crossSetup .courseMap{max-height:260px}
+.courseKey,.runNames{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;font:12px/1.2 var(--mono);color:var(--soft);gap:6px}
+.courseKey span:first-child,.crossInk.runner,.runNames>span:first-child{color:var(--lion)}
+.courseKey span:last-child,.open{color:var(--mint)}
+.crossInk.shield,.runNames>span+span{color:var(--orchid)}
+.crossInk,.runNames>span{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;font-weight:600}
+.crossInk svg,.runNames>span svg{width:17px;height:17px}
+.crossRules{font-size:14px;line-height:1.48}
+.crossRules .crossInk{margin-right:4px}
+.crossSetup .pace{gap:3px}
+.crossSetup .pace button{display:grid;gap:0;padding:5px;line-height:1.35;min-height:46px}
+.pace button b{font:12px var(--mono);color:var(--soft)}
+.crossSetup .pace [aria-pressed=true] b{color:var(--mint)}
+.crossSeats{display:grid;gap:9px}
+.crossSeats label{display:grid;align-items:center;grid-template-columns:minmax(96px,1fr) 1.4fr;gap:6px}
+.crossSeats select{width:100%;min-width:0;min-height:42px;font-size:15px;background:#0b191c;border-color:var(--line)}
+.crossFacts{display:grid;gap:12px}
+.crossFacts>div{display:grid;grid-template-columns:90px 1fr;align-items:center;font-size:14px}
+.ice{--tile:#caa5ff}.gate{--tile:#6cbcff}.slow{--tile:#ffc461}
+.crossInk:is(.ice,.gate,.slow){color:var(--tile)}
+.crossGame .runResult{grid-template-columns:repeat(4,1fr)}
+@media(max-width:465px){.crossGame .runResult{grid-template-columns:1fr 1fr}}
+.crossGame .runResult small{font-size:11px}
+.crossGame #matchHUD{width:auto;min-width:240px;border-radius:12px}
+.crossTop{display:flex;align-items:center;gap:12px;padding:10px 14px;font-weight:600;font-size:13px}
+.crossTop time{font:20px/1.15 var(--mono);letter-spacing:-.04em;border-right:1px solid var(--line);padding-right:13px;min-width:71px}
+.crossTop .lastSeconds{color:#ffa777}
+#runProgress{font:14px/1 var(--mono);color:var(--mint)}
+#runTarget{margin-left:auto}
+.timeLine{height:3px;background:#ffffff1a}
+#runTimeLeft{display:block;height:100%;background:var(--mint);transform-origin:left;transition:transform .18s linear}
+#streetDots{stroke:#b2eaff;stroke-width:6px;opacity:.88;filter:drop-shadow(0 1px 2px #091c29)}
+.crossGame .unitRoutes .routeLine{stroke:#ffd29e;stroke-dasharray:7 5}
+.unitRoutes .runLeader{stroke:#f6ffdb;stroke-width:2px;filter:drop-shadow(0 0 1px #041d23)}
+#runSpot,.crossPad{display:grid;place-items:center;position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px;border-radius:50%;pointer-events:none}
+#runSpot{background:#ff9949;color:#161e21;border:2px solid #192632;box-shadow:0 0 0 2px #fff4e5,0 3px 10px #091b27a6;z-index:3}
+#runSpot.protected{box-shadow:0 0 0 3px var(--mint),0 3px 12px #001523b3}
+#runSpot i svg{stroke-width:2.5}
+.crossPad{background:conic-gradient(var(--tile) var(--left,360deg),#19282b);border:1px solid #122625;box-shadow:0 2px 5px #08162594;z-index:1}
+.crossPad i{display:grid;place-items:center;width:calc(100% - 5px);height:calc(100% - 5px);background:#122225;color:var(--tile);border-radius:50%}
+.crossPad i svg{width:17px;height:17px;stroke-width:2.5}
+#matchPins .runMarker{width:36px;height:36px;margin:-18px;font:18px var(--mono);border-radius:10px;background:#132326;color:#fff3be;border:2px solid currentColor;z-index:2}
+#matchPins .runMarker[data-id="4"]{color:#bfd1d6}
+#matchPins .runMarker.readyExit{color:var(--mint);background:#123931;box-shadow:0 0 0 4px #102422b0,0 0 14px #66efcbc2}
+#matchPins .runMarker.runGot,.moveTo.runGot{color:var(--mint)}
+.runGot:after{content:'✓';position:absolute;top:-5px;right:-4px;display:grid;place-items:center;font-size:10px;font-weight:800;width:15px;height:15px;border-radius:50%;color:#0f2c21;background:var(--mint)}
+#matchPins .runSpare{color:#99afad}
+#matchPins .runTo{outline:2px solid var(--lion);outline-offset:2px}
+.runHeader,.runHeader h2{display:flex;align-items:center;gap:8px}
+#squad:is(.runner,.shield,.watch){--team:var(--lion)}
+#squad.shield{--team:var(--orchid)}
+#squad.watch{--team:var(--mint)}
+.runHeader h2{font-size:21px;color:var(--team);letter-spacing:-.03em}
+.runHeader .matchAdmin .icon{width:36px}
+#inventory{display:inline-flex;gap:4px;align-items:center;white-space:nowrap;color:var(--soft);font:12px var(--mono)}
+.shield #inventory:not(:empty):after{content:'charges';font:11px Geist,sans-serif}
+@media(min-width:861px) and (min-height:541px){
+ .runHeader{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+ .runHeader .matchAdmin{grid-area:1/2/3/3}
+ .runHeader #inventory{margin-left:27px}
+}
+#runTarget[data-effect="gate"]{color:#87caff}
+#runTarget[data-effect="ice"]{color:#d2b8ff}
+#runTarget[data-effect="slow"]{color:#ffcc7a}
+#runTarget[data-effect="pass"]{color:var(--mint)}
+#runHint{font-size:14px;font-weight:600;color:#f4f9fa;line-height:1.35}
+#runHint.runDelay,.offlineHint{color:#ffbf7e}
+.runMoves,.runTiles{display:grid;gap:7px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.runMoves{grid-template-columns:repeat(4,minmax(0,1fr))}
+.runMoves button,.runTiles button{padding:0;min-height:58px;border-radius:11px;border:1px solid var(--line);background:#1c2b30;font-size:16px}
+.runMoves .moveTo{font-family:Mono,monospace;position:relative}
+.moveTo.readyExit{color:var(--mint);border-color:var(--mint);background:#19423a}
+.moveTo[aria-pressed=true]{border-color:var(--lion);background:#503623;color:#ffb476}
+.runMoves .usePass{grid-column:1/-1;gap:8px;color:var(--mint);font-size:15px;min-height:47px}
+.usePass b{color:var(--mint);font:14px var(--mono)}
+.usePass[aria-pressed=true],.usePass[aria-pressed=true] b{color:#122125;background:var(--mint)}
+.runTiles button{display:grid;grid-template-rows:auto auto auto;gap:2px;justify-items:center;padding:10px 3px;color:var(--tile);font-size:14px}
+.runTiles button i{margin:2px auto}
+.runTiles button i svg{width:24px;height:24px}
+.runTiles button small{font:12px var(--mono);letter-spacing:0}
+.runTiles button[aria-pressed=true]{background:color-mix(in srgb,var(--tile) 15%,#14232a);border-color:var(--tile)}
+.runDetail{display:grid;gap:16px}
+.runDetail p,.offlineHint{font-size:13px}
+.runDetail .runNames{border-block:1px solid var(--line);padding:13px 0}
+.runLogRow{display:flex;gap:8px;align-items:center;font-size:13px;padding:6px 0}
+.runLogRow time{font:12px var(--mono);color:var(--soft)}
+.runLogRow i{color:var(--mint)}
+.runLogRow svg{width:16px;height:16px}
+@media(max-width:690px){
+ dialog[data-sheet=crossing]{width:min(434px,calc(100% - 20px))}
+ .crossSetup{grid-template-columns:minmax(0,1fr);gap:13px}
+ .crossSetup section{gap:9px}
+ .crossSetup .courseMap{height:clamp(115px,22dvh,180px)}
+ .courseKey{font-size:11px}
+ .crossSetup .sideChoice button{min-height:44px}
+ .crossSetup .pace button{font-size:13px}
+ .crossSetup .crossRules{font-size:13px}
+ dialog[data-sheet=crossing] .content{gap:12px}
+ .crossSeats select{font-size:16px;height:44px;padding-block:0}
+ .crossSetup:has(.crossSeats) .courseMap{height:clamp(104px,17dvh,150px)}
+ dialog[data-sheet=crossing] .playRow button{flex-basis:auto;white-space:nowrap}
+}
+@media(max-height:780px){
+ dialog[data-sheet=crossing] .modalHead{padding-block:8px 2px}
+ dialog[data-sheet=crossing] .playRow{position:sticky;bottom:0;background:#112024;box-shadow:0 -5px 12px #112024;padding:8px 0}
+ dialog[data-sheet=crossing] .content{gap:10px;padding-bottom:7px}
+}
+@media(max-width:860px) and (orientation:portrait),(max-width:610px) and (min-height:500px),(max-height:540px) and (orientation:landscape),(min-width:610px) and (max-width:860px) and (orientation:landscape){
+ .runHeader h2{font-size:17px}
+ .runHeader h2 i{display:none}
+ .crossGame #squad{gap:6px}
+ .runDetail{display:none}
+ #runHint{font-size:13px}
+ .runTiles button{display:flex;flex-wrap:wrap;line-height:1.15;gap:1px 5px;min-height:58px;padding:5px 2px}
+ .runTiles button i{margin:0}
+ .runTiles button i svg{width:18px;height:18px}
+ .runTiles button small{flex-basis:100%;font-size:11px}
+ .runMoves{grid-template-columns:repeat(4,minmax(0,1fr)) 1.6fr}
+ .runMoves .usePass{grid-column:auto;font-size:14px;gap:5px}
+ .runMoves button{min-height:48px}
+ .crossGame #matchHUD{width:max-content;min-width:0;max-width:calc(100% - 85px)}
+ .crossTop{gap:9px;padding:8px 10px;font-size:12px}
+ .crossTop time{font-size:16px;padding-right:9px;min-width:54px}
+ #runProgress{font-size:12px}
+ .crossGame #matchPins .runMarker{width:30px;height:30px;margin:-15px;font-size:15px}
+ #runSpot,.crossPad{width:23px;height:23px;margin:-11.5px}
+ #runSpot i svg,.runMarker i svg{width:16px;height:16px}
+ .crossPad i svg{width:13px;height:13px}
+ #streetDots{stroke-width:5px}
+}
+@media(max-height:540px) and (orientation:landscape),(min-width:610px) and (max-width:860px) and (orientation:landscape){
+ .crossGame #squad{display:flex;gap:8px}
+ .crossGame .runMoves{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .crossGame .usePass{grid-column:1/-1}
+ .crossGame .runHeader{gap:5px;flex-wrap:wrap}
+ .crossGame .runHeader .icon{width:32px;min-height:34px}
+ .crossGame .runHeader h2{font-size:15px}
+ .crossGame .runTiles button{flex-direction:column;font-size:12px;gap:3px;min-height:70px}
+ .crossGame .runTiles button small{flex-basis:auto;font-size:10px}
+ .crossGame .objective{display:none}
+ .crossGame #inventory{order:3;flex-basis:100%}
+}
+@media(max-width:360px){
+ .courseKey{display:none}
+ dialog[data-sheet=crossing] .playRow button{font-size:13px;padding-inline:7px}
+ .runMoves{gap:4px}
+ .runHeader h2{font-size:15px}
+ #inventory{font-size:10px}
+ .shield #inventory:not(:empty):after{display:none}
+ .usePass i{display:none}
+}
+@media(prefers-reduced-motion:reduce){#runTimeLeft{transition:none}}

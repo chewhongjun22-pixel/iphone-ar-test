@@ -4,6 +4,7 @@ import * as T from './three.module.js';
 import {Kit,DECK,release} from './model.js';
 import {team,kind,teams,position,boosted} from './flags.js';
 import {clamp,xOf,zOf,seed} from './city.js';
+import {done,effects,runnerAt} from './crossing.js';
 
 const boot=0x192220,slate=0x293432,olive=0x59603d,moss=0x798055,sand=0xb6b487;
 const chalk=0xeff2da,gum=0x39442a,glass=0x1f393f;
@@ -79,10 +80,10 @@ function articulated(k,list){
   group.children.forEach(m=>{m.frustumCulled=false});
   return group;
 }
-function section(colour){
+function section(colour,single=false){
   const k=new Kit(),joints=[];
-  for(let n=0;n<4;n++){
-    const x=(n%2?1:-1)*.69,z=(n<2?.78:-.78)+(n%2?-.27:.19);
+  for(let n=0;n<(single?1:4);n++){
+    const x=single?0:(n%2?1:-1)*.69,z=single?0:(n<2?.78:-.78)+(n%2?-.27:.19);
     const skin=[0xb37149,0x855238,0xe7b87b,0x995f43][n];
     const cloth=[moss,olive,0x686c47,0x707950][n];
     const stride=(t,w)=>w?Math.sin(t*17+n*1.74):.09*(n%2?1:-1);
@@ -94,6 +95,11 @@ function section(colour){
     k.box(0,1.27,-.315,.354,.16,.045,cloth);
     k.box(0,1.28,-.345,.25,.081,.02,colour);
     k.box(0,1.072,-.319,.306,.182,.052,moss);
+    if(single){
+      k.box(0,1.157,-.355,.355,.355,.033,colour);
+      for(const side of [-1,1])for(const y of [1.09,1.22])
+        k.box(side*.064,y,-.376,.167,.044,.016,chalk,0,0,side*-.51);
+    }
     for(const s of [-1,1]){
       k.box(s*.112,1.075,-.354,.026,.174,.019,gum);
       k.box(s*.122,1.316,-.35,.051,.016,.011,chalk);
@@ -372,6 +378,129 @@ export class FieldPieces{
       pulse.material.opacity=active?1-phase:.78;
       marker.set(x,y+[.102,.147,.046][k]*small,z);
     }
+  }
+  dispose(){release(this.group)}
+}
+
+// Light hoops, checkered exit and translucent board effects for Crossing.
+// The static pieces are batched and rebuilt only on a marker change.
+const bright=new T.MeshBasicMaterial({color:0xffffff});
+const warm=0xff9844,sea=0x4af7cb;
+function courseArt(g){
+  const k=new Kit();
+  for(const [n,i] of g.course.entries()){
+    const exit=n===4,col=!n?warm:exit?(done(g)?sea:0x89a8be):g.marks.includes(n)?sea:0xffed98;
+    const x=xOf(i),z=zOf(i);
+    k.place(x,DECK+.01,z);
+    for(const s of [-1,1]){
+      k.box(.272*s,.009,0,.021,.01,.48,col);
+      k.box(0,.009,.272*s,.48,.01,.021,col);
+    }
+    if(!n||exit){
+      for(const s of [-1,1])for(const d of [-1,1]){
+        k.box(.269*s,.107,.269*d,.022,.21,.022,col);
+        k.box(.269*s,.202,.269*d,.038,.035,.038,chalk);
+      }
+      if(exit){
+        for(let j=0;j<9;j++)for(let h=0;h<2;h++)for(const s of [-1,1]){
+          const a=(j-4)*.06,y=.257-h*.044,c=(j+h)%2?slate:chalk;
+          k.box(a,y,s*.27,.061,.044,.012,c);k.box(s*.27,y,a,.012,.044,.061,c);
+        }
+      }
+    }else{
+      for(let j=0;j<12;j++){
+        const a=j*Math.PI/6;
+        k.box(.156*Math.sin(a),.012,.156*Math.cos(a),.07,.012,.021,col,a);
+      }
+      if(!g.marks.includes(n)&&!done(g)){
+        k.add(1,0,.156,0,.093,.158,.093,col);
+        for(const s of [-1,1])k.box(.046*s,.248,0,.111,.019,.022,chalk,0,0,s*-.57);
+      }
+    }
+  }
+  return k.group(false,bright);
+}
+function effectArt(g){
+  const k=new Kit(),field=new Kit();
+  for(const p of g.pads){
+    const col=Number('0x'+effects[p.kind].colour.slice(1));
+    const x=xOf(p.i),z=zOf(p.i),gate=p.kind==='gate';
+    k.place(x,DECK+.012,z);field.place(x,DECK+.012,z);
+    field.box(0,gate?.103:.014,0,.535,gate?.205:.025,.535,col);
+    for(let n=0;n<4;n++){
+      k.place(x,DECK+.012,z,n*Math.PI/2);
+      k.box(0,.014,.267,.537,.013,.017,col);
+      if(gate){
+        k.box(.267,.118,.267,.018,.23,.018,col);
+        k.box(0,.235,.267,.54,.013,.017,col);
+        for(let j=-2;j<=2;j++)k.box(j*.09,.118,.267,.021,.107,.012,col,0,0,-.62);
+      }else if(p.kind==='ice'){
+        k.box(0,.045,.109,.016,.012,.209,col);
+        for(const s of [-1,1])k.box(s*.041,.046,.144,.105,.014,.014,col,s*.68);
+        k.add(1,.236,.065,.236,.042,.125,.042,col);
+      }else{
+        for(const d of [.083,.168])for(const s of [-1,1])
+          k.box(s*.05,.043,d,.134,.015,.034,col,-s*.54);
+      }
+    }
+  }
+  const art=k.group(false,bright);
+  if(g.pads.length){
+    const glass=new T.MeshBasicMaterial({transparent:true,opacity:.45,depthWrite:false});
+    const volume=field.group(false,glass);
+    volume.children[0].userData.ownMaterial=true;art.add(volume);
+  }
+  return art;
+}
+export class CrossingPieces{
+  constructor(world){
+    this.group=new T.Group();world.add(this.group);
+    const model=section(warm,true),halo=ring(.085,warm),shadow=contact(1);
+    this.models=[{model,halo,shadow,angle:null}];
+    this.group.add(model,halo,shadow);
+  }
+  sync(g){
+    if(this.round!==g.round){
+      this.round=g.round;
+      this.models[0].angle=null;
+    }
+    const key=g.round+'/'+g.marks.join();
+    if(key!==this.key){
+      release(this.course);this.course=courseArt(g);this.group.add(this.course);this.key=key;
+    }
+    const active=g.pads.map(p=>p.kind+p.i).join();
+    if(active!==this.active){
+      release(this.effects);this.effects=effectArt(g);this.group.add(this.effects);this.active=active;
+    }
+    const path=g.route.join();
+    if(this.path!==path){
+      release(this.trail);
+      const k=new Kit();
+      for(let j=1;j<g.route.length;j++){
+        const a=g.route[j-1],b=g.route[j],x=xOf(a),z=zOf(a);
+        const dx=xOf(b)-x,dz=zOf(b)-z;
+        for(const d of [.34,.67]){
+          k.place(x+d*dx,DECK+.016,z+d*dz,Math.atan2(dx,dz));
+          for(const s of [-1,1])k.box(s*.023,.009,0,.066,.009,.014,0xffd296,s*.64);
+        }
+      }
+      this.path=path;this.trail=k.group(false,bright);this.group.add(this.trail);
+    }
+  }
+  animate(g,t,follow,reduced,ratio,dt){
+    const p=runnerAt(g,t),item=this.models[0],{model,shadow,halo}=item;
+    const foot=follow>=0?.071:clamp(.075*126/ratio,.07,.135);
+    const delta=item.angle===null?0:Math.atan2(Math.sin(p.angle-item.angle),Math.cos(p.angle-item.angle));
+    item.angle=item.angle===null||reduced||!dt?p.angle:item.angle+delta*(1-Math.exp(-dt*10));
+    model.position.set(p.x,DECK+.003,p.z);
+    model.scale.setScalar(foot);
+    model.rotation.set(p.going?.065:0,item.angle,0,'YXZ');
+    model.userData.animate(reduced?0:t*.001*(g.slow?.52:1),p.going&&!reduced);
+    shadow.position.set(p.x,DECK+.005,p.z);shadow.scale.set(foot*.9,1,foot*1.26);
+    halo.visible=follow<0||g.armed||!!g.wait;
+    halo.position.set(p.x,DECK+.027,p.z);halo.scale.setScalar(foot*1.12);
+    halo.material.color.set(g.armed?sea:g.wait?effects[g.wait.kind].colour:warm);
+    this.trail.visible=follow>=0;
   }
   dispose(){release(this.group)}
 }

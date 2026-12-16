@@ -45,6 +45,12 @@ export function readCity(value) {
         throw Error('Choose three different flags and two starting plots.');
       town.course=course.slice();
     }
+    if(value.crossing!=null){
+      const route=value.crossing;
+      if(!Array.isArray(route)||route.length!==5||new Set(route).size!==5||!route.every(valid))
+        throw Error('Choose a start, three checkpoints and an exit on different plots.');
+      town.crossing=route.slice();
+    }
     return town;
   }
   if(value.theme!=null||/[ausjycvow]/.test(cells))throw Error('Unknown city type.');

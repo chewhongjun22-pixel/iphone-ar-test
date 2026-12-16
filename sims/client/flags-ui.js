@@ -8,6 +8,7 @@ import {thumbnails} from './scene.js';
 import {esc,icon,button,mini} from './icons.js';
 import {DECK} from './model.js';
 import {cue} from './audio.js';
+import {diagram,editCourse} from './courses.js';
 
 const $=id=>document.getElementById(id);
 const teamName=side=>teams[side].name;
@@ -20,30 +21,6 @@ const timeText=ms=>(Math.floor(ms/100)/10).toFixed(1);
 const roleName=id=>id<0?'Watch':teams[team(id)].verb+' · '+pieces[kind(id)].name;
 const a11y=(node,text)=>{node.title=text;node.setAttribute('aria-label',text)};
 const set=(node,str)=>{if(node.textContent!==str)node.textContent=str};
-const courseNames=['Lion start','Flag A','Flag B','Flag C','Orchid start'];
-function diagram(city,course,selected=-1){
-  const scale=20,px=i=>(i%W+.5)*scale,pz=i=>(Math.floor(i/W)+.5)*scale;
-  const paths=[],lots=[],bad=[];
-  for(let i=0;i<city.cells.length;i++){
-    const k=city.cells[i],x=px(i),z=pz(i);
-    if(k==='r'){
-      paths.push('M'+x+' '+z+'h.1');
-      for(const j of adjacent(i))if(i<j&&city.cells[j]==='r')paths.push('M'+x+' '+z+'L'+px(j)+' '+pz(j));
-    }else if(k==='w')bad.push('M'+(x-4)+' '+(z-4)+'l8 8m0 -8l-8 8');
-    else if(k==='f')lots.push('<circle cx="'+x+'" cy="'+z+'" r="8" fill="#39534a"/>');
-    else if(k!=='.')lots.push('<rect x="'+(x-7)+'" y="'+(z-7)+'" width="14" height="14" rx="1" fill="'+('uvq'.includes(k)?'#75928d':'#486160')+'"/>');
-  }
-  const markers=course.map((i,j)=>{
-    const col=j===0?teams[0].colour:j===4?teams[1].colour:'#ecf9ed';
-    return '<g transform="translate('+px(i)+' '+pz(i)+')">'+
-      (selected===j?'<circle r="18" stroke="#fff" fill="none" stroke-width="2"/>':'')+
-      '<rect x="-13" y="-13" width="26" height="26" rx="'+(j>0&&j<4?13:5)+'" fill="'+col+'" stroke="#12231e" stroke-width="2"/>'+
-      '<text y="5" text-anchor="middle" fill="#0a2723" font-size="15" font-weight="bold">'+['L','A','B','C','O'][j]+'</text></g>';
-  }).join('');
-  return '<svg class="courseMap" viewBox="-7 -7 '+(W*scale+14)+' '+(H*scale+14)+'" aria-hidden="true">'+
-    lots.join('')+'<path d="'+paths.join('')+'" fill="none" stroke-width="11" stroke-linecap="round" stroke="#b6d0bf"/>'+
-    '<path d="'+bad.join('')+'" stroke-width="3" stroke="#ff9964"/>'+markers+'</svg>';
-}
 function roles(people,seats){
   const rows=people.map(p=>{
     const n=seats.indexOf(p.id);
@@ -84,7 +61,7 @@ export class FlagUI{
     const sides=host?assignments:'<p>The director assigns teams and starts the round.'+(canSet?' You can set the flags on this town.':'')+'</p>';
     const foot=host?(issue?button('dismiss','Keep building','hammer','primary'):
       button('startFlags',c.watch?'Start as observer':online?'Start round':'Play against AI','play','primary')):button('dismiss','Back to town');
-    this.ui.show('versus','Attack & Defend',
+    this.ui.show('versus','Flag control',
       '<div class="matchSetup"><section><div class="miniTerrain">'+diagram(city,order)+'</div>'+
       '<div class="between"><b>'+esc(city.name)+'</b>'+(canSet?button('placeFlags','Set flags','edit','link'):'')+'</div>'+
       (issue?'<p class="note warn">'+issue+'</p>':'')+
@@ -104,28 +81,7 @@ export class FlagUI{
   edit(reset=true){
     const {city,rev}=this.ui.state;
     if(reset){this.layout=this.course.slice();this.point=1;this.revision=rev}
-    const layout=this.layout,p=this.point,issue=courseIssue(city,layout);
-    const ready=layout.length===5,roads=Array.from(city.cells,(c,i)=>c==='r'?i:-1).filter(valid);
-    this.ui.show('course','Set flags & starts',
-      '<div class="markerChoices">'+courseNames.map((name,i)=>button('chooseMarker',['Lion','A','B','C','Orchid'][i],'',i===0?'lion':i===4?'orchid':'',
-        'aria-label="'+name+'" data-id="'+i+'" aria-pressed="'+(p===i)+'"')).join('')+'</div>'+
-      '<button class="miniTerrain pickMap" type="button" aria-label="Set marker on map" '+(!ready?'disabled':'')+'>'+diagram(city,layout,p)+'</button>'+
-      (ready?'<label class="relocate">'+courseNames[p]+'<select id="flagLot">'+roads.map(i=>'<option value="'+i+'" '+(layout[p]===i?'selected':'')+'>'+address(i)+'</option>').join('')+'</select></label>':'')+
-      '<p class="note '+(issue?'warn':'')+'">'+(issue||'Select a marker above, then tap an open road. All five positions must connect.')+'</p>'+
-      '<div class="row">'+button('autoFlags','Auto place','undo')+button('saveFlags','Save layout','check','primary',issue?'disabled':'')+'</div>');
-    const map=document.querySelector('.pickMap');
-    map.onclick=e=>{
-      const svg=map.firstChild,pt=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-      const distance=i=>Math.hypot(pt.x-(i%W+.5)*20,pt.y-(Math.floor(i/W)+.5)*20);
-      const nearest=roads.sort((a,b)=>distance(a)-distance(b))[0];
-      if(!valid(nearest)||distance(nearest)>19)return this.ui.warn('Tap one of the light streets.');
-      this.placeMarker(nearest);
-    };
-  }
-  placeMarker(i){
-    const old=this.layout.indexOf(i);
-    if(old>=0&&old!==this.point)this.layout[old]=this.layout[this.point];
-    this.layout[this.point]=i;this.edit(false);
+    editCourse(this.ui,this.layout,this.point,courseIssue(city,this.layout),false,()=>this.edit(false));
   }
   swapRole(id,slot){
     const c=this.config,list=c.seats.slice();
@@ -136,7 +92,6 @@ export class FlagUI{
     c.seats=seating(ids(this.ui.state.people),list,watch);c.watch=watch;
   }
   change(target){
-    if(target.id==='flagLot'){this.placeMarker(+target.value);return true}
     if(!target.dataset.role)return false;
     this.swapRole(target.dataset.role,+target.value);
     if(this.ui.sheet==='roles')this.reassign(false);else this.open();
