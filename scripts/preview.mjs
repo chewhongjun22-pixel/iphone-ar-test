@@ -11,7 +11,8 @@ import { soloPilot } from './solo.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
 const source = resolve(root, '../public');
 const out = process.argv[2] ? resolve(process.argv[2]) : resolve(root, '../preview');
-const read = path => readFileSync(resolve(source, path.replace(/^\/+/, '')), 'utf8');
+// Normalize before base64 encoding so a Windows edit produces the same offline bundle.
+const read = path => readFileSync(resolve(source, path.replace(/^\/+/, '')), 'utf8').replaceAll('\r\n', '\n');
 const asset = path => {
   const mime = { '.svg':'image/svg+xml', '.woff2':'font/woff2', '.png':'image/png', '.webp':'image/webp' }[extname(path)];
   assert(mime, 'Missing embedded file type for ' + path);

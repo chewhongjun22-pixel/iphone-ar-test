@@ -9,7 +9,8 @@ import vm from 'node:vm';
 
 const script = fileURLToPath(import.meta.url);
 const project = resolve(dirname(script), '..');
-const read = name => readFileSync(resolve(project, 'public', name.replace(/^\/+/, '')), 'utf8');
+// Match preview.mjs even when a Windows editor left mixed line endings.
+const read = name => readFileSync(resolve(project, 'public', name.replace(/^\/+/, '')), 'utf8').replaceAll('\r\n', '\n');
 const safe = value => JSON.stringify(value).replaceAll('<', '\\u003c');
 const asset = name => {
   const type = { '.svg':'image/svg+xml', '.woff2':'font/woff2', '.png':'image/png', '.webp':'image/webp' }[extname(name)];
