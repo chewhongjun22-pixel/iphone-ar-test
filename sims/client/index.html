@@ -19,7 +19,8 @@
   <link rel="modulepreload" href="./engine.js">
   <link rel="modulepreload" href="./flags.js">
   <link rel="modulepreload" href="./city.js">
-  <script type="module" src="./app.js"></script>
+  <link rel="modulepreload" href="./app.js">
+  <script defer src="./loader.js" data-entry="./app.js"></script>
 </head>
 <body>
 <header>
@@ -80,7 +81,7 @@
     <div id="stick" class="float" hidden role="button" aria-label="Drag to walk"><div></div></div>
     <div id="hint" class="float" hidden></div>
     <div id="status" class="float" role="status" aria-live="polite" hidden></div>
-    <div id="loading"><div class="loader"></div><b>Preparing the table…</b><button data-do="reload" hidden>Reload</button></div>
+    <div id="loading" role="status"><div class="loader"></div><b>Preparing the table…</b><button class="primary" data-do="reload" hidden>Reload</button></div>
   </section>
   <aside id="planner" aria-label="Exercise plan" hidden></aside>
   <aside id="squad" aria-label="Attack and Defend controls" hidden></aside>

@@ -16,7 +16,7 @@ async function profile(size){
   const p=await browser.newPage(size);
   p.setDefaultTimeout(25000);
   p.on('pageerror',e=>{errors.push(e.message);console.log('page error',e.message,e.stack?.slice(0,190))});
-  p.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,140))});
+  p.on('console',m=>{if(m.type()==='error'&&!testingFailure)errors.push(m.text().slice(0,140))});
   p.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url())});
   if(flat)await p.addInitScript(()=>{
     const original=HTMLCanvasElement.prototype.getContext;
@@ -26,6 +26,7 @@ async function profile(size){
   });
   return p;
 }
+let testingFailure=false;
 const p=await profile(phone?mobile:desktop);
 const see=(p,sel)=>p.locator(sel).first().waitFor({state:'visible'});
 const hit=async(p,sel)=>{
@@ -74,7 +75,17 @@ async function fit(){
   assert.deepEqual(issues,[],'Tray controls hidden or clipped '+JSON.stringify(issues));
 }
 try{
-  await p.goto(root+'/sims/?town=quay');
+  const url=root+'/sims/?town=quay';
+  if(args.includes('recovery')){
+    // Interrupt one local download. The table should offer a real retry
+    // and keep the original deep link even before the editor has booted.
+    testingFailure=true;
+    await p.route('**/v-*/city.js',r=>r.abort());
+    await p.goto(url);await see(p,'#loading button');
+    await shows(p,'#loading','could not load');await shot(p,'00-recovery');
+    await p.unroute('**/v-*/city.js');testingFailure=false;
+    await hit(p,'#loading button');
+  }else await p.goto(url);
   await prompt(p,'confirm');await go('confirm');await shows(p,'#cityName','Selat Quay');
   assert.equal(new URL(p.url()).searchParams.get('town'),null);
   await p.waitForTimeout(350);await fit();await shot(p,'01-quay');
@@ -120,6 +131,12 @@ try{
   const download=await event;
   assert.deepEqual(JSON.parse(await readFile(await download.path(),'utf8')),saved);
   await p.reload();await see(p,'html[data-ready]');
+  const urls=await p.evaluate(()=>performance.getEntriesByType('resource').map(r=>new URL(r.name).pathname));
+  const entry=await p.locator('script[data-entry]').getAttribute('data-entry');
+  const path=new URL(entry,url).pathname.replace(/app\.js$/,'');
+  assert.match(path,/^\/sims\/v-[a-f0-9]{12}\/$/);
+  for(const file of urls.filter(f=>/\.(js|css|woff2)$/.test(f)&&f!=='/sims/loader.js'))
+    assert.ok(file.startsWith(path),'Mixed release '+file);
   assert.equal(await p.locator('#openDefence small').innerText(),'3');
   assert.deepEqual(await draft(),saved);
   await hit(p,'#openDefence');await shot(p,'04-defence');

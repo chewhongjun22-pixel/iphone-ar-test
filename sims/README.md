@@ -85,6 +85,8 @@ node sims/check-crossing.mjs http://127.0.0.1:8857 7
 node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder
 node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder-phone webkit phone
 node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder-flat phone flat
+node sims/check-builder-ui.mjs http://127.0.0.1:8857 smoke-out/sims/builder-retry recovery
+node sims/check-release.mjs http://127.0.0.1:8857
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-phone webkit phone
 node sims/check-crossing-ui.mjs http://127.0.0.1:8857 smoke-out/sims/crossing-flat flat
@@ -104,6 +106,7 @@ The browser checks use an installed Chrome or Playwright WebKit. Set `PLAYWRIGHT
 
 ## Implementation
 
+- Each release stores its browser modules, styles and fonts in one versioned directory. The page always checks in with the Worker, while repeat visits can reuse that directory. If a download fails, **Try again** refreshes the module cache before reopening the same link. Run `node sims/check-release.mjs https://chewhongjun.com` after deployment to compare the live files with the local build.
 - `client/city.js` owns map presets, tile validation and street routing. `client/engine.js` runs identical timed rules on the host in private practice and on the server in live rooms. Actor checks, crew contention and scoring are authoritative in the room.
 - `client/planner.js` and `client/sheet.js` present the plan, briefing and review.
 - `client/builder.js` shows the defence tools and projects legal placements onto the table. `client/quay.js` draws water, banks, junctions and bridge spans. These towns use room protocol 5. Refresh older tabs to join a town with a canal or a defence layout.

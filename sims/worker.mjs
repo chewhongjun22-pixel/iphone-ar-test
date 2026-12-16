@@ -24,12 +24,18 @@ export default {
     if(key==='/sims'){url.pathname+='/';return Response.redirect(url.href,308)}
     if(!key.startsWith('/sims/'))return refuse(404,'Unknown path');
     if(key==='/sims/')url.pathname+='index.html';
+    // The previous HTML preloaded modules at the root. Keep those URLs
+    // working for already-open tabs without caching the aliases as immutable.
+    if(key!=='/sims/loader.js'&&/^\/sims\/[\w.-]+\.(?:js|css|woff2)$/.test(key)){
+      url.pathname='/sims/v-'+release.release+'/'+key.slice(6);
+      return Response.redirect(url.href,302);
+    }
     const response=await env.ASSETS.fetch(new Request(url,req));
     if(url.pathname!=='/sims/index.html')return response;
     const page=new Response(response.body,response);
     page.headers.set('Content-Security-Policy',policy+'; connect-src \'self\' '+(url.protocol==='https:'?'wss://':'ws://')+url.host);
     page.headers.set('Permissions-Policy','microphone=(), camera=(), geolocation=()');
-    page.headers.set('Cache-Control','public, max-age=0, must-revalidate, no-transform');
+    page.headers.set('Cache-Control','no-store, no-transform');
     page.headers.set('X-Sims-Release',release.release);
     return page;
   }

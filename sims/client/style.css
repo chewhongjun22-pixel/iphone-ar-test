@@ -54,6 +54,8 @@ header .icon{width:39px}
 #pins{pointer-events:none}
 #pins button{pointer-events:auto}
 #loading{background:radial-gradient(ellipse at center,#1b5565,#102637);display:flex;gap:13px;justify-content:center;align-items:center;flex-direction:column;z-index:12}
+#loading b{max-width:360px;text-align:center;padding:0 24px;line-height:1.5;text-wrap:balance}
+html:not([data-ready]) header>:not(.brand){visibility:hidden}
 .loader{width:36px;height:36px;border-radius:100%;border:3px solid #ffffff26;border-top-color:var(--mint);animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .float{position:absolute;z-index:2}
