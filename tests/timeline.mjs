@@ -70,6 +70,15 @@ test('race lanes preserve seat colours, times and retirements despite a change o
   assert.equal(raceHistory({...heat,phase:'racing',now:9150},[],gates,colors).events.length,4);
 });
 
+test('C3 passes the actual festival gusts into the results replay',()=>{
+  const game=state('marina'),gusts=[[105,145],[311,361],[590,650]];
+  game.lanes[0].gusts=gusts;
+  let received;
+  const history=new BayHistory({step:STEP,replay(...args){received=args[4]}});
+  history.record({map:'marina',heat:1,startAt:5000,phase:'results',game,orders:[]});
+  assert.equal(received,gusts);
+});
+
 for(const map of ['marina','reach'])test(map+' preserves local playback, recovers a late join and clears on rematch',()=>{
   const game=state(map),orders=[],events=new Map();
   const info={map,heat:1,startAt:5000,phase:'playing'};

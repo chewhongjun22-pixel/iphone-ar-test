@@ -40,26 +40,35 @@
     <p id="status" role="status">Preparing Marina Bay…</p>
   </div>
   <aside id="standings" class="panel" aria-label="Projector scoreboard">
-    <div><b id="broadcastPhase"></b><time id="broadcastTime"></time></div>
+    <div id="broadcastQR" hidden></div>
+    <div id="broadcastClock"><b id="broadcastPhase"></b><time id="broadcastTime"></time></div>
     <ol id="broadcastOrder"></ol>
+    <p id="broadcastNote"></p>
   </aside>
   <section id="panel" class="panel" aria-label="Race control">
     <button id="collapse" aria-expanded="false" aria-controls="panelBody">
-      <div><span id="heat">Heat 01</span><h1 id="phase">Waiting for pilots</h1></div>
+      <div><span id="heat">Heat 01</span><h1 id="phase">Waiting for pilots</h1>
+        <div id="leaderLine" hidden><b id="leaderName"></b><span id="leadGates"></span></div>
+      </div>
       <time id="raceClock">00:00</time>
       <span id="joinHint">Room QR</span><i aria-hidden="true"></i>
     </button>
     <div id="panelBody" hidden>
+      <div id="tabs" hidden>
+        <button id="pilots" aria-pressed="true" aria-controls="roster inviteCard"><span id="pilotsLabel">Pilots</span> <b id="count">0 / 5</b></button>
+        <button id="events" aria-pressed="false" aria-controls="feed">Activity</button>
+        <button id="heats" aria-pressed="false" aria-controls="heatHistory" hidden>Heats</button>
+      </div>
       <div id="inviteCard">
         <div id="quickQR"></div>
         <b class="roomText"></b>
-        <p>Scan to join or enter the code in Race friends.</p>
+        <p>Scan to join or use the code in Race friends.</p>
         <a class="launch" target="_blank" rel="noopener" data-icon="launch">Fly in this room</a>
         <button id="watchRoom">Watch another room</button>
       </div>
-      <div id="tabs" hidden><button id="pilots" aria-pressed="true">Pilots <b id="count">0 / 5</b></button><button id="events" aria-pressed="false">Activity</button></div>
-      <ol id="roster" aria-label="Live rankings"></ol>
+      <ol id="roster" aria-label="Race standings"></ol>
       <ol id="feed" aria-label="Recent events" hidden></ol>
+      <ol id="heatHistory" aria-label="Recent heats in this tab" hidden></ol>
       <div id="controls" hidden>
         <p id="instruction"></p>
         <button id="start" class="primary" data-icon="flag">Start race</button>
@@ -94,16 +103,18 @@
   <section id="invite">
     <div id="qr"></div><b class="roomText"></b>
     <p>Scan to race in your browser. In the iPhone app, choose Race and enter this code.</p>
+    <button id="shareLink" class="primary" data-icon="invite" hidden>Share pilot link</button>
     <button id="copy" class="primary" data-icon="copy">Copy pilot link</button>
     <input id="copyValue" readonly aria-label="Pilot link" hidden>
     <a class="launch" target="_blank" rel="noopener" data-icon="launch">Fly in this room</a>
   </section>
-  <form id="openRoom" hidden>
+  <form id="openRoom" hidden novalidate>
     <label for="roomCode">Six-character code</label>
-    <input id="roomCode" type="text" maxlength="6" minlength="6" required pattern="[a-zA-Z0-9]{6}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <input id="roomCode" type="text" maxlength="6" required autocomplete="off" autocapitalize="characters" spellcheck="false" aria-describedby="roomError">
+    <p id="roomError" role="alert" hidden></p>
     <button type="submit" class="primary">Watch race</button>
     <button type="button" id="create">Create a new room</button>
-    <p>Only people with the code can watch this room. Changing rooms leaves the current race running.</p>
+    <p id="roomHelp">Only people with the code can watch this room. Changing rooms leaves the current race running.</p>
   </form>
 </dialog>
 <script type="module" src="/c3/board.js"></script>

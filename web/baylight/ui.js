@@ -138,7 +138,14 @@ export function roundTools(){
 export function initUI(){
   for(const node of document.querySelectorAll('[data-icon]'))icon(node,node.dataset.icon);
   for(const button of document.querySelectorAll('.close'))button.onclick=()=>button.closest('dialog').close();
-  el('help').onclick=()=>el('rules').showModal();
+  el('help').onclick=()=>{
+    const dialog=el('rules');
+    for(const section of dialog.querySelectorAll('details'))section.open=false;
+    dialog.showModal();dialog.scrollTop=0;
+  };
+  el('cardGuide').ontoggle=()=>{
+    if(el('cardGuide').open)showRules(document.body.dataset.map==='marina');
+  };
   el('got').onclick=()=>el('rules').close();
   document.querySelectorAll('#roles canvas').forEach(squad);
   for(const _ of hands[0]){
@@ -157,6 +164,10 @@ export function initUI(){
 
 export function showRules(festival){
   const guide=el('guide');
+  // The live hand draws during the countdown. The separate ten-card
+  // reference only needs its canvases when someone opens it.
+  if(!el('cardGuide').open||guide.dataset.map===String(festival))return;
+  guide.dataset.map=String(festival);
   guide.replaceChildren();
   hands.flat().forEach((i,order)=>{
     const card=cards[i];

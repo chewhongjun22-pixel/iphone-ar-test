@@ -42,8 +42,8 @@ try{
   const link=await desk.locator('#inviteCard .launch').getAttribute('href');
   assert.equal(link,origin+'/ar/?mission=race&room='+code);
   await desk.locator('#link[data-link=live]').waitFor();
-  assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'false');
-  assert.ok(await desk.locator('#panelBody').isHidden());
+  assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'true');
+  assert.ok(await desk.locator('#quickQR canvas').isVisible());
   // Before the first pilot arrives, only the compact Timeline control
   // belongs over the map. The course ribbon and chart wait for a heat.
   for(const selector of ['#gates','#leader','#courseHeading','#tlPlot','#playback']){
@@ -52,11 +52,10 @@ try{
   assert.ok(await desk.locator('#tlFold').isVisible());
   assert.equal(await desk.locator('#tlFold').getAttribute('aria-expanded'),'false');
   assert.ok(await desk.evaluate(()=>document.getElementById('stage').getBoundingClientRect().height===innerHeight));
-  await shot(desk,'c3-room');
-  await desk.locator('#collapse').click();
-  await desk.locator('#quickQR canvas').waitFor();
   await shot(desk,'c3-invite');
   await desk.locator('#collapse').click();
+  await desk.locator('#panelBody').waitFor({state:'hidden'});
+  await shot(desk,'c3-room');
   await desk.locator('#share').click();
   await desk.locator('#qr canvas').waitFor();
   await desk.locator('#close').click();
@@ -74,7 +73,8 @@ try{
     await phone.goto(link+'&quality=low');
     await phone.locator('#launch:enabled').waitFor();
     assert.equal(await phone.locator('#launch').innerText(),'Fly in 3D');
-    await phone.locator('#friends').tap();
+    await phone.locator('#roomSetup[open]').waitFor();
+    assert.equal(await phone.locator('#racerName').inputValue(),'');
     await phone.locator('#racerName').fill(names[i]);
     assert.equal(await phone.locator('#racerRoom').inputValue(),code);
     await phone.locator('#useRoom').tap();
@@ -92,8 +92,12 @@ try{
   assert.equal(new Set(ids).size,5);
   console.log('All five clients ready, including WebKit.');
   const last=pilots[4];
+  const reloading=Date.now();
+  const returning=last.waitForEvent('websocket',ws=>ws.url().endsWith('/c3/live/'+code));
   await last.reload();
+  await returning;
   await last.locator('#launch:enabled').waitFor();
+  console.log('WebKit ready to rejoin after',Date.now()-reloading,'ms');
   await last.locator('#launch').tap();
   await last.locator('#gridPilots').getByText(names[4]+' · You').waitFor();
   if(await last.locator('#gridAction').innerText()==='Ready')await last.locator('#gridAction').tap();
@@ -107,14 +111,28 @@ try{
   // A phone can lose its graphics surface while its socket stays healthy.
   // Everyone gets their own lane back and has to explicitly ready again.
   const lead=pilots[0];
+  await lead.locator('#showRaceQR').tap();
+  await lead.locator('#raceQR[open] canvas').waitFor();
+  assert.equal(await lead.locator('#raceInviteURL').inputValue(),link);
+  await shot(lead,'pilot-qr');
+  await lead.keyboard.press('Escape');
+  await lead.locator('#raceQR').waitFor({state:'hidden'});
+  assert.ok(await lead.locator('#gridRoom').isVisible(),'closing the QR keeps the room');
   await lead.evaluate(()=>{
     const gl=document.querySelector('#sky').getContext('webgl2');
     window.testLoss=gl.getExtension('WEBGL_lose_context');
     if(!window.testLoss)throw Error('Graphics loss simulation unavailable');
+    // Interrupt this phone as soon as its own countdown begins. A trip
+    // through the C3 page can exceed the entire three seconds on a busy GPU.
+    const grid=document.getElementById('gridRoom');
+    const countdown=new MutationObserver(()=>{
+      if(!grid.hidden)return;
+      countdown.disconnect();
+      window.testLoss.loseContext();
+    });
+    countdown.observe(grid,{attributes:true,attributeFilter:['hidden']});
   });
   await desk.locator('#start').click();
-  await until(()=>frame?.phase==='countdown','first countdown');
-  await lead.evaluate(()=>window.testLoss.loseContext());
   await lead.locator('#restoreScene[open]').waitFor();
   await until(()=>frame?.phase==='lobby'&&frame.players.every(p=>p.online&&!p.ready),'standby while connecting');
   assert.deepEqual(frame.players.map(p=>p.id),ids);
@@ -138,13 +156,20 @@ try{
   const moving=frame.players.map(p=>[p.name,p.x,p.y,p.z,p.speed]);
   console.log('C3 received all five moving aircraft',moving);
   await writeFile(out+'/moving.json',JSON.stringify(frame));
-  await Promise.all(pilots.map(async p=>{
+  await Promise.all(pilots.map(async(p,i)=>{
     assert.equal(await p.locator('#peers .peer').count(),4);
     const hud=await p.locator('#hud.racing #banner').evaluate(el=>({
       colour:getComputedStyle(el).backgroundColor,events:getComputedStyle(el).pointerEvents,
       interactive:getComputedStyle(el.querySelector('#switchMode')).pointerEvents
     }));
-    assert.deepEqual(hud,{colour:'rgba(0, 0, 0, 0)',events:'none',interactive:'auto'});
+    // Light sky behind dark type needs an opaque enough backing. The
+    // surface itself stays transparent to touches outside its buttons.
+    const [r,g,b,alpha=1]=hud.colour.match(/[\d.]+/g).map(Number);
+    assert.ok(Math.min(r,g,b)>215&&alpha>=.85,'daylight HUD must remain readable');
+    assert.equal(hud.events,'none');
+    assert.equal(hud.interactive,'auto');
+    assert.equal(await p.locator('.liveStandings [role=progressbar][aria-valuenow]:visible').count(),5);
+    assert.equal(await p.locator('.liveStandings bdi').filter({hasText:'You · '+names[i]}).count(),1);
   }));
   assert.equal(await desk.locator('#collapse').getAttribute('aria-expanded'),'false');
   await shot(desk,'c3-clear');
@@ -153,6 +178,8 @@ try{
   await desk.locator('#follow').click();
   await shot(pilots[0],'pilot-race');await shot(last,'webkit-race');
   await until(()=>frame.players.some(p=>p.gate>=1),'first gate',14000);
+  assert.equal(await desk.locator('#tlFold').getAttribute('aria-expanded'),'false');
+  await desk.locator('#tlFold').click();
   await desk.locator('.timeline[data-state=Live] #tlPlot').waitFor();
   await shot(desk,'c3-follow');
   await desk.locator('#home').click();
@@ -162,11 +189,21 @@ try{
   assert.equal(await desk.locator('#roster li').count(),5);
   await last.locator('#switchMode').tap();
   await last.locator('#play-tour').tap();
+  await last.locator('#leaveFlight[open] #stay').tap();
+  assert.ok(await last.locator('#hud.racing').isVisible());
+  await last.locator('#switchMode').tap();
+  await last.locator('#play-tour').tap();
+  await last.locator('#leaveFlight[open] #quit').tap();
   await last.locator('#hud.touring #mapNext').waitFor();
   await until(()=>frame.players.find(p=>p.name===names[4])?.dnf,'retired pilot');
-  await Promise.all(pilots.slice(0,4).map(p=>p.locator('#exit').tap()));
+  await Promise.all(pilots.slice(0,4).map(async p=>{
+    await p.locator('#exit').tap();
+    await p.locator('#leaveFlight[open] #quit').tap();
+  }));
   await until(()=>frame.phase==='results','DNF results');
   await desk.locator('.timeline[data-state=Final]').waitFor();
+  assert.equal(await desk.locator('#phase').textContent(),'No finishers');
+  assert.equal(await desk.locator('#raceClock').textContent(),'—');
   await desk.locator('#tlList').click();
   await desk.locator('#tlDrawer button[data-event$="-dnf"]').first().waitFor();
   assert.equal(await desk.locator('#tlDrawer button[data-event$="-dnf"]').count(),5);
@@ -174,6 +211,10 @@ try{
   await desk.locator('#start').click();
   await until(()=>frame.phase==='lobby'&&frame.heat===2,'host rematch');
   assert.equal(frame.players.length,0);
+  await desk.locator('#quickQR canvas').waitFor();
+  await desk.locator('#heats').click();
+  assert.equal(await desk.locator('#heatHistory li').count(),1);
+  assert.equal(await desk.locator('#heatHistory div').count(),5);
   assert.deepEqual(errors,[]);
   console.log('PASS · C3 host controls, rejoin identity, five real mobile contexts, peer rendering, gate, braking, departure, next heat.');
 }catch(e){

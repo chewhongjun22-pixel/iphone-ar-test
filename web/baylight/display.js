@@ -1,4 +1,4 @@
-import {STEP,LAST,CAP,POWER,hands,names,padNames,bots,cards,wave,waves,denied,highlights,teamName,laneName,maxLights,withoutKeepers,compareDocks} from './game.js';
+import {STEP,LAST,CAP,POWER,hands,names,padNames,bots,cards,wave,waves,denied,highlights,teamName,laneName,maxLights,withoutKeepers,compareDocks,suggestDock} from './game.js';
 import {isShow,docks,dockName,tools,brief,gustAt,nextGust,showWaves,placementError} from './festival.js';
 import {el,txt,show,tag,label,teamBadge} from './ui.js';
 import {drawCard} from './art.js';
@@ -14,9 +14,9 @@ export function describeEvent(s,e){
   return [who(s,e.actor),e.text,location(s.game,e),e.pad!==undefined&&!isShow(s.game)?padNames[e.pad]:'']
     .filter(Boolean).join(' · ');
 }
-function forecast(t){
-  const next=nextGust(t);
-  return gustAt(t)?'Wind ×2':next?'Gust '+Math.ceil((next[0]-t)/10)+'s':t>=LAST?'Last run':'Finale';
+function forecast(t,weather){
+  const next=nextGust(t,weather);
+  return gustAt(t,weather)?'Wind ×2':next?'Gust '+Math.ceil((next[0]-t)/10)+'s':t>=LAST?'Last run':'Finale';
 }
 const unit=(node,amount)=>{
   const width=amount*100/CAP+'%';
@@ -29,8 +29,8 @@ export function scoreboard(g,playing,reviewing,results){
   txt('flipped',show?g.score.landed:g.score.claimed);
   txt('held',show?g.lanes[0].hp:3-g.score.claimed);
   txt('clock',stamp(results||reviewing?g.tick:Math.ceil((LAST-g.tick)/10)*10));
-  txt('wave',reviewing?'Replay':results?'Round time':show?forecast(g.tick):playing&&g.tick>=LAST?'Final rush':'Wave '+(wave(g.tick)+1)+' / 3');
-  el('wave').classList.toggle('gust',show&&!results&&gustAt(g.tick));
+  txt('wave',reviewing?'Replay':results?'Round time':show?forecast(g.tick,g.lanes[0].gusts):playing&&g.tick>=LAST?'Final rush':'Wave '+(wave(g.tick)+1)+' / 3');
+  el('wave').classList.toggle('gust',show&&!results&&gustAt(g.tick,g.lanes[0].gusts));
   const frac=Math.min(100,g.tick*100/LAST);
   el('elapsed').firstElementChild.style.width=frac+'%';
 }
@@ -101,7 +101,7 @@ export function showHighlights(s,onJump){
   if(target.dataset.event===key)return;
   target.dataset.event=key;
   txt('feedTitle','Round highlights');
-  const list=highlights(s.orders,s.game.tick,s.map);
+  const list=highlights(s.orders,s.game.tick,s.map,s.game.lanes[0].gusts);
   target.replaceChildren(...list.map(e=>{
     const row=tag('li'),button=tag('button'),desc=tag('span');
     const name=who(s,e.actor);
@@ -205,6 +205,7 @@ export function hand(g,focus,me,pending){
   const tray=el('controls'),festival=isShow(g);
   if(tray.dataset.side!==String(side)||tray.dataset.mode!==(g.scenario||'reach')){
     tray.dataset.side=side;tray.dataset.mode=g.scenario||'reach';
+    el('hand').setAttribute('aria-label',festival?side?'Tap a card, then choose a dock':'Tap a card to launch towards the stage':'Drag to a path or tap to play on the selected beacon');
     txt('mySide',teamName(g,side));
     el('mySide').className='tag '+role;
     tray.querySelector('.energy').className='energy '+role;
@@ -253,14 +254,16 @@ export function hand(g,focus,me,pending){
   const hint=!b.hp?'Flipped · Choose another beacon':g.tick>=LAST&&side===0?'Final rush…':
     mine?mine.text+' · '+location(g,mine):
     ride?'Drag to orbit · Tap to return':
-    first&&festival?side?'Tap an effect, then pick a dock':'Tap a piece to dim the lights':
+    first&&festival?side?'Tap a tower, then choose a dock':'Tap a piece to dim the lights':
     first?'Drag a card to a path, or tap to play.':
-    festival&&gustAt(g.tick)?'Gust · Moving at double speed':
-    tryRide&&g.tick<118?'Tap a moving unit to ride along':
+    festival&&gustAt(g.tick,b.gusts)?'Gust · Moving at double speed':
     g.power?.[side]===POWER?(side?'Nova ready · Burst a group':'Crew ready · Send three free bots'):
     teamNote?'Ally · '+teamNote:
     b.frost?(festival?dockName(b.frost.pad)+' frozen':'Frozen')+' · '+Math.ceil((b.frost.until-g.tick)/10)+'s'+urgent:
     side&&b.shield?'Shield · '+b.shield.left+' left'+urgent:
+    side&&arriving.length>1&&!b.prism&&!b.stations?.some(v=>v?.card===4)?'Use Prism against groups':
+    side&&festival&&b.stations.filter(Boolean).length<2?'Spread towers across different docks':
+    side&&!festival&&g.drones.some(d=>d.lane!==focus&&d.start<=g.tick)?'Check the other paths for incoming units':
     !side&&arriving.some(d=>d.card===2)&&g.charge[0]>=300&&b.boost<=g.tick?'Skiff can speed up Atlas':
     !side&&status(g,focus)?status(g,focus):
     tryRide?'Tap a moving unit to ride along':
@@ -269,6 +272,7 @@ export function hand(g,focus,me,pending){
 }
 export function compare(s,jump){
   const dialog=el('dockReview'),pick=el('pickMove');
+  const schedule=s.game.lanes[0].gusts;
   const choices=[];
   for(const [index,[t,id,card,,pad]] of s.orders.entries()){
     if(cards[card].team!==1)continue;
@@ -276,9 +280,9 @@ export function compare(s,jump){
   }
   if(!choices.length)return;
   pick.replaceChildren(...choices);
-  pick.onchange=()=>{
+  const paint=()=>{
     const index=Number(pick.value);
-    const rows=compareDocks(s.orders,index);
+    const rows=compareDocks(s.orders,index,schedule);
     el('alternatives').replaceChildren(...rows.map(r=>{
       const li=tag('li'),head=tag('div'),name=tag('b',dockName(r.pad));
       if(r.chosen){li.classList.add('played');name.append(tag('small','Played'))}
@@ -296,11 +300,26 @@ export function compare(s,jump){
       return li;
     }));
   };
+  let manual=false;
+  const choose=()=>{manual=true;txt('dockSuggestion','')};
+  pick.onpointerdown=pick.onkeydown=choose;
+  pick.onchange=()=>{choose();paint()};
   el('revisit').onclick=()=>{
     const [t,,,lane]=s.orders[Number(pick.value)];
     dialog.close();jump({t,lane});
   };
-  pick.onchange();dialog.showModal();
+  paint();txt('dockSuggestion','');dialog.showModal();
+  // Keep the picker immediately usable. Do not replace a manual choice
+  // or a different round if this search completes after the user acts.
+  if(s.game.winner!==0)return;
+  const cancelled=()=>manual||!dialog.open||pick.onpointerdown!==choose;
+  txt('dockSuggestion','Checking for a winning move…');
+  suggestDock(s.orders,schedule,cancelled).then(move=>{
+    if(cancelled())return;
+    if(!move){txt('dockSuggestion','No single dock change keeps the stage lit.');return}
+    pick.value=String(move.index);paint();
+    txt('dockSuggestion','Against these launches, '+dockName(move.pad)+' keeps '+move.hp+(move.hp===1?' light':' lights')+' on.');
+  }).catch(()=>{if(!cancelled())txt('dockSuggestion','')});
 }
 let lastRound,description;
 function impact(s){
@@ -309,7 +328,7 @@ function impact(s){
   lastRound=g;
   if(!g.score.sent)return description='No storm pieces launched this round.';
   if(!g.byPad.some(p=>p.plays))return description='No effects placed. Try a Shield at the Pier.';
-  const bare=withoutKeepers(s.orders);
+  const bare=withoutKeepers(s.orders,g.lanes[0].gusts);
   const best=g.byPad.reduce((a,b)=>a.saved>=b.saved?a:b);
   const at=best.saved?dockName(g.byPad.indexOf(best))+' saved '+best.saved+(best.saved===1?' light. ':' lights. '):'';
   const delayed=Math.floor((g.tick-bare.tick)/10);
@@ -323,7 +342,8 @@ export function outcome(s,host,solo){
   const g=s.game,w=g.winner;
   txt('winner',teamName(g,w)+(isShow(g)&&w?' win':' wins'));
   el('winner').className=w?'def':'atk';
-  txt('duration',isShow(g)?'Last Light':'Wave '+(wave(g.tick)+1)+' / 3');
+  txt('duration',solo?(w===s.players[0].team?'★ ':'')+s.difficulty[0].toUpperCase()+s.difficulty.slice(1)+' CPU':
+    isShow(g)?'Last Light':'Wave '+(wave(g.tick)+1)+' / 3');
   const flipped=g.lanes.flatMap((b,i)=>b.hp?[]:[names[i]]);
   txt('why',isShow(g)?w?g.lanes[0].hp+' of '+maxLights(g)+' lights stayed on.':'The stage went dark at '+precise(g.tick)+'.':
     w?g.reason+' through the last flight.':flipped.join(' and ')+' turned amber.');

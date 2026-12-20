@@ -2,9 +2,13 @@
 
 Tour Marina Bay or race through 12 gates with up to four friends. The browser and iPhone app use the same city coordinates. C3 is the browser console for instructors and spectators. Each player can adjust the view independently.
 
-**On your phone.** Open [Skyport](https://chewhongjun.com/ar/) for **Map tour** and **Race**. Choose **Race** and tap **Fly in 3D** to fly without a camera. Both modes offer **Start AR** for a tabletop view with your camera.
+**On your phone.** Open [Skyport](https://chewhongjun.com/ar/) for **Map tour**, **Race**, **Bay Sprint** or **Baylight**. The first button starts the selected flight without a camera. Choose **Start AR** for a tabletop view with your camera. Open **Lesson** in the hangar to practise the sticks.
+
+In Map tour, visit the nine pins and open **Stamps** to see your collection. The separate Flyover includes twelve camera chapters. Solo Race and Bay Sprint record personal bests, gate splits and ghosts for each steering preset on this device. In a solo race, **Finish my lap** lets you keep flying after a rival wins. Exiting during a countdown or live race asks for confirmation.
 
 ## Baylight
+
+In **Play vs CPU**, choose Easy, Normal or Hard. Earn a star on each side of both maps at each level. Only private practice uses these levels. The countdown gives you time to read the hand. Open Help to pause private practice. In a room everyone shares the same running clock.
 
 Open [Marina Bay on C3](https://chewhongjun.com/c3/baylight?map=marina) or [on a phone](https://chewhongjun.com/ar/baylight.html?map=marina). Use **Run demo** and **Projector view** to see the table and rider together. Scan the QR to join with up to five players.
 
@@ -68,9 +72,9 @@ The Worker accepts normalized flight controls over WebSocket. One room simulator
 
 Open [Raffles Place](https://chewhongjun.com/ar/?tour=skyline) to look across the bay or [Fullerton Bay](https://chewhongjun.com/ar/?tour=fullerton) to fly past the hotel, Clifford Pier and Customs House. These are views 10 and 11 of the 12-stop browser tour. Pause to inspect a building, switch between daylight and dusk with the moon button, or hide the controls for a clean view. Tap the scene to bring them back. Exit returns to the hangar.
 
-## Bay Sprint in the event app
+## Bay Sprint on the web and in the event app
 
-In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Tap **Face goal**, or press F, then fly forward after each gate. Missed a ring? Turn around and fly back through it. The eight gates award 100 points each. The stopwatch decides the medal.
+In the browser tabletop race, set up the model first. Push the right stick forward or hold W to start the three-second countdown. Chase starts its countdown at launch. Fly through the warm-coloured ring, then aim for the next one. The cyan outline previews the next turn. Tap **Line up**, or press F, then fly forward after each gate. Missed a ring? Turn around and fly back through it. The stopwatch decides the medal.
 
 | Controls | Gold | Silver | Bronze |
 | --- | ---: | ---: | ---: |
@@ -81,7 +85,7 @@ The finish screen lists the cumulative time at every gate. Browser and iPhone ke
 
 ## Fly a tabletop model
 
-**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight with Map tour selected. Tap the mode name to switch between Map tour and Race. Switching to Race starts in 3D unless you have an active AR session.
+**Standalone web app.** [Skyport](https://chewhongjun.com/ar/) opens in daylight with Map tour selected. Tap the mode name to switch between Map tour, Race, Bay Sprint and Baylight. Switching to a timed flight starts in 3D unless you have an active AR session.
 **[Map tour](https://chewhongjun.com/ar/?mission=tour).** Choose **Start tour** for a static model or **Start AR** for a camera backdrop. Tap an orange marker or use the arrows to choose one of nine landmarks. Drag to turn the city, pinch to zoom and use **Recenter** for the full bay. In AR, the marker changes while you keep your viewing angle. **Flyover** stops the camera and starts the matching scene. Exit returns to the same stop. Old Explore and Delivery links open Map tour.
 
 **[Race against Kite and Echo](https://chewhongjun.com/ar/?mission=race).** Tap **Fly in 3D** for chase view or **Start AR** to race on a camera tabletop. To race on a tabletop without the camera, start in 3D and choose **Tabletop** from **…**. Hold the right stick up or press W to start a three-second countdown. Fly through the orange ring, then look for the next one. Tap **Line up** or press F to turn towards it. The three coloured progress bars follow the starting grid. Echo starts on the left in violet, you start in the centre in orange and Kite starts on the right in cyan. Choosing a similar custom finish moves that rival to orange. Return through a missed ring from either side. The first drone through all 12 gates wins. **Rematch** lines all three drones up again.
@@ -173,6 +177,8 @@ For a baseline timer comparison, append `--interval` to the endurance command an
 ## Landmark sources
 
 The five iPhone stamps use information from [ArtScience Museum](https://www.marinabaysands.com/museum/about-us/sustainability.html), [Visit Singapore](https://www.visitsingapore.com/neighbourhood/featured-neighbourhood/marina-bay/merlion-park/), [Singapore Flyer](https://www.singaporeflyer.com/en/fun-facts), [Gardens by the Bay](https://www.gardensbythebay.com.sg/content/dam/gbb-2021/image/book-a-venue/venues/silver-leaf/custom/GB_Venue_Spaces_Brochure_LoRes_%2820220307%29.pdf#page=3) and [Marina Bay Sands](https://www.marinabaysands.com/attractions/infinity-pool.html).
+
+The nine web stamps also draw on [Arup’s Helix Bridge account](https://www.arup.com/globalassets/downloads/insights/a/arups-innovation-legacy/arup-innovation-legacy.pdf#page=28), [the museum roof and waterfall](https://www.marinabaysands.com/guides/exceptional-experiences/marina-bay-sands-architecture.html), [Esplanade’s guide](https://www.esplanade.com/visit/explore-and-discover/esplanade-for-tourists), the National Heritage Board’s [Singapore River Walk](https://www.roots.gov.sg/-/media/Roots/Files/singapore-river-walk/nhb_singpaore-river-walk_2018.pdf#page=39) and [Clifford Pier’s history](https://www.fullertonhotels.com/the-fullerton-heritage-singapore/properties/clifford-pier).
 
 ### Raffles Place and Collyer Quay
 

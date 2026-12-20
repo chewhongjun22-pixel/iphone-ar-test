@@ -11,63 +11,81 @@ const canvas = $('#scene');
 const video = $('#camera');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-// ---------------------------------------------------------------- UI (Ionic)
+// ----------------------------------------------------------- Local controls
+const settings = $('#settings'), prompt = $('#prompt');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const coarse = matchMedia('(pointer: coarse)');
 const loader = {
   set(text, frac) {
     $('#loader-status').textContent = text;
     if (frac != null) $('#loader-bar').value = frac;
   },
   done() {
-    $('#loader').classList.add('done');
-    $('#loader').inert = true;
+    $('#loader').hidden = true;
+    $('#btn-settings').focus({ preventScroll: true });
   },
   ready() {
-    $('#loader-status').textContent = 'Marina Bay, floating in your room.';
+    $('#loader-status').textContent = 'Place the city in your room. Fly the circuit or watch the drones at work.';
     $('#loader-bar').hidden = true;
     $('#start-actions').hidden = false;
   },
 };
 
-let currentToast = null, launchTip;
-const toast = async (message, duration = 2800, buttons) => {
-  currentToast?.dismiss();
-  const t = document.createElement('ion-toast');
-  // under the top bar (or the scenario pill when one is showing), clear of the dock and thumb sticks
-  const anchored = state.live ? { position: 'top', positionAnchor: $('#hud').hidden ? 'topbar' : 'hud' } : { position: 'top' };
-  Object.assign(t, { message, duration, cssClass: 'bay-toast', buttons, ...anchored });
-  document.body.appendChild(t);
-  t.addEventListener('didDismiss', () => t.remove());
-  currentToast = t;
-  await t.present?.();
-};
+// A new notice replaces the previous action and timer as well as the text.
+const notice = $('#notice'), noticeAction = $('#notice button');
+let noticeTimer, launchTip;
+function dismissToast() {
+  clearTimeout(noticeTimer);
+  notice.hidden = true;
+  noticeAction.onclick = null;
+}
+function toast(message, duration = 2800, [action] = []) {
+  dismissToast();
+  $('#notice span').textContent = message;
+  noticeAction.hidden = !action;
+  if (action) {
+    noticeAction.textContent = action.text;
+    noticeAction.onclick = () => { dismissToast(); action.handler(); };
+  }
+  notice.hidden = false;
+  if (duration) noticeTimer = setTimeout(dismissToast, duration);
+}
 
-const alertBox = async (header, message, buttons) => {
-  const a = document.createElement('ion-alert');
-  Object.assign(a, { header, message, buttons });
-  document.body.appendChild(a);
-  a.addEventListener('didDismiss', () => a.remove());
-  await a.present?.();
-};
+function alertBox(header, message, retry = false) {
+  releaseSticks();
+  sfx.hum(0);
+  $('#prompt-title').textContent = header;
+  $('#prompt-message').textContent = message;
+  $('#explore').hidden = state.live;
+  $('#prompt-action').textContent = retry ? 'Try again' : 'OK';
+  $('#prompt-action').onclick = () => { prompt.close(); if (retry) launch(); };
+  if (!prompt.open) prompt.showModal();
+}
 
 const hud = {
   el: $('#hud'),
+  details: $('#hud-details'),
+  expand(open) {
+    this.last = 0;
+    this.details.hidden = !open;
+    $('#hud-toggle').setAttribute('aria-expanded', String(open));
+  },
   open(title, actions = []) {
     this.el.hidden = false;
-    this.el.classList.add('collapsed'); // start as a small pill; tap it for details
+    this.expand(false);
     this.summary('');
     $('#hud-title').textContent = title;
     const box = $('#hud-actions');
-    box.innerHTML = '';
+    box.replaceChildren();
     for (const a of actions) {
-      const b = document.createElement('ion-button');
-      b.size = 'small';
-      b.fill = a.primary ? 'solid' : 'outline';
-      if (a.primary) b.color = 'primary';
+      const b = document.createElement('button');
+      if (a.primary) b.className = 'primary';
       b.textContent = a.label;
       b.addEventListener('click', () => { sfx.tap(); a.onClick(b); });
       box.appendChild(b);
     }
-    $('#hud-body').innerHTML = '';
+    this.markup = '';
+    $('#hud-body').replaceChildren();
   },
   // one short status shown in the pill
   summary(text, cls = '') {
@@ -76,29 +94,36 @@ const hud = {
     if (el.className !== cls) el.className = cls;
   },
   rows(rows) {
-    if (this.el.classList.contains('collapsed')) return; // details are hidden: skip the work
+    if (this.details.hidden) return;
     // throttle DOM writes to ~6 per second
     const now = performance.now();
     if (now - (this.last || 0) < 160) return;
     this.last = now;
-    $('#hud-body').innerHTML = rows.map((r) => {
+    const markup = rows.map((r) => {
       if (r.meter != null) {
-        const color = r.meter > 0.5 ? 'success' : r.meter > 0.2 ? 'warning' : 'danger';
-        return `<div class="hud-row"><span class="k">${esc(r.k)}</span><span class="v">${Math.round(r.meter * 100)}%</span></div><ion-progress-bar color="${color}" value="${r.meter}"></ion-progress-bar>`;
+        const color = r.meter > 0.5 ? 'ok' : r.meter > 0.2 ? 'warn' : 'bad';
+        return `<div class="hud-row"><span class="k">${esc(r.k)}</span><span class="v">${Math.round(r.meter * 100)}%</span></div><progress class="${color}" aria-label="${esc(r.k)}" value="${r.meter}" max="1"></progress>`;
       }
       return `<div class="hud-row"><span class="k">${esc(r.k)}</span><span class="v ${r.cls || ''}">${esc(r.v)}</span></div>`;
     }).join('');
+    if (this.markup !== markup) {
+      $('#hud-body').innerHTML = markup;
+      this.markup = markup;
+    }
   },
-  clock(t) { $('#hud-clock').textContent = t; },
+  clock(t) {
+    const el = $('#hud-clock');
+    if (el.textContent !== t) el.textContent = t;
+  },
   flash(kind) {
     const c = { ok: '74, 222, 128', warn: '251, 191, 36', bad: '248, 113, 113' }[kind] || '255,255,255';
-    this.el.animate([{ boxShadow: `0 0 0 3px rgba(${c},0.9)` }, { boxShadow: `0 0 0 0 rgba(${c},0)` }], { duration: 900 });
+    if (!reduced.matches) this.el.animate([{ boxShadow: `0 0 0 3px rgba(${c},0.9)` }, { boxShadow: `0 0 0 0 rgba(${c},0)` }], { duration: 900 });
     sfx[kind]?.();
     sfx.haptic(kind === 'bad' ? 2 : 1);
   },
-  close() { this.el.hidden = true; },
+  close() { this.expand(false); this.el.hidden = true; },
 };
-$('#hud ion-card-header').addEventListener('click', () => { sfx.tap(); hud.last = 0; $('#hud').classList.toggle('collapsed'); });
+$('#hud-toggle').addEventListener('click', () => { sfx.tap(); hud.expand(hud.details.hidden); });
 
 // ---------------------------------------------------------------- renderer
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -277,7 +302,7 @@ const layoutSun = (k = stage.scale.x) => {
   sun.shadow.normalBias = Math.max(0.0002, 1.2 * k);
 };
 
-// Before AR starts the city turns slowly behind the start screen.
+// The start screen redraws only on resize. Camera and race clock wait for permission.
 const layoutBackdrop = () => {
   stage.position.set(0, 0, 0);
   stage.scale.setScalar(1);
@@ -292,10 +317,8 @@ const layoutBackdrop = () => {
   droneView.scale = 3;
   droneView.kx = droneView.ky = 1;
   scene.fog.near = 4000; scene.fog.far = 14000;
-};
-const orbitBackdrop = (t) => {
   const b = city.bounds;
-  const a = 0.6 + t * 0.04;
+  const a = 0.6;
   camera.position.set(b.cx - 250 + Math.sin(a) * 2300, 1500, b.cz - 120 + Math.cos(a) * 2300);
   camera.lookAt(b.cx - 250, 0, b.cz - 120);
 };
@@ -383,7 +406,10 @@ const setStyle = (style, save = false) => {
   beam.material.uniforms.uColor.value.set(h ? 0x39d0ff : 0x6fd6ff);
   projector.userData.lit.color.set(h ? 0x53d8ff : 0x8fe0ff);
   applyBackground();
-  $('#btn-time ion-icon').name = h ? 'sunny-outline' : 'moon-outline';
+  document.body.classList.toggle('night', h);
+  $('meta[name="theme-color"]').content = h ? '#071120' : '#ecf6fc';
+  $('#btn-time use').setAttribute('href', h ? '#sun' : '#moon');
+  $('#btn-time').setAttribute('aria-label', h ? 'Switch to daylight' : 'Switch to night hologram');
   $('#opt-night').checked = h;
   if (save) { try { localStorage.setItem('bay-look', style); } catch { /* storage unavailable */ } }
 };
@@ -407,13 +433,15 @@ const keepAwake = () => navigator.wakeLock?.request('screen').then((l) => { wake
 // Must run inside a tap: iOS only grants camera and motion access from a gesture.
 const startAR = async () => {
   if (!CameraAR.supported()) {
-    alertBox('No camera', 'This browser cannot open the camera. Open the page in Safari on your iPhone.', ['OK']);
+    alertBox('Camera unavailable', 'This browser cannot open the camera. Use a browser with camera access or take the 3D tour.');
     return false;
   }
   try {
     const { gyroAllowed } = await camAR.start();
     const first = !state.live;
     state.live = true;
+    scenarioRoot.visible = true;
+    $('#resume').hidden = true;
     document.body.classList.add('ar-camera');
     $('#topbar').hidden = false;
     $('#dock').hidden = false;
@@ -427,7 +455,7 @@ const startAR = async () => {
       // the first gyro reading lands a moment later: aim again once it has
       setTimeout(() => { if (state.live) { recenter(); fitTable(); layoutAR(); } }, 400);
       if (launchTip) toast(...launchTip);
-      else if (state.scenarioKey !== 'pilot') toast('Drag to spin the city. Pinch to resize. Tap Recenter to bring it back.', 4500);
+      else if (state.scenarioKey !== 'pilot') toast(coarse.matches ? 'Drag to turn. Pinch to resize. Tap Recenter to bring the city back.' : 'Drag to turn the view. Select Recenter to bring the city back.', 4500);
       launchTip = null;
     } else {
       applyBackground();
@@ -436,12 +464,12 @@ const startAR = async () => {
     $('#motion-fix').hidden = gyroAllowed;
     return true;
   } catch (err) {
-    console.error(err);
+    camAR.stop();
     const denied = err.name === 'NotAllowedError';
     alertBox(
       denied ? 'Camera blocked' : 'Camera unavailable',
-      denied ? 'Allow camera access for this site in Settings › Safari › Camera, then try again.' : (err.message || 'The camera could not start.'),
-      [{ text: 'Try again', handler: () => { startAR(); } }],
+      denied ? 'Allow the camera in your browser’s site settings, then try again.' : (err.message || 'The camera could not start.'),
+      true,
     );
     return false;
   }
@@ -482,16 +510,18 @@ const enableMotion = async () => {
     toast('Motion is on. Move your phone to look around.', 3200);
     return;
   }
-  alertBox(
-    'Motion is blocked',
-    `Your phone is refusing motion access for ${location.hostname} without asking, usually because "Don't Allow" or "Cancel" was tapped once. To get the question back: close Safari completely (swipe it away in the app switcher), open this page again and tap Allow when it asks about Motion & Orientation. If it still does not ask, go to Settings, Apps, Safari, Advanced, Website Data, remove ${location.hostname}, and reopen the page. Until then you can drag to look around.`,
-    ['OK'],
-  );
+  alertBox('Motion is blocked', 'Allow motion and orientation for this site in your browser settings, then reopen the page. You can also drag to look around.');
 };
 
+function alignCamera(table) {
+  // Camera-only tracking supplies rotation changes, but no starting tilt.
+  // A level gaze would put the miniature below the viewport on short phones.
+  if (!camAR.hasGyro) camAR.dragPitch = table ? -0.65 : 0;
+  camAR.apply(camera, 1);
+}
 const recenter = () => {
   if (!state.live) return;
-  camAR.apply(camera, 1);
+  alignCamera(state.ar.mode === 'table');
   if (state.ar.mode === 'table') aimTable();
   else state.ar.yaw = camAR.yaw(camera);
   state.ar.spin = 0;
@@ -503,10 +533,11 @@ document.addEventListener('visibilitychange', () => {
   if (!state.live) return;
   if (document.hidden) {
     camAR.stop();
+    sfx.hum(0);
     wakeLock?.release?.().catch(() => {});
     wakeLock = null;
   } else {
-    toast('Camera paused while you were away.', 0, [{ text: 'Resume', handler: () => { startAR(); } }]);
+    $('#resume').hidden = false;
   }
 });
 
@@ -526,35 +557,17 @@ const buildViewpoints = () => {
 };
 
 const renderViewpoints = () => {
-  const box = $('#viewpoints');
-  box.innerHTML = '';
   const cur = state.ar.mode === 'table' ? 'table' : state.ar.viewpoint?.id;
-  const chip = (label, cls, fn, icon) => {
-    const c = document.createElement('ion-chip');
-    c.className = cls;
-    if (icon) {
-      const i = document.createElement('ion-icon');
-      i.name = icon;
-      c.appendChild(i);
-    }
-    // a plain span: ion-label drops text that is set before the component has loaded
-    const l = document.createElement('span');
-    l.textContent = label;
-    c.appendChild(l);
-    c.addEventListener('click', fn);
-    box.appendChild(c);
-  };
-  for (const vp of viewpoints) {
-    if (vp.fpv && !vp.drone()) continue;
-    chip(vp.name, vp.id === cur ? 'active' : '', () => { sfx.tap(); selectViewpoint(vp.id); }, vp.id === 'table' ? 'grid-outline' : vp.fpv ? 'navigate-outline' : null);
+  for (const b of document.querySelectorAll('[data-view]')) {
+    b.hidden = b.dataset.view === 'fpv' && !state.scenario?.fpvTarget?.();
+    b.setAttribute('aria-pressed', String(cur === b.dataset.view));
   }
-  chip('Recenter', 'tool', () => { sfx.haptic(); recenter(); }, 'scan-outline');
 };
 
 const selectViewpoint = (id, first = false) => {
   const vp = viewpoints.find((v) => v.id === id) || viewpoints[0];
   const A = state.ar;
-  camAR.apply(camera, 1);
+  alignCamera(vp.id === 'table');
   A.yaw = camAR.yaw(camera);
   A.spin = 0;
   if (vp.id === 'table') {
@@ -562,7 +575,7 @@ const selectViewpoint = (id, first = false) => {
     if (first) fitTable();
     A.mode = 'table';
     A.viewpoint = null;
-    A.reveal = 0; // rebuild animation
+    A.reveal = reduced.matches ? 1 : 0;
     sfx.reveal();
   } else {
     A.mode = 'stand';
@@ -570,7 +583,7 @@ const selectViewpoint = (id, first = false) => {
     vp.yaw0 = vp.yaw();
     A.fov = 62;
     sfx.whoosh();
-    if (!first && state.scenarioKey !== 'pilot') toast('Drone FPV. Look around with your phone, pinch to zoom.', 3200);
+    if (!first && state.scenarioKey !== 'pilot') toast(coarse.matches ? 'Drone FPV. Look around with your phone and pinch to zoom.' : 'Drone FPV. Drag to look around.', 3200);
   }
   $('#place-label').textContent = vp.name;
   document.body.classList.toggle('riding', !!vp.fpv);
@@ -601,7 +614,7 @@ const capture = async () => {
   x.fillStyle = 'rgba(255,255,255,0.85)';
   x.shadowColor = 'rgba(0,0,0,0.6)'; x.shadowBlur = 6;
   x.fillText('Marina Bay AR', w * 0.04, h - w * 0.04);
-  $('#flash').animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 350 });
+  if (!reduced.matches) $('#flash').animate([{ opacity: 0.85 }, { opacity: 0 }], { duration: 350 });
   sfx.tap(); sfx.haptic();
   const blob = await new Promise((r) => out.toBlob(r, 'image/jpeg', 0.92));
   if (!blob) return toast('Could not take the photo.');
@@ -615,6 +628,7 @@ const capture = async () => {
   a.href = URL.createObjectURL(blob);
   a.download = file.name;
   document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   toast('Photo saved.');
 };
 
@@ -645,7 +659,10 @@ const ctx = {
     if (el.textContent !== text) el.textContent = text;
     el.classList.toggle('small', small);
   },
-  viewLabel: (text) => { $('#view-label').textContent = text; },
+  viewLabel: (text) => {
+    $('#view-label').textContent = text;
+    $('#btn-view').setAttribute('aria-label', 'Change view. Current view is ' + text);
+  },
   reticle: (on) => { document.body.classList.toggle('cockpit', on); },
   fovKick: (deg) => { state.ar.fovKick = deg; },
   shake: (amount) => { state.shake = Math.max(state.shake, amount); },
@@ -655,25 +672,29 @@ const ctx = {
 const riding = () => state.live && state.ar.mode === 'stand' && !!state.ar.viewpoint?.fpv;
 
 const setScenario = (key) => {
-  if (state.live) currentToast?.dismiss();
+  if (state.live) dismissToast();
   if (state.scenario) {
     state.scenario.stop();
     state.scenario = null;
   }
   const same = state.scenarioKey === key;
   state.scenarioKey = null;
-  document.querySelectorAll('#scenarios ion-button').forEach((b) => b.classList.remove('active'));
   if (same || !key || !Object.hasOwn(SCENARIOS, key)) {
     hud.close();
     state.scenario = new SCENARIOS.ambient(ctx); // a few drones always keep the city alive
   } else {
     state.scenario = new SCENARIOS[key](ctx);
     state.scenarioKey = key;
-    document.querySelector(`#scenarios ion-button[data-scenario="${key}"]`)?.classList.add('active');
+  }
+  for (const b of document.querySelectorAll('[data-scenario]')) {
+    b.setAttribute('aria-pressed', String(state.scenarioKey === b.dataset.scenario));
   }
   if (state.live) {
     if (state.ar.viewpoint?.fpv && !state.scenario.fpvTarget?.()) selectViewpoint('table');
-    else renderViewpoints();
+    else {
+      $('#place-label').textContent = state.ar.viewpoint?.name || 'Tabletop';
+      renderViewpoints();
+    }
   }
   const flying = state.scenarioKey === 'pilot';
   document.body.classList.toggle('pilot', flying);
@@ -692,6 +713,7 @@ const setupARGestures = () => {
   const SLOP = 14; // px a finger must travel before it counts as a drag, so stray touches do nothing
   canvas.addEventListener('pointerdown', (e) => {
     if (!state.live) return;
+    canvas.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pts.size === 2) {
       const [a, b] = [...pts.values()];
@@ -739,12 +761,14 @@ const setupARGestures = () => {
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('lostpointercapture', up);
 };
 
 // ---------------------------------------------------------------- thumb sticks (Fly)
 // Two fixed gimbals laid out like a real transmitter (mode 2): left is throttle and yaw,
 // right is pitch and roll. Both spring back to centre.
 const setupSticks = () => {
+  const reset = [];
   for (const side of ['left', 'right']) {
     const el = $(`#stick-${side}`);
     let id = null;
@@ -771,35 +795,49 @@ const setupSticks = () => {
       e.preventDefault();
     });
     el.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-    const end = (e) => {
-      if (e.pointerId !== id) return;
+    const release = () => {
       id = null;
       set(0, 0);
       el.classList.remove('held');
     };
+    reset.push(release);
+    const end = (e) => { if (e.pointerId === id) release(); };
     el.addEventListener('pointerup', end);
     el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
   }
-  // keyboard for testing on a PC: WASD move, Q/E turn, R/F up and down
-  window.addEventListener('keydown', (e) => ctx.keys.add(e.code));
+  if (!coarse.matches) {
+    $('#stick-left').setAttribute('aria-label', 'Left stick. Use R and F to climb and descend, Q and E to turn.');
+    $('#stick-right').setAttribute('aria-label', 'Right stick. Use W A S D or arrow keys to move.');
+  }
+  window.addEventListener('keydown', e => {
+    if (state.scenarioKey !== 'pilot' || settings.open || prompt.open || !camAR.stream || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.code === 'Space' && e.target.closest('button,a,input')) return;
+    ctx.keys.add(e.code);
+  });
   window.addEventListener('keyup', (e) => ctx.keys.delete(e.code));
-  window.addEventListener('blur', () => ctx.keys.clear());
+  const releaseAll = () => { ctx.keys.clear(); for (const release of reset) release(); };
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', releaseAll);
+  return releaseAll;
 };
 
 // ---------------------------------------------------------------- frame loop
 const clock = new THREE.Clock();
 let fpsAcc = 0, fpsN = 0, slowTicks = 0;
+let needsBackdrop = true;
 
 const frame = () => {
   const dt = Math.min(clock.getDelta(), 0.1);
   const t = clock.elapsedTime;
 
   if (state.live) {
+    if (!camAR.stream || document.hidden || settings.open || prompt.open) return;
     camAR.apply(camera, dt);
     const A = state.ar;
     if (A.mode === 'table') {
       A.reveal = Math.min(1, A.reveal + dt / 1.6);
-      A.bob = Math.sin(t * 1.15) * 0.007; // hovering, not resting on anything
+      A.bob = reduced.matches ? 0 : Math.sin(t * 1.15) * 0.007;
       beam.material.uniforms.uTime.value = t;
       layoutAR();
     } else if (A.mode === 'stand' && A.viewpoint?.fpv) {
@@ -809,18 +847,20 @@ const frame = () => {
     glowDisc.material.opacity = 0.6 + Math.sin(t * 1.7) * 0.12;
     if (camAR.hasGyro && !$('#motion-fix').hidden) $('#motion-fix').hidden = true; // readings are arriving after all
   } else {
-    orbitBackdrop(t);
+    if (!needsBackdrop) return;
+    needsBackdrop = false;
+    layoutBackdrop();
   }
 
   landmarks.update(t, dt);
-  if (state.scenario) state.scenario.tick(dt, t);
+  if (state.live) state.scenario?.tick(dt, t);
   // rotor hum while flying or riding a drone
   const humDrone = state.live && (state.scenarioKey === 'pilot' || riding()) ? state.scenario?.fpvTarget?.() : null;
   sfx.hum(humDrone ? (riding() ? 1 : 0.6) : 0, humDrone ? Math.min(1, (humDrone.throttle ?? humDrone.vel.length() / 34)) : 0);
   // hologram animation; point sprites and fog follow the current view
   const px = (renderer.domElement.height / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * stage.scale.x;
   city.update(t, px, scene.fog);
-  if (state.shake > 0.002) {
+  if (!reduced.matches && state.shake > 0.002) {
     // a knock: rattle the view for a moment
     camera.rotateZ((Math.random() - 0.5) * state.shake * 0.08);
     camera.rotateX((Math.random() - 0.5) * state.shake * 0.05);
@@ -828,6 +868,7 @@ const frame = () => {
   }
 
   renderer.render(scene, camera);
+  if (!state.live) return;
   updateLabels();
   updatePointers();
 
@@ -848,6 +889,7 @@ const frame = () => {
 
 const resize = () => {
   const w = window.innerWidth, h = window.innerHeight;
+  needsBackdrop = true;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -870,10 +912,10 @@ const boot = async () => {
     stage.add(landmarks.group);
     scenarioRoot = new THREE.Group();
     scenarioRoot.name = 'Scenarios';
+    scenarioRoot.visible = false;
     stage.add(scenarioRoot);
 
     resize();
-    layoutBackdrop();
     // daylight unless the user chose the night hologram before
     let saved = 'day';
     try { saved = localStorage.getItem('bay-look') || 'day'; } catch { /* storage unavailable */ }
@@ -893,37 +935,65 @@ const boot = async () => {
 };
 
 window.addEventListener('resize', resize);
-document.querySelectorAll('#scenarios ion-button').forEach((b) => b.addEventListener('click', () => { sfx.tap(); sfx.haptic(); setScenario(b.dataset.scenario); }));
+document.querySelectorAll('[data-scenario]').forEach(b => b.addEventListener('click', () => {
+  sfx.tap(); sfx.haptic(); releaseSticks(); setScenario(b.dataset.scenario);
+}));
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => {
+  sfx.tap(); selectViewpoint(b.dataset.view);
+}));
+$('#btn-recenter').addEventListener('click', () => { sfx.haptic(); recenter(); });
 $('#btn-time').addEventListener('click', () => { sfx.tap(); setStyle(state.style === 'holo' ? 'day' : 'holo', true); });
 $('#btn-capture').addEventListener('click', capture);
 $('#motion-fix').addEventListener('click', enableMotion);
-$('#btn-start-ar').addEventListener('click', async () => {
-  if (!viewpoints.length) return; // city still loading
-  sfx.unlock();
-  if (await startAR()) loader.done();
-});
+async function launch() {
+  const start = $('#btn-start-ar'), resume = $('#resume');
+  if (!viewpoints.length || start.disabled) return;
+  start.disabled = resume.disabled = true;
+  try {
+    sfx.unlock();
+    if (await startAR()) loader.done();
+  } finally {
+    start.disabled = resume.disabled = false;
+  }
+}
+$('#btn-start-ar').addEventListener('click', launch);
+$('#resume').addEventListener('click', launch);
 document.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 
-// settings sheet
+// Native dialogs contain keyboard focus and return it to the opener on dismissal.
+const tracking = () => { $('#motion-status').textContent = camAR.status(); };
+let trackingTimer;
+$('#btn-settings').addEventListener('click', () => {
+  releaseSticks();
+  sfx.hum(0);
+  tracking();
+  settings.showModal();
+  trackingTimer = setInterval(tracking, 700);
+});
+settings.addEventListener('close', () => clearInterval(trackingTimer));
+$('#close-settings').addEventListener('click', () => settings.close());
+$('#close-prompt').addEventListener('click', () => prompt.close());
+prompt.addEventListener('close', () => {
+  if (!state.live) $('#btn-start-ar').focus();
+  else if (!camAR.stream) $('#resume').focus();
+});
 $('#opt-sound').checked = !sfx.muted;
-$('#opt-sound').addEventListener('ionChange', (e) => sfx.setMuted(!e.detail.checked));
-$('#opt-night').addEventListener('ionChange', (e) => { if (e.detail.checked !== (state.style === 'holo')) setStyle(e.detail.checked ? 'holo' : 'day', true); });
-$('#opt-shadows').addEventListener('ionChange', (e) => {
-  state.shadows = e.detail.checked;
+$('#opt-sound').addEventListener('change', e => sfx.setMuted(!e.target.checked));
+$('#opt-night').addEventListener('change', e => setStyle(e.target.checked ? 'holo' : 'day', true));
+$('#opt-shadows').addEventListener('change', (e) => {
+  state.shadows = e.target.checked;
   sun.castShadow = state.shadows && state.style === 'day';
 });
-$('#opt-stats').addEventListener('ionChange', (e) => { $('#stats').hidden = !e.detail.checked; });
-// live readout of what is steering the view, so a tracking problem can be told apart at a glance
-setInterval(() => { const el = $('#motion-status'); if (el) el.textContent = camAR.status(); }, 700);
-$('#opt-recenter').addEventListener('click', () => { recenter(); sfx.haptic(); $('#settings').dismiss(); });
+$('#opt-stats').addEventListener('change', e => { $('#stats').hidden = !e.target.checked; });
+$('#opt-recenter').addEventListener('click', () => { recenter(); sfx.haptic(); settings.close(); });
 
 setupARGestures();
-setupSticks();
+const releaseSticks = setupSticks();
 $('#btn-view').addEventListener('click', () => { sfx.tap(); sfx.haptic(); state.scenario?.cycleView?.(); });
 boot();
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 
 // exposed for debugging from the console

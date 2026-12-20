@@ -1,6 +1,6 @@
 // One circuit for the phone, native app, race room and C3. The clock trial,
 // personal bests and event-room scores are independent of this game.
-import {crossing,racingTime} from './sprint.js';
+import {crossing,TimedLap,needsAlignment} from './sprint.js';
 
 export const raceProtocol=2;
 const start=Object.freeze({x:-610,y:112,z:-114});
@@ -76,7 +76,7 @@ function raceGuidance(player,race){
   else if(race.missed)hint='Missed gate. Turn back through the ring.';
   else if(player.elapsed<player.blockedUntil)hint='Path blocked. Climb or turn.';
   else if(player.elapsed<player.verticalUntil)hint=player.verticalHint;
-  else if(goal&&Math.cos(player.bearing(goal)-player.yaw)<.7)hint='Tap Line up to face the gate.';
+  else if(needsAlignment(player))hint='Tap Line up to face the gate.';
   return {mode,title:goal?'Gate '+(stage+1)+'/'+route.length+' · '+goal.name:'Finish',hint,progress:race.playerProgress};
 }
 
@@ -119,38 +119,74 @@ export const raceBots=Object.freeze([
   Object.freeze({name:'Echo',seat:2,lane:-21,offset:-14,cruise:.997,gentle:.98,corner:.09})
 ]);
 
-export class RivalRace {
-  constructor(player,makeFlight,gentle=false){
+export class RivalRace extends TimedLap {
+  constructor(player,makeFlight,options={}){
+    const {gentle=false,seed=0}=options;
+    super(options,route,gentle?{Gold:90,Silver:102,Bronze:120}:{Gold:56,Silver:63,Bronze:75});
     this.gentle=gentle;
     place(player,0);
-    this.previous={...player.p};
+    this.start(player.p,player.yaw);
+    this.previous=this.last;
     this.rivals=raceBots.map(profile=>{
       const flight=makeFlight();
       place(flight,profile.lane);
-      return {...profile,flight,previous:{...flight.p},progress:0,gap:0,
+      // Keep the grid fixed. Vary the line and braking slightly between
+      // heats, never in response to the display's frame rate.
+      const line=route.map((_,i)=>profile.offset+2.5*Math.sin(seed+profile.seat*7+i*2.4));
+      const corner=profile.corner*(1+.1*Math.cos(seed*1.3+profile.seat));
+      return {...profile,corner,line,flight,previous:{...flight.p},progress:0,gap:0,
         stick:{travel:{x:0,z:0},lift:0,yaw:0}};
     });
-    this.countdown=3;
     this.gap=this.playerProgress=0;
     this.rank=1;
     this.winner=null;
-    this.missed=false;
+    this.recoveryGate=null;
+    this.heat=null;
   }
-  racingTime(dt){return racingTime(this,dt)}
+  // Keep the race result final. A pilot who lost can still fly the rest
+  // of the circuit on the same clock to earn a medal and save a ghost.
+  continueLap(){
+    if(!this.winner||this.medal||!this.splits.length||this.heat)return false;
+    this.heat={winner:this.winner,time:this.time};
+    this.winner=null;
+    return true;
+  }
+  tip(){
+    const gate=i=>'Gate '+(i+1)+' · '+route[i].name;
+    if(this.recoveryGate!==null)return gate(this.recoveryGate)+' — line up before the ring to avoid a return trip.';
+    if(!this.splits.length)return 'Hold forward through the first ring. Tap Line up when the next gate is off to one side.';
+    const leg=(times,i)=>times[i]-(times[i-1]||0);
+    let cost=-Infinity,slowest=0;
+    this.splits.forEach((_,i)=>{
+      const target=this.personal?leg(this.personal.splits,i):route[i].leg/(this.gentle?42:68);
+      const lost=leg(this.splits,i)-target;
+      if(lost>cost){cost=lost;slowest=i}
+    });
+    if(this.personal&&cost>.01)return gate(slowest)+' took '+cost.toFixed(2)+' s longer than on your best lap. '+
+      (slowest?'Turn as you clear the previous ring.':'Hold full forward at the start.');
+    if(this.personal)return 'You kept pace with your best lap through all '+this.splits.length+' gates cleared.';
+    // A clean launch itself costs about a third of a second relative to
+    // a flying start. Avoid diagnosing that as a late takeoff.
+    if(this.medal&&cost<.5)return 'Clean lap. Race the green ghost of your best time on the next run.';
+    return gate(slowest)+' — '+(slowest?'start the turn as you clear gate '+slowest+'.':'hold full forward through the start.');
+  }
   steer(pilot,dt){
-    const {flight:b,stick,offset}=pilot;
+    const {flight:b,stick}=pilot,offset=pilot.line[b.stage];
     const gate=b.checkpoint;
     const s=Math.sin(gate.yaw),c=Math.cos(gate.yaw);
     const dx=gate.x+offset*c-9*s-b.p.x,dz=gate.z-offset*s-9*c-b.p.z;
     const range=Math.max(.001,Math.hypot(dx,dz));
     const delta=Math.atan2(-dx,-dz)-b.yaw;
     const headingError=Math.atan2(Math.sin(delta),Math.cos(delta));
-    // Ease off a little when ahead. Neither pilot can exceed full stick.
-    const advantage=Math.max(0,Math.min(1,(-pilot.gap-8)/100));
+    // Only adjust the rivals' throttle. A chasing pilot can brake later
+    // but never exceed full stick, skip a gate or move the player's drone.
+    const ahead=Math.max(0,Math.min(1,(-pilot.gap-6)/85));
+    const chase=Math.max(0,Math.min(1,(pilot.gap-12)/36));
     const bend=Math.min(1,Math.abs(headingError));
     const corner=b.stage<3?.075:pilot.corner;
     const cruise=b.stage<3?1:this.gentle?pilot.gentle:pilot.cruise;
-    const pace=cruise-.22*advantage-corner*bend-(b.stage===route.length-1?.045:0);
+    const target=cruise-corner*bend-(b.stage===route.length-1?.045:0);
+    const pace=target+(1-target)*chase-.27*ahead;
     stick.travel.x=dx/range*pace;
     stick.travel.z=dz/range*pace;
     stick.yaw=Math.max(-1,Math.min(1,-headingError*3.5));
@@ -160,13 +196,13 @@ export class RivalRace {
   advance(player,dt){
     const {previous,rivals}=this;
     const mine=crossing(previous,player.p,player.checkpoint);
-    if(mine===-1)this.missed=true;
+    if(mine===-1){this.missed=true;this.recoveryGate=player.stage}
     const last=route.length-1;
     let finish=mine!=null&&mine>=0&&player.stage===last?mine:Infinity;
     let leader=null,tied=false;
     // Collect all three intersections before committing any gate. A rival
     // crossing later in this step cannot score after the winning instant.
-    for(const pilot of rivals){
+    if(!this.heat)for(const pilot of rivals){
       this.steer(pilot,dt);
       const {flight}=pilot;
       const t=pilot.crossed=crossing(pilot.previous,flight.p,flight.checkpoint);
@@ -175,18 +211,18 @@ export class RivalRace {
       else if(t===finish)tied=true;
     }
     const fraction=Math.min(1,finish);
-    if(mine!=null&&mine>=0&&mine<=fraction){pass(player);this.missed=false}
+    if(mine!=null&&mine>=0&&mine<=fraction){this.split(this.time+dt*mine);pass(player)}
     if(finish<=1){
-      this.winner=tied?'draw':leader?'rival':'player';
-      this.winnerName=leader?.name;
+      this.winner=this.heat?.winner??(tied?'draw':leader?'rival':'player');
+      if(!this.heat)this.winnerName=leader?.name;
       stopAt(player.p,previous,fraction);
     }
-    player.elapsed+=dt*fraction;
+    this.capture(player,dt*fraction);
     const you=progress(player);
     this.playerProgress=you/length;
+    if(this.heat)return;
     this.rank=1;
     this.gap=Infinity;
-    Object.assign(previous,player.p);
     for(const pilot of rivals){
       const {flight,previous,crossed}=pilot;
       if(crossed!=null&&crossed>=0&&crossed<=fraction)pass(flight);

@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 const base=new URL(process.argv[2]||'http://127.0.0.1:8842');
 assert.ok(['localhost','127.0.0.1','[::1]'].includes(base.hostname));
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL||'chrome',
-  args:['--enable-unsafe-swiftshader','--mute-audio','--disable-renderer-backgrounding']});
+  args:['--enable-unsafe-swiftshader','--mute-audio','--disable-renderer-backgrounding',
+    '--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
 try{
   const context=await browser.newContext({...devices['iPhone 13'],deviceScaleFactor:2});
   const page=await context.newPage(),errors=[],network=[];
@@ -52,10 +53,20 @@ try{
   await page.waitForFunction(()=>document.getElementById('hangar').hidden);
   await page.goto(new URL('/ar/baylight.html?map=marina',base).href,{waitUntil:'domcontentloaded'});
   await page.waitForSelector('#practice:enabled',{timeout:45000,state:'attached'});
-  console.log('Offline map tour and Baylight are ready',offline,'network attempts',network);
-  assert.ok(network.includes('/ar/')&&network.includes('/ar/baylight.html'));
+  // First-ever Classic visit on this device, with no CDN or prior camera visit.
+  await page.goto(new URL('/ar/classic.html?scenario=pilot',base).href,{waitUntil:'domcontentloaded'});
+  await page.waitForSelector('#btn-start-ar:visible',{timeout:45000});
+  await page.locator('#btn-start-ar').tap();
+  await page.waitForSelector('#sticks:visible');
+  await page.locator('#btn-settings').tap();
+  await page.waitForSelector('#settings[open]');
+  await page.locator('#opt-night').check();
+  assert.ok(await page.locator('body.night').count(),'Classic settings work offline');
+  await page.locator('#close-settings').tap();
+  console.log('Offline map tour, Baylight and Classic AR are ready',offline,'network attempts',network);
+  assert.ok(network.includes('/ar/')&&network.includes('/ar/baylight.html')&&network.includes('/ar/classic.html'));
   assert.ok(!network.some(path=>path.startsWith('/ar/skyport/')||path.startsWith('/ar/data/')||
-    path.startsWith('/ar/baylight/')),'the offline shell should open without retrying every module and map');
+    path.startsWith('/ar/baylight/')||path.startsWith('/ar/js/')),'the offline shell should open without retrying every module and map');
   assert.deepEqual(errors,[]);
   await context.close();
 

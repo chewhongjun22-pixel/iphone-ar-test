@@ -1,4 +1,4 @@
-import {linkGames,Session,stored,validCode,newCode,copy} from '../js/session.js';
+import {linkGames,Session,stored,validCode,newCode,copy,shareInvite} from '../js/session.js';
 import {inviteQR} from '../skyport/invite.js';
 import {deployment} from './deploy.js';
 import {PROTOCOL,STEP,LAST,names,hands,state,denied,dispatch,step,cpu,replay,teamName} from './game.js';
@@ -10,6 +10,7 @@ import {initUI,showRules,roundTools,el,txt,show,icon,label,pressed,chime,notice}
 import {hand,teamList,overview,lobby,scoreboard,feed,showHighlights,outcome,compare,stamp,describeEvent} from './display.js';
 
 const compactRoster=matchMedia('(max-width:840px) and (orientation:portrait),(max-height:650px)');
+const touch=matchMedia('(pointer: coarse)');
 const watch=location.pathname.startsWith('/c3/');
 const params=new URLSearchParams(location.search);
 const native=params.get('app')==='ios';
@@ -24,12 +25,13 @@ function mapLink(path,code){
 const pilotURL=code=>mapLink('baylight.html',code);
 const boardURL=code=>mapLink('/c3/baylight',code);
 const lesson=[
-  'Send a squad to turn two beacons amber.',
+  'Send units to turn two beacons amber.',
   'Build towers to keep two beacons blue.'
 ];
 const sections=['intro','waiting','controls','watching','result','playback','participants','checks','feed','stopDemo','recover'];
 let game=state(map),phase='setup',snapshot,session,me,solo=false,team=0,focus=firstLane(map),seq=0,pending=false;
 let code=validCode(initialCode)?initialCode:'',simTimer,practiceVisibility,requested,alarm,focusTimer;
+let practicePaused=false;
 let observed=0,lastStart=0,lastCount=0,lastView='',panelPhase='',recap;
 let strip,record;
 initUI();
@@ -38,21 +40,53 @@ document.body.classList.toggle('watch',watch);
 if(watch)document.title='Baylight · Skyport C3';
 show('brand',watch);show('modes',watch);show('screen',watch);show('back',!watch);show('title',!watch);
 
-el('nickname').value=stored.get('baylight.alias')||'Pilot '+Math.floor(100+Math.random()*900);
+el('nickname').value=stored.get('baylight.alias');
 const draw=arena(el('field'),choose,send);
 const deploy=deployment(draw,play);
 draw.place=deploy.place;
 const mission=()=>isShow(game)?brief[team]:lesson[team];
 const mapChoices=[...document.querySelectorAll('#mapPicker [data-map]')];
+// A star means a win on this map, on this side, at this difficulty.
+// No room identity or player name is kept in persistent storage.
+const levels=[...el('difficulty').querySelectorAll('button')];
+const levelKey='skyport.baylight.level';
+const starKey=level=>'skyport.baylight.win.'+map+'.'+team+'.'+level;
+let difficulty='normal';
+const wins=new Set();
+try{
+  const saved=localStorage.getItem(levelKey);
+  if(levels.some(b=>b.dataset.level===saved))difficulty=saved;
+}catch{}
+function updateLevels(){
+  for(const button of levels){
+    const {level}=button.dataset,key=starKey(level);
+    try{if(localStorage.getItem(key)==='1')wins.add(key)}catch{}
+    const won=wins.has(key);
+    button.classList.toggle('won',won);
+    button.setAttribute('aria-pressed',String(difficulty===level));
+    button.setAttribute('aria-label',button.textContent+(won?' · Won as '+teamName(game,team)+' on '+maps[map].name:''));
+  }
+}
+for(const button of levels)button.onclick=()=>{
+  difficulty=button.dataset.level;
+  try{localStorage.setItem(levelKey,difficulty)}catch{}
+  updateLevels();
+};
+function deviceHints(){
+  el('motion').setAttribute('aria-label',maps[map].action+(touch.matches?'. Pinch to zoom.':'. Scroll to zoom.'));
+  el('walkPad').setAttribute('aria-label',touch.matches?'Drag to walk.':'Drag to walk or use the arrow keys.');
+}
+touch.addEventListener('change',deviceHints);
 function canChooseMap(){
   return phase==='setup'&&!code||phase==='lobby'&&(session?.host||!snapshot?.hosted&&me&&me.id===snapshot.captain);
 }
-let previousTitle='';
+let previousTitle='',previousWeather;
 function mapTitle(){
   const enabled=!!canChooseMap();
+  const weather=game.lanes[0].gusts||gusts;
   const key=map+'/'+enabled;
-  if(previousTitle===key)return;
-  previousTitle=key;
+  if(previousTitle===key&&previousWeather===weather)return;
+  previousTitle=key;previousWeather=weather;
   const festival=map==='marina';
   if(document.body.dataset.map!==map){
     document.body.dataset.map=map;
@@ -66,18 +100,14 @@ function mapTitle(){
     txt(document.querySelector('.points.def span'),festival?'Stage':'Defence');
     txt(document.querySelector('.points.atk small'),festival?'dimmed':'flipped');
     txt(document.querySelector('.points.def small'),festival?'lit':'held');
-    // Project the same weather intervals the server uses onto the clock.
-    el('elapsed').style.backgroundImage=festival?gusts.map(([a,b])=>
-      'linear-gradient(to right,transparent '+100*a/LAST+'%,#ffc170 '+100*a/LAST+'% '+100*b/LAST+'%,transparent '+100*b/LAST+'%)').join(','):'';
     for(const i of [0,1])txt(el('banks').children[i].querySelector('span'),teamName(game,i));
-    el('hand').setAttribute('aria-label',festival?'Send a piece or choose an effect and dock':'Drag to a path or tap to play on the selected beacon');
+    if(phase==='setup')updateLevels();
   }
-  if(phase==='setup'){
-    el('friends').classList.toggle('primary',!!code||festival);
-    el('practice').classList.toggle('primary',!code&&!festival);
-  }
+  // A rematch can have new weather even if the map has not changed.
+  el('elapsed').style.backgroundImage=festival?weather.map(([a,b])=>
+    'linear-gradient(to right,transparent '+100*a/LAST+'%,#ffc170 '+100*a/LAST+'% '+100*b/LAST+'%,transparent '+100*b/LAST+'%)').join(','):'';
   el('stage').setAttribute('aria-label',maps[map].name+', shared 3D map');
-  el('motion').setAttribute('aria-label',maps[map].action+'. Pinch or scroll to zoom.');
+  deviceHints();
   const button=el('mapTitle');
   button.disabled=!enabled;
   button.title=enabled?'Change map':'Room map';
@@ -119,7 +149,7 @@ function chooseTeam(t){
   team=t;
   pressed('attack',!t);pressed('defend',!!t);
   txt('mission',mission());
-  if(phase==='setup')render();
+  if(phase==='setup'){updateLevels();render()}
 }
 function urlRoom(value){
   code=value;
@@ -147,23 +177,23 @@ function urlRoom(value){
     }catch{node.replaceChildren()}
   }
 }
-function clearSession(leave=true){
+function clearSession(leave=true,seed){
   clearTimeout(focusTimer);clearInterval(simTimer);clearTimeout(requested);clearTimeout(alarm);
-  stopReview();practiceVisibility=null;
+  stopReview();practiceVisibility=null;practicePaused=false;
   record?.clear();
   session?.stop(leave);session=null;
   snapshot=me=undefined;panelPhase='';observed=lastCount=lastStart=seq=0;
   pending=solo=false;show('room',false);show('connection',false);
   hidePop();notice('');
-  projector(false);focus=firstLane(map);game=state(map);
+  projector(false);focus=firstLane(map);game=state(map,seed);
 }
 function setup(invite=''){
   clearSession();phase='setup';
   urlRoom(invite);
   chooseTeam(team);
   label('friends',code?'Join '+code:'Play together','people');
-  el('friends').classList.toggle('primary',!!code||isShow(game));
-  el('practice').classList.toggle('primary',!code&&!isShow(game));
+  el('friends').classList.toggle('primary',!!code);
+  el('practice').classList.toggle('primary',!code);
   if(code)el('roomInput').value=code;
 }
 function linkState(status){
@@ -218,40 +248,47 @@ function send(type,extra={}){
   return false;
 }
 function localMatch(t){
+  const seed=crypto.getRandomValues(new Uint16Array(1))[0];
   const selected=focus;
-  clearSession();focus=selected;solo=true;phase='countdown';urlRoom('');
+  clearSession(true,seed);focus=selected;solo=true;phase='countdown';urlRoom('');
   team=t;
-  const start=performance.now()+3000,seed=crypto.getRandomValues(new Uint16Array(1))[0];
+  const start=performance.now()+3000;
   const first={id:'me',name:'You',online:true,ready:true,team,focus};
-  const s={game,map,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
+  const s={game,map,difficulty,players:[first],heat:1,startAt:start,phase,captain:'me',auto:[team!==0,team!==1],orders:[],demo:false};
   function run(){
     const now=performance.now();
     if(now>=s.startAt){
       s.phase='playing';
       const target=Math.floor((now-s.startAt)/STEP);
       while(game.winner===null&&game.tick<target){
-        step(game);cpu(game,s.orders,1-team,seed);
+        step(game);cpu(game,s.orders,1-team,seed,s.difficulty);
       }
       if(game.winner!==null){
         s.phase='results';clearInterval(simTimer);
+        if(game.winner===team){
+          const key=starKey(s.difficulty);
+          wins.add(key);
+          try{localStorage.setItem(key,'1')}catch{}
+        }
       }
     }
     receive(s,'me');
   }
-  // A call or a trip to the app switcher must not cost a practice round.
-  // Multiplayer always stays on the room clock.
+  // A call, the app switcher and reading the rules can overlap. Resume
+  // only after all three clear. Multiplayer stays on the room clock.
   let hiddenAt;
-  practiceVisibility=hidden=>{
+  practiceVisibility=()=>{
     if(s.phase==='results')return;
+    const hidden=document.hidden||el('rules').open||el('confirm').open;
     if(hidden&&hiddenAt===undefined){
-      hiddenAt=performance.now();clearInterval(simTimer);
+      hiddenAt=performance.now();clearInterval(simTimer);practicePaused=true;render();
     }else if(!hidden&&hiddenAt!==undefined){
       s.startAt+=performance.now()-hiddenAt;
-      lastStart=s.startAt;hiddenAt=undefined;
+      lastStart=s.startAt;hiddenAt=undefined;practicePaused=false;
       simTimer=setInterval(run,STEP);run();
     }
   };
-  simTimer=setInterval(run,STEP);run();practiceVisibility(document.hidden);
+  simTimer=setInterval(run,STEP);run();practiceVisibility();
 }
 function host(){
   return solo||session?.host||!!me&&snapshot?.captain===me.id;
@@ -422,7 +459,7 @@ function render(){
   }
   if(waiting)lobby(snapshot,me,owner);
   if(!el('score').hidden)scoreboard(game,playing,!!recap,results);
-  const canPlay=playing&&me&&!pending&&(solo||session?.connected);
+  const canPlay=playing&&me&&!pending&&!practicePaused&&(solo||session?.connected);
   if(!el('controls').hidden)hand(game,focus,me,!canPlay);
   deploy.update(canPlay?{game,me}:null);
   if(!el('participants').hidden)teamList(snapshot,game,me?.id,!!recap);
@@ -449,7 +486,7 @@ function render(){
     dots.hidden=!crews.length;
   });
   const shared=!recap&&!solo&&!!snapshot&&phase!=='results';
-  draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,!!recap&&!recap.running,{
+  draw(game,recap?'playing':phase,focus,me&&!recap||phase==='setup'?team:-1,practicePaused||!!recap&&!recap.running,{
     map,
     key:shared?code+'/'+snapshot.heat:recap?'review':solo?'practice':phase,
     id:me?.id||'watch',write:shared&&(!!me||!!session?.host),publish:shared&&!!me&&session?.connected,
@@ -464,7 +501,7 @@ function stopReview(){
 function scrubTo(t){
   if(!recap)return;
   const tick=Math.max(0,Math.min(Math.round(t),snapshot.game.tick));
-  const previous=snapshot.orders?replay(snapshot.orders,tick,null,map):record?.at(tick*STEP);
+  const previous=snapshot.orders?replay(snapshot.orders,tick,null,map,snapshot.game.lanes[0].gusts):record?.at(tick*STEP);
   if(!previous)return;
   game=previous;
   el('scrub').value=game.tick;txt('cursor',stamp(game.tick));
@@ -524,20 +561,31 @@ function openLobby(value=''){
   show('nameLabel',!watch);show('privacy',!watch);
   txt('lobbyTitle',watch?'Watch a room':'Play as '+teamName(game,team));
   txt('join',watch?'Watch room':'Join room');
-  txt('joinInfo',watch?'Use a room code from a player or start a new room.':'Up to five players. Each side shares its charge.');
+  lobbyHint();
   el('join').disabled=!validCode(value);
   el('lobby').showModal();
-  if(watch||!value)el('roomInput').focus();else el('nickname').select();
+  if(watch||!value&&el('nickname').value)el('roomInput').focus();else{el('nickname').focus();el('nickname').select()}
 }
+function lobbyHint(){
+  const value=el('roomInput').value;
+  txt('joinInfo',value&&!validCode(value)?'Enter all six letters or numbers to join a room.':
+    watch?'Use a room code from a player or start a new room.':'Up to five players. Each side shares its charge.');
+}
+el('nickname').oninput=lobbyHint;
 el('roomInput').oninput=e=>{
   const field=e.target;
   field.value=field.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
   el('join').disabled=!validCode(field.value);
+  lobbyHint();
 };
 el('lobby').addEventListener('keydown',e=>{
   if(e.key==='Enter'&&e.target.matches('input,select')){
     e.preventDefault();
-    if(!el('join').disabled)el('join').click();else el('roomInput').focus();
+    if(!el('join').disabled)el('join').click();
+    else{
+      txt('joinInfo','Enter a six-character code to join, or create a room.');
+      el('roomInput').focus();
+    }
   }
 });
 function commit(create){
@@ -550,12 +598,21 @@ function commit(create){
 }
 function invite(){
   if(!code||phase==='error'||phase==='connecting')return openLobby();
-  label('copy','Copy player link','copy');
+  const share=typeof navigator.share==='function';
+  show('sendInvite',share);
+  el('sendInvite').classList.toggle('primary',share);
+  el('copy').classList.toggle('primary',!share);
+  label('copy','Copy link','copy');
   el('invite').showModal();
 }
+el('sendInvite').onclick=async()=>{
+  const status=await shareInvite(el('url').value,'Join Baylight · '+code);
+  if(status==='copied')label('copy','Copied','copy');
+  else if(status==='failed'){el('url').select();label('copy','Copy manually','copy')}
+};
 el('copy').onclick=async()=>{
   if(await copy(el('url').value))label('copy','Copied','copy');
-  else{el('url').select();label('copy','Select and copy the link','copy')}
+  else{el('url').select();label('copy','Copy manually','copy')}
 };
 el('url').onclick=e=>e.target.select();
 el('share').onclick=el('room').onclick=invite;
@@ -599,9 +656,16 @@ el('back').onclick=()=>{
   txt('leaveTitle',phase==='lobby'?'Leave this room?':'Leave this round?');
   txt('leaving',solo?'This practice round will end.':phase==='lobby'?'You can join again with the room code.':
     'Your team will continue. A CPU takes over if your side is empty.');
-  el('confirm').showModal();
+  el('confirm').showModal();practiceVisibility?.();
 };
 el('leave').onclick=()=>{el('confirm').close();setup()};
+el('help').addEventListener('click',()=>{
+  const active=phase==='countdown'||phase==='playing';
+  show('rulesClock',active);
+  if(active)txt('rulesClock',solo?'Practice paused':'Your room is still playing');
+  practiceVisibility?.();
+});
+for(const id of ['rules','confirm'])el(id).addEventListener('close',()=>practiceVisibility?.());
 document.addEventListener('keydown',e=>{
   if(deploy.active||e.repeat||e.altKey||e.metaKey||e.ctrlKey||document.querySelector('dialog[open]')||e.target.matches('input,select'))return;
   const key=e.key.toLowerCase();
@@ -615,7 +679,7 @@ document.addEventListener('keydown',e=>{
   if(slot!==-1)deploy.select(slot,true);
 });
 document.addEventListener('visibilitychange',()=>{
-  if(solo)return practiceVisibility?.(document.hidden);
+  if(solo)return practiceVisibility?.();
   if(document.hidden&&me?.ready&&session?.connected&&(phase==='lobby'||phase==='countdown'))
     send('ready',{ready:false});
 });

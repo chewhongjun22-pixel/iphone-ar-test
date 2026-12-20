@@ -112,7 +112,7 @@ export class BayHistory {
     const g=s.game,ms=g.tick*this.step,final=s.phase==='results';
     if(final&&s.orders&&!this.complete){
       this.seen.clear();
-      this.replay(s.orders,g.tick,e=>this.seen.set(e.id,e),s.map);
+      this.replay(s.orders,g.tick,e=>this.seen.set(e.id,e),s.map,g.lanes[0].gusts);
       this.complete=true;
       this.frames=[];this.times=[];
     }

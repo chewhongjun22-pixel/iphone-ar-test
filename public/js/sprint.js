@@ -44,6 +44,11 @@ export function racingTime(timer,dt){
   return dt-waiting<1e-10?0:dt-waiting;
 }
 
+const alignmentLimit=Math.cos(20*Math.PI/180);
+export function needsAlignment(flight){
+  return !!flight.goal&&!flight.align&&Math.cos(flight.bearing(flight.goal)-flight.yaw)<alignmentLimit;
+}
+
 const HZ=8, MAX_SECONDS=600, MAX_CHARS=200000;
 const mix=(a,b,t)=>a+(b-a)*t;
 const angle=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
@@ -56,15 +61,15 @@ function sample(a,b,yaw,fraction) {
   ];
 }
 
-// Record format 1 is specific to this route and these 8 Hz samples. Accept
-// only bounded, ordered data from the same control preset. A very slow lap
+// The two circuits use separate storage keys, gate counts and time targets.
+// Accept only bounded, ordered data from the same preset. A very slow lap
 // keeps its time and gate splits, with no partial ghost on the next run.
-function readBest(raw,preset) {
+function readBest(raw,preset,gates) {
   if(typeof raw!=='string'||raw.length>MAX_CHARS) return null;
   let r;
   try { r=JSON.parse(raw); } catch { return null; }
   if(r?.version!==1 || r.preset!==preset || !Array.isArray(r.splits) ||
-      r.splits.length!==route.length || !r.splits.every((t,i)=>
+      r.splits.length!==gates || !r.splits.every((t,i)=>
         Number.isFinite(t) && t>(i?r.splits[i-1]:0))) return null;
   const duration=r.splits.at(-1);
   const expected=duration>MAX_SECONDS?0:Math.ceil(duration*HZ)+1;
@@ -76,13 +81,13 @@ function readBest(raw,preset) {
   return r;
 }
 
-export class Sprint {
-  constructor({gentle,ghost}={}) {
-    this.route=route;
+export class TimedLap {
+  constructor({gentle,ghost},course,targets) {
+    this.route=course;
     this.preset=gentle?'gentle':'standard';
-    this.targets=gentle ? {Gold:89,Silver:105,Bronze:138} : {Gold:55,Silver:65,Bronze:85};
-    this.previous=readBest(ghost,this.preset);
-    this.best=this.previous?.splits.at(-1)??null;
+    this.targets=targets;
+    this.personal=readBest(ghost,this.preset,course.length);
+    this.best=this.personal?.splits.at(-1)??null;
     this.countdown=3;
     this.time=0;
     this.splits=[];
@@ -97,40 +102,30 @@ export class Sprint {
   racingTime(dt) {
     return racingTime(this,dt);
   }
-  advance(flight,dt) {
-    const {p,yaw,stage,checkpoint:gate}=flight;
-    const portion=crossing(this.last,p,gate);
-    if(portion===-1) this.missed=true;
-    if(portion!==null && portion>=0) {
-      const split=this.time+portion*dt;
-      this.splits.push(split);
-      if(this.previous) this.delta=split-this.previous.splits[stage];
-      this.missed=false;
-      flight.points+=gate.points;
-      flight.checkpoint=route[++flight.stage];
-      if(flight.complete) {
-        this.medal=Object.keys(this.targets).find(m=>split<=this.targets[m])||'Finisher';
-        // Stop the clock and the airframe together at the finish plane.
-        for(const key of ['x','y','z']) p[key]=mix(this.last[key],p[key],portion);
-        flight.yaw=angle(this.last.yaw,yaw,portion);
-        dt*=portion;
-      }
-    }
+  split(time) {
+    if(this.personal)this.delta=time-this.personal.splits[this.splits.length];
+    this.splits.push(time);
+    this.missed=false;
+    if(this.splits.length===this.route.length)
+      this.medal=Object.keys(this.targets).find(m=>time<=this.targets[m])||'Finisher';
+  }
+  capture(flight,dt) {
+    const {p}=flight;
     const end=this.time+dt;
     if(end>MAX_SECONDS) this.samples.length=0;
     else {
       // Flight integrates in steps shorter than 1/HZ. Interpolate at fixed
       // sample times so replay speed does not depend on the display rate.
       const next=this.samples.length/HZ;
-      if(next<=end) this.samples.push(sample(this.last,p,flight.yaw,(next-this.time)/dt));
-      if(flight.complete && end>(this.samples.length-1)/HZ)
+      if(dt>0&&next<=end) this.samples.push(sample(this.last,p,flight.yaw,(next-this.time)/dt));
+      if(this.medal && end>(this.samples.length-1)/HZ)
         this.samples.push(sample(this.last,p,flight.yaw,1));
     }
     this.time=flight.elapsed=end;
     Object.assign(this.last,p,{yaw:flight.yaw});
   }
   ghost(time=this.time) {
-    const samples=this.previous?.samples;
+    const samples=this.personal?.samples;
     if(!samples?.length || !Number.isFinite(time) || time<0 || time>this.best) return null;
     const i=Math.min(Math.floor(time*HZ),samples.length-2);
     const a=samples[i], b=samples[i+1];
@@ -142,6 +137,29 @@ export class Sprint {
     if(!this.medal || (this.best!==null && this.time>=this.best)) return null;
     return JSON.stringify({version:1,preset:this.preset,splits:this.splits,samples:this.samples});
   }
+}
+
+export class Sprint extends TimedLap {
+  constructor(options={}) {
+    super(options,route,options.gentle ? {Gold:89,Silver:105,Bronze:138} : {Gold:55,Silver:65,Bronze:85});
+  }
+  advance(flight,dt) {
+    const {p,yaw,checkpoint:gate}=flight;
+    const portion=crossing(this.last,p,gate);
+    if(portion===-1) this.missed=true;
+    if(portion!==null && portion>=0) {
+      this.split(this.time+portion*dt);
+      flight.points+=gate.points;
+      flight.checkpoint=route[++flight.stage];
+      if(flight.complete) {
+        // Stop the clock and the airframe together at the finish plane.
+        for(const key of ['x','y','z']) p[key]=mix(this.last[key],p[key],portion);
+        flight.yaw=angle(this.last.yaw,yaw,portion);
+        dt*=portion;
+      }
+    }
+    this.capture(flight,dt);
+  }
   guidance(flight) {
     const {stage,goal,elapsed,blockedUntil}=flight;
     const mode='Bay Sprint · '+Math.min(stage+1,route.length)+' / '+route.length;
@@ -152,7 +170,7 @@ export class Sprint {
     else if(elapsed<blockedUntil) hint='Path blocked · climb or turn';
     else if(this.missed) hint='Missed it? Face the gate and fly back through.';
     else if(stage===0) hint='Fly through the ring. No need to brake.';
-    else if(Math.cos(flight.bearing(goal)-flight.yaw)<.7) hint='Use Face goal to line up the next ring.';
+    else if(needsAlignment(flight)) hint='Tap Line up to face the next ring.';
     return {mode,title,hint,progress:stage/route.length};
   }
 }

@@ -9,6 +9,7 @@ const viewports=()=>matchMedia('(min-width:900px) and (min-height:670px)');
 export function raceTimeline(parent,gates,colors,inspect,exit){
   let series;
   const display=timeline(parent,{
+    expandLive:false,
     seek(ms,event){inspect(frameIndex(series.samples,ms),event?.pilot)},
     exit
   });
@@ -22,7 +23,7 @@ export function raceTimeline(parent,gates,colors,inspect,exit){
   };
 }
 
-export function timeline(parent,{seek,exit}){
+export function timeline(parent,{seek,exit,expandLive=true}){
   const root=document.createElement('section');
   root.className='timeline';root.setAttribute('aria-label','Timeline');
   // Only static markup goes through innerHTML. Names, events and all other
@@ -77,7 +78,7 @@ export function timeline(parent,{seek,exit}){
     if(!open){close();drag=null}
     schedule();
   }
-  function adapt(){expand(choice??(wide.matches&&!!(data?.live||data?.final)))}
+  function adapt(){expand(choice??(wide.matches&&!!(expandLive&&data?.live||data?.final)))}
   fold.onclick=()=>{choice=!open;adapt()};
   wide.onchange=()=>{choice=undefined;adapt()};
   function schedule(){
@@ -132,7 +133,8 @@ export function timeline(parent,{seek,exit}){
         glyph.className=shape;row.append(glyph,name);nodes.push(row);
       }
       nodes.push(text('p','Grey bars show the number of '+(data.unit==='frames'?'recorded map frames':'events')+' in each interval.'));
-      nodes.push(text('p','Tap a mark or drag the timeline to review the map. Use the arrow keys for one-second steps.'));
+      const keys=matchMedia('(pointer:coarse)').matches?'':' Use the arrow keys for one-second steps.';
+      nodes.push(text('p','Tap a mark or drag the timeline to review the map.'+keys));
     }else{
       heading.textContent=group?'Events at '+stamp(group[0].at,1)+
         (group.at(-1).at===group[0].at?'':' – '+stamp(group.at(-1).at,1)):'Events · '+selected.length;

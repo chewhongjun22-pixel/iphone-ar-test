@@ -141,7 +141,7 @@
       <div class="stick" id="right" aria-label="Move"><i></i><b>Move</b><small>W A S D</small></div>
     </div>
     <div class="bottom">
-      <button id="face" title="Turn to destination (F)"><svg><use href="#align"/></svg>Face goal</button>
+      <button id="face" title="Line up (F)"><svg><use href="#align"/></svg>Line up</button>
       <div class="metrics">
         <span><b id="speed">0</b>km/h</span>
         <span><b id="alt">125</b>m alt</span>
@@ -151,7 +151,7 @@
     <div id="hint">Use the sticks or keyboard. Release to hover.</div>
     <div class="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
   </section>
-  <dialog id="complete">
+  <dialog id="complete" aria-labelledby="result" aria-describedby="summary">
     <p class="eyebrow">MISSION COMPLETE</p>
     <h2 id="result"></h2>
     <p id="summary"></p>

@@ -1,22 +1,49 @@
-import {Session,validCode,newCode,stored,boardURL,inviteURL,copy,clock,place} from './session.js';
+import {Session,validCode,newCode,stored,boardURL,inviteURL,copy,shareInvite,clock,place} from './session.js';
 import {raceColors,raceGates,raceProtocol} from '../skyport/race.js';
+import {inviteQR} from '../skyport/invite.js';
 
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el.textContent!==value)el.textContent=value};
 const code=new URLSearchParams(location.search).get('room')?.toUpperCase();
 const form=$('roomForm'),setup=$('roomSetup'),nameField=$('racerName'),codeField=$('racerRoom');
-let name=stored.get('name')||'Pilot '+(100+Math.floor(Math.random()*900));
-let room=validCode(code)?{code,create:false}:null;
+// Only the nickname follows an invite into a new tab. Seat tokens stay per-tab.
+let name=stored.get('name');
+try{name||=localStorage.getItem('bay-race.name')||''}catch{}
+let room=validCode(code)&&stored.get('pilot.'+code)?{code,create:false}:null;
+let pending=code!=null&&!room;
 let leaving=null;
 
+// Reclaim an existing seat while the city loads on a slow reload. A new
+// invitation never opens a socket here. No controls or ready check are
+// sent until the pilot launches. Stop holding the socket in the hangar.
+let returning,returnTimer;
+function releaseReturn(){
+  clearTimeout(returnTimer);
+  returning?.stop(false);
+  returning=null;
+}
+const params=new URLSearchParams(location.search);
+if(room&&(params.get('mission')||'race')==='race'&&!params.has('tour')&&
+   window.performance?.getEntriesByType?.('navigation')[0]?.type==='reload'){
+  returning=new Session({code,role:'pilot',v:raceProtocol,name,onState(){},onError:releaseReturn});
+  returnTimer=setTimeout(releaseReturn,35000);
+  window.addEventListener('pagehide',releaseReturn,{once:true});
+}
+
 function select(id){
+  if(id!=='race')releaseReturn();
   $('raceWith').hidden=id!=='race';
   $('missionHint').hidden=id==='race';
   text('partyName',room?'Room '+room.code:'2 AI rivals · '+raceGates.length+' gates');
   text('friends',room?'Edit pilot':'Race friends');
   $('friends').setAttribute('aria-label',room?'Edit pilot '+name+' or play solo':'Race friends in a room for up to five pilots');
+  if(id==='race'&&pending){
+    pending=false;
+    openSetup(code);
+  }
 }
 function remember(value){
+  if(value?.code!==returning?.code||value?.create)releaseReturn();
   room=value;
   const url=new URL(location.href);
   url.searchParams.set('mission','race');
@@ -27,46 +54,149 @@ function remember(value){
   setup.close();
   $('launch').focus();
 }
-$('friends').onclick=()=>{
-  nameField.value=name;
-  codeField.value=room?.code||'';
-  codeField.required=true;
+function fieldError(field,message=''){
+  text(field.id+'Error',message);
+  if(message)field.setAttribute('aria-invalid','true');
+  else field.removeAttribute('aria-invalid');
+}
+function openSetup(invite){
+  const invited=invite!=null;
+  text('roomTitle',invited?'Join a race':'Race friends');
+  nameField.value=name||(invited?'':'Pilot '+(100+Math.floor(Math.random()*900)));
+  codeField.value=invited?(validCode(invite)?invite:''):room?.code||'';
+  fieldError(nameField);
+  fieldError(codeField,invited&&!validCode(invite)?'This invite needs a 6-character room code.':'');
+  $('roomCancel').onclick=()=>invited?remember(null):setup.close();
   setup.showModal();
-  (room?nameField:codeField).select();
-};
-$('roomCancel').onclick=()=>setup.close();
+  const field=codeField.value?nameField:codeField;
+  field.focus();field.select();
+}
+$('friends').onclick=()=>openSetup();
+setup.oncancel=e=>{e.preventDefault();$('roomCancel').click()};
 $('soloRace').onclick=()=>remember(null);
-nameField.oninput=()=>nameField.setCustomValidity('');
-codeField.oninput=()=>{codeField.value=codeField.value.toUpperCase().replace(/[^A-Z0-9]/g,'')};
+nameField.oninput=()=>fieldError(nameField);
+codeField.oninput=()=>{
+  codeField.value=codeField.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  fieldError(codeField);
+};
 function choose(create){
-  if(!/[\p{L}\p{N}]/u.test(nameField.value)){
-    nameField.setCustomValidity('Use at least one letter or number.');nameField.reportValidity();return;
-  }
-  name=nameField.value.trim();stored.set('name',name);
+  const pilot=nameField.value.normalize('NFKC').trim().replace(/\s+/g,' ');
   const next=create?newCode():codeField.value.toUpperCase();
+  const nameError=!pilot?'Enter a pilot name.':!/[\p{L}\p{N}]/u.test(pilot)?'Use at least one letter or number.':
+    !/^[\p{L}\p{M}\p{N} ._-]+$/u.test(pilot)?'Use letters, numbers, spaces, dots, dashes or underscores.':
+    [...pilot].length>16?'Use up to 16 characters.':'';
+  const codeError=!next?'Enter a room code or choose Create room.':!validCode(next)?'Use 6 letters or numbers.':'';
+  fieldError(nameField,nameError);fieldError(codeField,codeError);
+  if(nameError||codeError){
+    (nameError?nameField:codeField).focus();
+    return;
+  }
+  name=pilot;stored.set('name',name);
+  try{localStorage.setItem('bay-race.name',name)}catch{}
   remember({code:next,create:create||!!(room?.create&&room.code===next)});
 }
 form.onsubmit=e=>{e.preventDefault();choose(false)};
 $('newRoom').onclick=()=>choose(true);
 $('leaveRace').onclick=()=>leaving?.();
 
+function roomInvites(code){
+  const url=inviteURL(code),panel=$('gridInvites'),qr=$('raceQR'),link=$('raceInviteURL'),image=$('raceQRImage');
+  let timer,request=0;
+  link.value=url;
+  link.onclick=()=>link.select();
+  // Keep Escape and typing shortcuts inside the dialog, away from flight controls.
+  qr.onkeydown=e=>e.stopPropagation();
+  $('closeRaceQR').onclick=()=>qr.close();
+  function showQR(manual=false){
+    if(panel.hidden)return;
+    if(!image.firstChild){
+      try{
+        const canvas=inviteQR(url);
+        canvas.setAttribute('role','img');
+        canvas.setAttribute('aria-label','QR code to join race '+code);
+        image.append(canvas);
+      }catch{} // Long hostnames may exceed the local QR encoder's capacity.
+    }
+    text('raceQRTitle',image.firstChild?'Scan to join':'Join by link');
+    text('raceQRNote',manual?'Select and copy the link, or share room code '+code+'.':
+      image.firstChild?'Room '+code:'QR unavailable. Share the link or room code '+code+'.');
+    qr.showModal();
+    if(manual){link.focus();link.select()}
+  }
+  async function sendInvite(copyOnly){
+    const id=++request;
+    clearTimeout(timer);text('raceInviteStatus','');
+    const result=copyOnly?(await copy(url)?'copied':'failed'):await shareInvite(url,'Join my Skyport race · '+code);
+    // A share sheet or clipboard permission can outlive this lobby.
+    if(id!==request||panel.hidden)return;
+    if(result==='failed'){showQR(true);return}
+    if(result==='cancelled')return;
+    text('raceInviteStatus',result==='shared'?'Invite shared':'Link copied');
+    timer=setTimeout(()=>text('raceInviteStatus',''),2400);
+  }
+  $('shareRace').onclick=()=>sendInvite(false);
+  $('copyRace').onclick=()=>sendInvite(true);
+  $('showRaceQR').onclick=()=>showQR();
+  return visible=>{
+    if(!visible){
+      request++;clearTimeout(timer);text('raceInviteStatus','');
+      if(qr.open)qr.close();
+      image.replaceChildren();
+    }
+    panel.hidden=!visible;
+  };
+}
+
+// The server already sends the field in rank order. Keep one row per
+// position and update its contents in place as the pilots trade places.
+function raceStandings(){
+  const list=document.createElement('ol'),rows=[];
+  list.className='liveStandings';
+  $('raceTrack').append(list);
+  function makeRow(){
+    const row=document.createElement('li'),rank=document.createElement('span'),label=document.createElement('bdi');
+    const track=document.createElement('span'),line=document.createElement('i'),gates=document.createElement('span');
+    track.className='liveTrack';
+    track.setAttribute('role','progressbar');
+    track.append(line);row.append(rank,label,track,gates);list.append(row);
+    return {row,rank,label,track,line,gates};
+  }
+  function update(players,id){
+    while(rows.length>players.length)rows.pop().row.remove();
+    players.forEach((p,i)=>{
+      const r=rows[i]??=makeRow();
+      if(r.pilot!==p.id){
+        r.pilot=p.id;
+        r.row.style.setProperty('--pilot',raceColors[p.seat]);
+        r.label.textContent=(p.id===id?'You · ':'')+p.name;
+        r.track.setAttribute('aria-label',r.label.textContent);
+      }
+      const rank=String(p.rank||'–');
+      const gates=p.dnf?'DNF':p.finish!=null?'Done':!p.online?'Offline':p.gate+'/'+raceGates.length;
+      if(r.rank.textContent!==rank)r.rank.textContent=rank;
+      if(r.gates.textContent!==gates)r.gates.textContent=gates;
+      if(r.progress!==p.progress){
+        r.progress=p.progress;
+        r.line.style.transform='scaleX('+p.progress+')';
+        r.track.setAttribute('aria-valuenow',String(Math.round(p.progress*100)));
+      }
+    });
+  }
+  return {update,remove:()=>list.remove()};
+}
+
 const clamp=n=>Math.max(-1,Math.min(1,n));
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function begin(flight,gentle,leave,flash){
-  const hud=$('hud'),grid=$('gridRoom'),action=$('gridAction'),invite=$('shareRace');
-  const roomCode=room.code;
-  let status='connecting',me,state,session,lastInput=-Infinity,seq=0,align=false,stamp=0,inviteTimer;
+  const hud=$('hud'),grid=$('gridRoom'),action=$('gridAction');
+  const roomCode=room.code,invites=roomInvites(roomCode),standings=raceStandings();
+  let status='connecting',me,state,session,lastInput=-Infinity,seq=0,align=false,stamp=0;
   let fresh=true,lastCard='',lastGate=0,heat=0;
   leaving=leave;
   hud.classList.add('online');
-  text('modeNote','Switching to Map tour leaves this race.');
+  text('modeNote','Switching games leaves this race.');
   text('gridTitle',roomCode);
   $('watchRace').href=boardURL(roomCode);
-  invite.onclick=async()=>{
-    const ok=await copy(inviteURL(roomCode));
-    text('shareRace',ok?'Copied':'Code '+roomCode);
-    clearTimeout(inviteTimer);inviteTimer=setTimeout(()=>text('shareRace','Copy invite'),2000);
-  };
   function show(on){
     grid.hidden=!on;
     hud.classList.toggle('inGrid',on);
@@ -81,6 +211,7 @@ function begin(flight,gentle,leave,flash){
       done&&!end?state.players.map(p=>p.id).join('-'):''].join('.');
     if(lastCard===card)return;
     lastCard=card;
+    invites(waiting&&status==='live');
     show(waiting||done||end);
     if(grid.hidden)return;
     const tied=me.finish!=null&&state.players.some(p=>p.id!==me.id&&p.finish===me.finish);
@@ -118,12 +249,12 @@ function begin(flight,gentle,leave,flash){
     if(s!=='live'){
       if(!state){
         show(true);text('gridLabel','Race room');text('gridNote',s==='retry'?'Reconnecting…':'Connecting to the room…');
-        action.hidden=true;invite.hidden=true;$('gridPilots').replaceChildren();
+        action.hidden=true;invites(false);$('gridPilots').replaceChildren();
       }else if(grid.hidden){
         text('networkNote','Reconnecting · controls held');$('networkNote').hidden=false;
       }
     }else{
-      fresh=true;invite.hidden=false;$('networkNote').hidden=true;
+      fresh=true;$('networkNote').hidden=true;
       room.create=false;
     }
     paint();
@@ -138,13 +269,8 @@ function begin(flight,gentle,leave,flash){
     flight.race.playerProgress=me.progress;
     flight.race.missed=me.missed;
     flight.race.position=place(me.rank)+' / '+state.players.length;
-    flight.race.rivalProgress=flight.peers[0]?.progress||0;
-    if(fresh||flight.race.leader!==flight.peers[0]?.id){
-      flight.race.color=raceColors[me.seat];
-      flight.race.leader=flight.peers[0]?.id;
-      $('yourLine').style.backgroundColor=flight.race.color;
-      $('kiteLine').style.backgroundColor=raceColors[flight.peers[0]?.seat]||'';
-    }
+    flight.race.color=raceColors[me.seat];
+    if(state.phase==='countdown'||state.phase==='racing')standings.update(state.players,me.id);
     flight.stage=me.gate;flight.checkpoint=flight.route[me.gate];flight.points=me.gate*100;
     if(me.gate>lastGate&&!fresh)flight.race.chime=me.gate;
     lastGate=me.gate;
@@ -154,10 +280,20 @@ function begin(flight,gentle,leave,flash){
     if(!fatal){if(grid.hidden)flash(message,3000);else text('gridNote',message);return}
     status='closed';show(true);
     text('gridLabel','Unable to join');text('gridTitle',roomCode);text('gridNote',message);
-    action.hidden=false;action.disabled=false;invite.hidden=true;
+    action.hidden=false;action.disabled=false;invites(false);
     text('gridAction','Edit room');action.onclick=()=>{leave();$('friends').click()};
   }
-  session=new Session({code:roomCode,role:'pilot',v:raceProtocol,create:room.create,name,gentle,onState:sync,onLink:link,onError:error});
+  const handlers={onState:sync,onLink:link,onError:error};
+  if(returning){
+    clearTimeout(returnTimer);
+    session=returning;
+    returning=null;
+    Object.assign(session,handlers);
+    link(session.status);
+    if(session.connected&&session.state)sync(session.state,session);
+  }else{
+    session=new Session({code:roomCode,role:'pilot',v:raceProtocol,create:room.create,name,gentle,...handlers});
+  }
   function send(stick){
     const {forward,strafe,yaw,lift,travel}=stick;
     const sent=session.send({type:'input',heat,seq:++seq,forward:clamp(forward),strafe:clamp(strafe),
@@ -173,12 +309,14 @@ function begin(flight,gentle,leave,flash){
   function background(){if(document.hidden)standBy()}
   document.addEventListener('visibilitychange',background);
   return {
+    get active(){
+      return status!=='closed'&&(state?.phase==='countdown'||state?.phase==='racing')&&me.finish==null&&!me.dnf;
+    },
     standBy,
     align(){align=true},
     leave(){
       document.removeEventListener('visibilitychange',background);
-      session.stop();clearTimeout(inviteTimer);text('shareRace','Copy invite');
-      $('yourLine').style.backgroundColor=$('kiteLine').style.backgroundColor='';
+      status='closed';session.stop();invites(false);standings.remove();
       show(false);hud.classList.remove('online');leaving=null;$('networkNote').hidden=true;
       text('modeNote','Switching games starts a new round.');
     },
@@ -215,4 +353,4 @@ function begin(flight,gentle,leave,flash){
     }
   };
 }
-window.skyportRooms={select,begin,get enabled(){return !!room}};
+window.skyportRooms={select,begin,get enabled(){return !!room||pending}};

@@ -212,18 +212,14 @@ test('rate-limit keys group one IPv6 network and keep IPv4 addresses apart',()=>
   for(const odd of [undefined,null,'',42])assert.equal(clientKey(odd),'local');
 });
 
-test('only Classic AR may reach the pinned Ionic files on the CDN',async()=>{
+test('all game pages and the offline worker keep scripts, styles and connections local',async()=>{
   const env={ASSETS:{fetch:async()=>new Response('ok',{headers:{'Content-Type':'text/html'}})}};
   const policy=async path=>(await worker.fetch(new Request('https://skyport.invalid'+path),env))
     .headers.get('Content-Security-Policy');
-  const pinned='https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/';
-  for(const path of ['/ar/classic.html','/ar/sw.js']){
+  for(const path of ['/ar/','/ar/index.html','/ar/baylight.html','/ar/skyport/fly.js','/c3/','/c3/baylight','/ar/classic.html','/ar/sw.js']){
     const csp=await policy(path);
-    assert.ok(csp.includes(pinned),path);
-    assert.doesNotMatch(csp,/cdn\.jsdelivr\.net(?!\/npm\/@ionic\/core@8\.4\.1\/)/,path);
+    assert.match(csp,/script-src 'self' 'sha256-test';/,path);
+    assert.match(csp,/style-src 'self' 'unsafe-inline';/,path);
+    assert.match(csp,/connect-src 'self' wss:\/\/skyport\.invalid;/,path);
   }
-  for(const path of ['/ar/','/ar/index.html','/ar/baylight.html','/ar/skyport/fly.js','/c3/','/c3/baylight']){
-    assert.doesNotMatch(await policy(path),/jsdelivr/,path);
-  }
-  assert.match(await policy('/ar/'),/script-src 'self' 'sha256-test';/);
 });

@@ -113,6 +113,7 @@ export class ChaseRig {
 export class Flight {
   constructor(mission, routes, field, options={}) {
     this.mission = mission;
+    this.touch=!!options.touch;
     this.route = routes[mission] || [];
     // The standalone game's horizontal scan ring has an independent height
     // allowance. Event, delivery and relay ranges remain three-dimensional.
@@ -136,7 +137,7 @@ export class Flight {
       this.route = this.sprint.route;
     }
     if(mission==='race')this.race=options.seat!=null?new RoomRace(this,options.seat,options.gates):
-      new RivalRace(this,()=>new Flight('rival',{},field,options),!!options.gentle);
+      new RivalRace(this,()=>new Flight('rival',{},field,options),options);
     this.timed=this.race||this.sprint;
     this.checkpoint = this.route[0];
     if (mission==='lesson') {
@@ -361,16 +362,16 @@ export class Flight {
     let title,hint,progress;
     if(stage===0) {
       title='Climb to 150 m';
-      hint='Push the left stick up or hold ↑.';
+      hint=this.touch?'Push the left stick up.':'Push the left stick up or hold ↑.';
       progress=(this.p.y-125)/25;
     } else if(stage===1) {
       title='Turn right to the buoy';
-      hint='Move the left stick right or hold →.';
+      hint=this.touch?'Move the left stick right.':'Move the left stick right or hold →.';
       progress=this.yaw/this.bearing(this.goal);
     } else if(stage===2) {
       const close=distance(this.p,this.goal)<=this.goal.radius;
       title=close?'Brake and hover':'Fly toward the buoy';
-      hint=close?'Release both sticks and hold still.':'Push the right stick up or hold W.';
+      hint=close?'Release both sticks and hold still.':this.touch?'Push the right stick up.':'Push the right stick up or hold W.';
       progress=close?this.dwell/.65:1-distance(this.p,this.goal)/175;
     } else return {title:'Flight ready',mode,hint:'Launching your mission…',progress:1};
     if(this.waitNeutral) hint='Centre the stick, then try again.';

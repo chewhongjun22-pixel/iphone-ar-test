@@ -48,10 +48,10 @@
       </div>
       <div id="field">
         <canvas id="sea" aria-hidden="true"></canvas>
-        <canvas id="motion" aria-label="Drag to turn, pinch or scroll to zoom. Tap terrain for a closer look."></canvas>
+        <canvas id="motion" aria-label="Drag to turn. Tap the map for a closer look."></canvas>
         <div id="loading" role="status"><b>Baylight</b><span>Preparing the table…</span><button id="retryMap" hidden>Try again</button></div>
         <button id="mapTitle" aria-haspopup="dialog" aria-controls="mapPicker" title="Change map">
-          <small id="mapRegion">Island</small><b id="mapName">Kestrel Reach</b>
+          <small id="mapRegion">Baylight</small><b id="mapName">Loading map…</b>
         </button>
         <a id="mapCredit" href="https://www.openstreetmap.org/copyright" rel="noopener" target="_blank" hidden>© OpenStreetMap contributors</a>
         <button class="beacon" aria-pressed="false"><span>Pearl</span><i></i><em hidden></em></button>
@@ -73,7 +73,7 @@
           <button id="clearMark" class="icon" data-icon="undo" aria-label="Clear my mark" title="Clear my mark" hidden></button>
           <button id="resetView" class="icon" data-icon="home" aria-label="Recenter view" title="Recenter view"></button>
         </div>
-        <button id="walkPad" hidden aria-label="Drag to walk. You can also use arrow keys." title="Drag to walk"></button>
+        <button id="walkPad" hidden aria-label="Drag to walk." title="Drag to walk"></button>
         <button id="unfollow" hidden></button>
         <div id="tip" hidden></div>
         <div id="announce" hidden role="status"><strong></strong><span></span></div>
@@ -97,7 +97,13 @@
           <button id="attack" aria-pressed="true"><canvas aria-hidden="true"></canvas><span>Attack</span></button>
           <button id="defend" aria-pressed="false"><canvas aria-hidden="true"></canvas><span>Defence</span></button>
         </div>
-        <p id="mission">Send a squad to turn two beacons amber.</p>
+        <p id="mission">Choose your team to see the goal.</p>
+        <div id="difficulty" role="group" aria-label="CPU difficulty">
+          <span>CPU</span>
+          <button data-level="easy" aria-pressed="false">Easy</button>
+          <button data-level="normal" aria-pressed="true">Normal</button>
+          <button data-level="hard" aria-pressed="false">Hard</button>
+        </div>
         <div class="row">
           <button class="primary" id="practice" disabled>Play vs CPU</button>
           <button id="friends" data-icon="people">Play together</button>
@@ -126,8 +132,8 @@
           <span class="tag" id="mySide"></span>
           <div class="energy"><b id="bank"></b><div class="meter"><i></i></div></div>
         </div>
-        <div id="hand" role="group" aria-label="Drag to a path or tap to play on the selected beacon"></div>
-        <p id="coach">Drag a card to a path, or tap to play.</p>
+        <div id="hand" role="group" aria-label="Your cards"></div>
+        <p id="coach"></p>
       </section>
 
       <section id="watching" class="stack" hidden>
@@ -200,7 +206,7 @@
     <div class="heading"><h2 id="reviewHeading">Compare docks</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
     <label for="pickMove">Keeper placement</label>
     <select id="pickMove"></select>
-    <p>Move just this effect. All other recorded plays keep their timing until the round ends.</p>
+    <p>Try a different dock against the same launches. All other plays keep their timing.<span id="dockSuggestion" role="status"></span></p>
     <ol id="alternatives" aria-live="polite"></ol>
     <button id="revisit" data-icon="play">Replay the original play</button>
   </dialog>
@@ -216,11 +222,11 @@
   <dialog id="lobby" aria-labelledby="lobbyTitle">
     <div class="heading"><h2 id="lobbyTitle">Play together</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
     <div class="stack">
-      <label for="nickname" id="nameLabel">Player name<input id="nickname" maxlength="16" autocomplete="nickname" spellcheck="false"></label>
-      <label for="roomInput">Room code<input id="roomInput" placeholder="6 characters" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>
+      <label for="nickname" id="nameLabel">Player name<input id="nickname" placeholder="Choose a name" maxlength="16" autocomplete="nickname" spellcheck="false" aria-describedby="joinInfo"></label>
+      <label for="roomInput">Room code<input id="roomInput" placeholder="6 characters" maxlength="6" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="joinInfo"></label>
       <button id="join" class="primary">Join room</button>
       <button id="create">Create a room</button>
-      <p id="joinInfo">Up to five players. Each side shares its charge.</p>
+      <p id="joinInfo" role="status">Up to five players. Each side shares its charge.</p>
       <small id="privacy">Everyone in the room can see your name, plays, map marks and in-game viewpoint.</small>
     </div>
   </dialog>
@@ -230,27 +236,46 @@
       <div id="qr"></div>
       <strong id="shareCode"></strong>
       <input id="url" aria-label="Player link" readonly>
-      <button id="copy" class="primary" data-icon="copy">Copy player link</button>
+      <div class="row">
+        <button id="sendInvite" data-icon="invite" hidden>Share invite</button>
+        <button id="copy" class="primary" data-icon="copy">Copy link</button>
+      </div>
       <a id="roleLink" target="_blank" rel="noopener" class="textLink"></a>
       <button id="change">Watch another room</button>
     </div>
   </dialog>
   <dialog id="rules" aria-labelledby="ruleTitle">
     <div class="heading"><h2 id="ruleTitle">How to play</h2><button class="icon close" aria-label="Close" data-icon="close"></button></div>
-    <p class="islandRule"><b>Win two beacons.</b> Each has five lights. Attack turns them amber. Defence keeps them blue. Three waves last 72 seconds, then the last units finish moving.</p>
-    <p class="islandRule"><b>Drag a card onto a path or beacon.</b> Release when it lights up. Drag back to cancel. For quick play, tap a beacon, then tap a card.</p>
-    <p class="islandRule"><b>Build on a path.</b> Place Pulse or Prism near the entry or finish for quicker pulses, or in the middle for more reach. Tap a card to build in the middle or upgrade in place.</p>
-    <p class="showRule"><b>Last Light.</b> A squall rolls over a fictional Marina Bay light festival. Storm sends pieces along one route to dim all 12 stage lights. Keepers win if one light survives the last arrival. Launches close after 72 seconds.</p>
-    <p class="showRule"><b>Play the weather.</b> The clock warns of three gusts. Each doubles travel speed, including for pieces already moving. A Skiff cannot double it again.</p>
-    <p class="showRule"><b>Place your effects.</b> Tap a card, then choose dock 1–4 on the route or in the picker. Or drag straight to a dock. Use Pulse or Prism again at its dock to upgrade. A Shield only catches pieces still approaching.</p>
-    <p><b>Four plays earn a bonus.</b> Use Crew or Nova for free. You share charge and the bonus with your team. Charge refills faster each wave.</p>
-    <p><b>Explore together.</b> Tap the map name before a round to switch maps. Drag to turn. Pinch or scroll to zoom, then drag in the direction you want to travel. Twist with two fingers or Shift-drag to turn while zoomed in. Use the pencil to draw a line. Each new mark replaces your last one.</p>
-    <p><b>Ride along.</b> Tap a moving piece, then drag to look around it. Release to follow from behind. Tap again to return to the table.</p>
-    <p><b>First person.</b> Drag right to look right or up to look up. Steer with the round map or arrow keys. Table brings you back.</p>
-    <p>In a live room, everyone sees your mark and your in-game position in first person. C3 can follow your view from Teams. Auto follows a player or a moving piece. Pin a view to hold it steady. Marks and viewpoints are live only.</p>
-    <div id="guide"></div>
-    <p class="keys islandRule">Keyboard <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons. <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd> play cards.</p>
-    <p class="keys showRule">Use <kbd>1</kbd>–<kbd>5</kbd> to select a card. Keepers choose a dock with <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd>. Escape cancels.</p>
+    <p id="rulesClock" hidden></p>
+    <div class="showRule">
+      <p><b>Storm</b> wins by dimming all 12 lights. Tap a card to launch. Gusts double travel speed, so save Skiff for calm weather.</p>
+      <p><b>Keepers</b> need one light left. Tap a card, then a dock. Spread towers across docks and place Shield ahead of incoming pieces.</p>
+    </div>
+    <div class="islandRule">
+      <p><b>Attack</b> turns two beacons amber. <b>Defence</b> needs two blue. Tap a beacon, then a card, or drag the card onto a path.</p>
+      <p><b>Watch all three paths.</b> Protect busy paths with Prism against groups and Pulse against single units.</p>
+    </div>
+    <p>Launches close at 72 seconds. The last pieces still count. Every four plays earn your team a free Crew or Nova.</p>
+    <details id="cardGuide">
+      <summary>Cards and upgrades</summary>
+      <p class="showRule">Drag to a dock or use the dock picker. Play Pulse or Prism again at the same dock to upgrade. Skiff and gusts don’t stack.</p>
+      <p class="islandRule">Drag a tower near the entry or finish for quicker shots, or into the middle for more reach. Tap to build in the middle or upgrade in place.</p>
+      <p>Charge refills faster each wave. Your team shares charge and bonuses.</p>
+      <div id="guide"></div>
+    </details>
+    <details>
+      <summary>Map and camera controls</summary>
+      <p>Tap the map name before a round to switch maps. Drag to turn. <span class="touchRule">Pinch to zoom, then drag to move or twist with two fingers to turn.</span><span class="keys">Scroll to zoom, then drag to move or Shift-drag to turn.</span></p>
+      <p>Tap a moving piece to ride along. Drag to look around. Tap again to return to the table.</p>
+      <p>In first person, drag to look around. Steer with the round map<span class="keys"> or arrow keys</span>. Tap Table to return.</p>
+      <p>Use the pencil to mark the map. Each line replaces your previous one. Everyone in a room can see your mark and first-person position while playing. C3 can follow your view from Teams.</p>
+    </details>
+    <details class="keys">
+      <summary>Keyboard shortcuts</summary>
+      <p>Use <kbd>1</kbd>–<kbd>5</kbd> to select a card. Escape cancels.</p>
+      <p class="islandRule"><kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> select beacons.</p>
+      <p class="showRule">Keepers choose a dock with <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd>.</p>
+    </details>
     <button id="got" class="primary">Got it</button>
   </dialog>
   <dialog id="confirm" aria-labelledby="leaveTitle">

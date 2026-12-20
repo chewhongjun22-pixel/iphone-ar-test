@@ -19,7 +19,7 @@ const manifest=JSON.parse(read(join(site,'skyport/precache.js')).split('self.sky
 const files=new Map();
 for(const path of [...manifest.paths,'sw.js','skyport/precache.js'])files.set('ar/'+path,join(site,path));
 for(const file of ['index.html','board.css','board.js','map.js','scene.js','render-worker.js',
-  'timeline.css','timeline.js','history.js','strip.js'])files.set('c3/'+file,join(root,'c3',file));
+  'timeline.css','timeline.js','history.js','strip.js','results.js'])files.set('c3/'+file,join(root,'c3',file));
 files.set('c3/baylight.html',join(site,'baylight.html'));
 const imports=JSON.parse(read(join(site,'index.html')).match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
 
@@ -74,6 +74,10 @@ if(!process.argv.includes('--terrain')){
         return 'from '+quote+'/ar/'+imports[key].replace(/^\.\//,'')+quote;
       });
       writeFileSync(dest,code);
+    }else if(/\.(?:js|css|svg|txt|json|webmanifest)$/.test(name)){
+      // Match the offline fingerprint on Windows and Unix checkouts.
+      // A CRLF-only change need not invalidate an installed game asset.
+      writeFileSync(dest,read(source));
     }else copyFileSync(source,dest);
   }
   assert(hashes.size>0);

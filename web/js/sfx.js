@@ -52,9 +52,11 @@ let hapticLabel = null;
 const ensureHaptic = () => {
   if (hapticLabel) return;
   hapticLabel = document.createElement('label');
+  hapticLabel.setAttribute('aria-hidden', 'true');
   hapticLabel.style.cssText = 'position:fixed;left:-99px;top:-99px;opacity:0;pointer-events:none';
   const input = document.createElement('input');
   input.type = 'checkbox';
+  input.tabIndex = -1;
   input.setAttribute('switch', '');
   hapticLabel.appendChild(input);
   document.body.appendChild(hapticLabel);

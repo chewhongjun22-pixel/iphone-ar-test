@@ -30,7 +30,13 @@ if (query.has('scenario') || query.has('style')) {
     if (event.clientX < box.left || event.clientX > box.right ||
         event.clientY < box.top || event.clientY > box.bottom) dialog.close();
   });
-  import('../skyport/fly.js').then(() => get('modeChoices').append(alternate)).catch(error => {
+  import('../skyport/fly.js').then(({requestDeparture}) => {
+    alternate.onclick = () => {
+      get('modePicker').close();
+      requestDeparture(baylight.onclick);
+    };
+    get('modeChoices').append(alternate);
+  }).catch(error => {
     if (baylight.dataset.leaving) return;
     document.body.classList.remove('loading');
     console.error(error);

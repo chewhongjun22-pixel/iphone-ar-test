@@ -38,7 +38,7 @@ Place Pulse or Prism again at the same dock to upgrade it and renew its timer. A
 
 ### What to send
 
-Dart costs two and carries one light. Swarm costs four and sends four small drones, each carrying one. Atlas costs five and carries three behind nine layers. Skiff costs three, carries two and doubles movement for two seconds. Crew is the team bonus and sends three runners carrying one light each. The gusts run from 16–20, 38–43 and 61–67 seconds elapsed. They double speed without stacking with Skiff. A frozen piece stays still.
+Dart costs two and carries one light. Swarm costs four and sends four small drones, each carrying one. Atlas costs five and carries three behind nine layers. Skiff costs three, carries two and doubles movement for two seconds. Crew is the team bonus and sends three runners carrying one light each. Room gusts run from 16–20, 38–43 and 61–67 seconds elapsed. **Play vs CPU** generates three new gust windows for each game. The countdown, replay and dock comparison use the same forecast as the original round. Gusts double speed without stacking with Skiff. A frozen piece stays still.
 
 ## How to prove that a choice matters
 

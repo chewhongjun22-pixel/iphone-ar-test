@@ -13,6 +13,8 @@ import { groundEffect } from './ground-effect.js';
 import { makeRing,makeBuoy,makeParcel } from './props.js';
 import { RaceCourse } from './course.js';
 import { raceColors } from './race.js';
+import { needsAlignment } from './sprint.js';
+import { createTourStamps } from './tour-stamps.js';
 
 const byId=id=>document.getElementById(id);
 function put(id,value) {
@@ -46,21 +48,30 @@ if(room){
 }
 const choices=[...document.querySelectorAll('[data-mission]')];
 const standalone=!!byId('launchAR');
+const touch=matchMedia('(pointer: coarse)').matches;
+if(touch){
+  for(const el of document.querySelectorAll('#sticks small'))el.hidden=true;
+  for(const el of document.querySelectorAll('button[title]'))el.title=el.title.replace(/ \([A-Za-z]+\)$/,'');
+}else{
+  byId('left').setAttribute('aria-label','Left stick. Turn and lift with the arrow keys.');
+  if(standalone)put('mapHint','Drag to turn the map. Scroll to zoom.');
+}
 const rooms=standalone&&globalThis.skyportRooms;
 let liveRace=null;
+let redraw=true;
 let selected;
 function choose(id) {
   // Unknown or retired standalone modes fall back to Map tour, the first choice.
   const button=choices.find(b=>b.dataset.mission===id)||choices[0];
   selected=button.dataset.mission;
+  redraw=true;
   if(standalone){
-    const map=selected==='tour',launch=byId('launch'),ar=byId('launchAR');
+    const map=selected==='tour',launch=byId('launch');
     launch.querySelector('span').textContent=map?'Start tour':'Fly in 3D';
-    byId('launches').replaceChildren(...(map?[ar,launch]:[launch,ar]));
     byId('turntable').setAttribute('aria-label',map?'Rotate the floating map':'Rotate drone');
   }
   for(const b of choices) b.setAttribute('aria-pressed',String(b===button));
-  put('missionHint',selected==='tour'?'Drag with a finger or mouse to turn the map.':button.querySelector('small').textContent);
+  put('missionHint',selected==='tour'?'Drag to turn the map.':button.querySelector('small').textContent);
   if(rooms)rooms.select(selected);
   if(room){
     room.disabled=selected==='sprint';
@@ -96,7 +107,7 @@ let liveColor=0xff8b46;
 const peerColor=0x58e7ff;
 const table=new Tabletop(byId('sky'));
 let base,previewMap=false,mapStop=null;
-const sprintKey=()=>'sprint.v1.'+(gentle?'gentle':'standard');
+const lapKey=()=>selected+'.v1.'+(gentle?'gentle':'standard');
 const raceTime=seconds=>{
   const ticks=Math.round(seconds*100);
   return clock(Math.floor(ticks/100))+'.'+String(ticks%100).padStart(2,'0');
@@ -177,7 +188,7 @@ const findDrone=byId('findDrone');
 // so finding a drone under a thumb never forces layout on animation frames.
 let controlBounds=[];
 if(standalone&&globalThis.ResizeObserver){
-  const controls=[...document.querySelectorAll('#banner, #switchMode, #toast, .flightbar button, .stick, #face, .metrics, #mapDock')];
+  const controls=[...document.querySelectorAll('#banner, #raceTrack, #switchMode, #toast, .flightbar button, .stick, #face, .metrics, #mapDock')];
   const observer=new ResizeObserver(()=>{
     controlBounds=controls.map(el=>({box:el.getBoundingClientRect(),round:el.classList.contains('stick')}))
       .filter(({box})=>box.width&&box.height);
@@ -208,8 +219,8 @@ byId('followTable').onclick=()=>{
 };
 function faceLabel(){
   if(!standalone)return;
-  put('faceLabel',table.active||game?.race?'Line up':'Face goal');
-  const label=table.active?'Line up the view and drone with the goal (F)':game?.race?'Line up with the next gate (F)':'Turn to destination (F)';
+  put('faceLabel','Line up');
+  const label=(table.active?'Line up the view and drone with the goal':game?.timed?'Line up with the next gate':'Line up with the destination')+(touch?'':' (F)');
   byId('face').setAttribute('aria-label',label);
   byId('face').title=label;
 }
@@ -230,11 +241,13 @@ function showTable(active){
   byId('tableTools').hidden=!active;
   if(findDrone)findDrone.hidden=true;
   byId('plot').toggleAttribute('hidden',!active);
-  byId('hint').textContent=active?'Drag to rotate. Pinch or scroll to zoom. The arrow shows your heading.':'Use the sticks or keyboard. Release to hover.';
+  byId('hint').textContent=active?(touch?'Drag to rotate. Pinch to zoom.':'Drag to rotate. Scroll to zoom.'):
+    touch?'Use the sticks. Release to hover.':'Use the sticks or keyboard. Release to hover.';
   if(standalone){
-    if(active)put('hint','Right stick moves on screen. Drag to rotate. Pinch to zoom.');
+    if(active)put('hint','Right stick moves on screen. Drag to rotate. '+(touch?'Pinch':'Scroll')+' to zoom.');
     put('stickAxis',active?'Move':'Pitch / Roll');
-    byId('right').setAttribute('aria-label',active?'Right stick. Move in the direction you see on screen.':'Right stick. Move with W A S D.');
+    byId('right').setAttribute('aria-label',active?'Right stick. Move in the direction you see on screen.':
+      touch?'Right stick. Move forward, back and sideways.':'Right stick. Move with W A S D.');
     faceLabel();
   }
   byId('view').querySelector('span').textContent=active?'Exit table':cameraModes[view];
@@ -244,7 +257,7 @@ function showTable(active){
 function toggleTable(){
   if(!game||game.complete)return;
   showTable(!table.active);
-  if(table.active&&!game.race)flash('Drag to rotate. Pinch or scroll to zoom.');
+  if(table.active&&!game.race)flash(touch?'Drag to rotate. Pinch to zoom.':'Drag to rotate. Scroll to zoom.');
 }
 byId('table').onclick=toggleTable;
 let rewardNotice=false;
@@ -358,7 +371,7 @@ function flightDetails(hide) {
   const label=compact?'Show flight details':'Hide flight details';
   hudToggle.setAttribute('aria-label',label);
   hudToggle.setAttribute('aria-expanded',String(!compact));
-  hudToggle.title=label+' (H)';
+  hudToggle.title=label+(touch?'':' (H)');
   if(standalone)hudToggle.querySelector('span').textContent=compact?'Show details':'Hide details';
   symbol('hudToggle',compact?'contract':'expand');
 }
@@ -456,7 +469,7 @@ document.addEventListener('visibilitychange',()=>{
 addEventListener('pagehide',disconnect);
 addEventListener('pageshow',e=>{if(e.persisted && game && !game.timed && game.mission!=='lesson')connect()});
 addEventListener('keydown',e=>{
-  if(recovery?.open)return;
+  if(recovery?.open||leaveFlight?.open||byId('raceQR')?.open)return;
   if(tour)return tourKeys(e);
   if(mapStop!==null&&!modePicker.open&&!e.metaKey&&!e.ctrlKey&&!e.altKey)return mapKeys(e);
   if(!game || game.complete || modePicker?.open || flightPanel?.open || e.metaKey || e.altKey || e.ctrlKey) return;
@@ -469,7 +482,7 @@ addEventListener('keydown',e=>{
   if(e.code==='KeyH') toggleDetails();
   if(e.code==='KeyM'&&switchMode&&!switchMode.hidden)switchMode.click();
   if(e.code==='KeyF') faceGoal();
-  if(e.code==='Escape') exit();
+  if(e.code==='Escape'){e.preventDefault();requestDeparture(exit)}
 });
 addEventListener('keyup',e=>keys.delete(e.code));
 function input() {
@@ -541,8 +554,10 @@ function enter(lesson=false,keepView=false) {
   resume=undefined;phase=null;rig.reset();
   const sprint=!lesson && selected==='sprint';
   const online=!lesson&&selected==='race'&&rooms?.enabled;
+  const soloLap=sprint||(!online&&!lesson&&selected==='race');
   game=new Flight(lesson?'lesson':selected,routes,world.field,{
-    gentle,pilotControls:standalone,scanZone:standalone,ghost:sprint?storage.read(sprintKey()):null,
+    gentle,touch,pilotControls:standalone,scanZone:standalone,
+    ghost:soloLap?storage.read(lapKey()):null,seed:Math.random()*Math.PI*2,
     seat:online?0:undefined
   });
   if(standalone){
@@ -551,6 +566,7 @@ function enter(lesson=false,keepView=false) {
     if(game.scanning)byId('face').setAttribute('aria-describedby','objective action');
     else byId('face').removeAttribute('aria-describedby');
     hud.classList.toggle('racing',!!game.race);
+    hud.classList.toggle('timed',!!game.timed);
     byId('raceTrack').hidden=!game.race;
     put('round','');
   }
@@ -576,9 +592,10 @@ function enter(lesson=false,keepView=false) {
       rivalModels.push({pilot,model,badge,line:byId(key+'Line')});
     }
   }
-  if(sprint && game.sprint.best){
-    ghost=new Drone(world.scene,{color:peerColor,trail:true,name:'Personal best'});
+  if(game.timed?.personal?.samples.length){
+    ghost=new Drone(world.scene,{color:sprint?peerColor:0x59f5bc,trail:true,name:'Personal best',high:false});
     ghost.lockHeading=ghost.quiet=true;
+    ghost.trail.mesh.material.opacity=reduceMotion?.14:.36;
   }
   resetParcel();
   byId('skip').hidden=!lesson;
@@ -611,13 +628,14 @@ function enter(lesson=false,keepView=false) {
     put('signal',online?'Live race':game.race?'Race Kite and Echo':'Solo time trial');put('round','');
   } else connect();
   // Show the new mode immediately, even if WebGL is recovering on this frame.
-  if(standalone&&game.race)guidance(0);
+  if(standalone&&game.timed)guidance(0);
 }
 byId('lesson').onclick=()=>{
   byId('options')?.close();
   if(byId('launchAR'))setStartView(false);
   enter(true);
 };
+if(standalone)byId('learn').onclick=()=>byId('lesson').click();
 byId('skip').onclick=()=>enter();
 byId('flightForm').onsubmit=e=>{
   e.preventDefault();
@@ -631,12 +649,15 @@ byId('flightForm').onsubmit=e=>{
 // A round owns its targets, other aircraft and timers. The view and the
 // camera stream belong to the flight session and survive a mode change.
 function clearRound() {
+  if(standalone){
+    hud.classList.remove('timed');
+    byId('face').classList.remove('turnNow');
+  }
   if(mapStop!==null)closeMap();
   if(liveRace){
     liveRace.leave();liveRace=null;
     byId('raceTrack').hidden=true;
     hud.classList.remove('racing');
-    byId('face').classList.remove('turnNow');
   }
   release();disconnect();
   clearTimeout(toastTimer);
@@ -647,7 +668,6 @@ function clearRound() {
     rivalModels.length=0;
     byId('raceTrack').hidden=true;
     hud.classList.remove('racing');
-    byId('face').classList.remove('turnNow');
   }
   course?.reset();
   byId('countdown').hidden=true;
@@ -656,6 +676,7 @@ function clearRound() {
   ring.visible=parcel.visible=buoy.visible=false;
 }
 function exit() {
+  redraw=true;
   clearRound();
   showTable(false);
   globalThis.deskMode?.('hangar');
@@ -663,6 +684,30 @@ function exit() {
   drone.setColor(liveColor);
   byId('hud').hidden=true;byId('hangar').hidden=false;
   byId('complete').close();
+}
+const leaveFlight=byId('leaveFlight');
+let leaving;
+// A room keeps its official clock while the modal is open. Releasing
+// the sticks is safe. Sending "not ready" would cancel everyone's start.
+export function requestDeparture(proceed){
+  if(!leaveFlight||!game?.timed||game.complete||staging||(liveRace&&!liveRace.active))return proceed();
+  release();
+  sfx.hum(0);
+  leaving=proceed;
+  put('leaveTitle',game.sprint?'Leave Bay Sprint?':'Leave the race?');
+  put('leaveNote',liveRace?'The heat keeps running. Leaving retires your drone from this heat.':
+    'This lap is paused. Leaving discards this run and keeps your personal best.');
+  put('quit',liveRace?'Leave heat':'End run');
+  leaveFlight.showModal();
+}
+if(leaveFlight){
+  byId('stay').onclick=()=>leaveFlight.close();
+  leaveFlight.onclose=()=>{leaving=null};
+  byId('quit').onclick=()=>{
+    const proceed=leaving;
+    leaveFlight.close();
+    proceed?.();
+  };
 }
 if(modePicker){
   // Reuse the hangar's names, artwork and game descriptions.
@@ -674,14 +719,16 @@ if(modePicker){
     button.onclick=()=>{
       modePicker.close();
       if(id===(mapStop!==null?'tour':game.mission))return;
-      clearRound();
-      choose(id);
-      // A plain tour uses the tabletop for browsing only. Keep an active AR session.
-      if(standalone&&id==='race'&&!lens.active&&!requesting){
-        view=0;
-        showTable(false);
-      }
-      enter(false,true);
+      requestDeparture(()=>{
+        clearRound();
+        choose(id);
+        // A plain tour uses the tabletop for browsing only. Keep an active AR session.
+        if(standalone&&id!=='tour'&&!lens.active&&!requesting){
+          view=0;
+          showTable(false);
+        }
+        enter(false,true);
+      });
     };
     byId('modeChoices').append(button);
     return button;
@@ -696,45 +743,95 @@ if(modePicker){
   };
   byId('resumeFlight').onclick=()=>modePicker.close();
 }
-byId('exit').onclick=byId('change').onclick=exit;
+byId('exit').onclick=()=>requestDeparture(exit);
+byId('change').onclick=exit;
 byId('again').onclick=()=>{
   if(game.race){clearRound();enter(false,true);return}
   exit();enter();
 };
 if(standalone)byId('nextRace').onclick=()=>{exit();choose('race');setStartView(false);enter()};
 byId('complete').oncancel=e=>{e.preventDefault();exit()};
+if(standalone)byId('finishLap').onclick=()=>{
+  if(!game?.race?.continueLap())return;
+  byId('complete').close();
+  byId('raceTrack').hidden=true;
+  for(const {model,badge} of rivalModels){
+    model.mesh.visible=model.trail.mesh.visible=false;
+    badge.hidden=true;
+  }
+  release();
+  flash('Finish your lap for a time',1700);
+};
+function lapReport(lap){
+  const record=lap.record();
+  if(record)storage.save(lapKey(),record);
+  const best=record?lap.time:lap.best;
+  const splits=byId('splits');
+  splits.hidden=!lap.splits.length;
+  lap.splits.forEach((split,i)=>{
+    const item=document.createElement('li'),time=document.createElement('strong');
+    item.textContent=standalone?(i+1)+' · '+lap.route[i].name:'Gate '+(i+1);
+    time.textContent=raceTime(split);
+    if(standalone&&lap.personal){
+      const delta=split-lap.personal.splits[i],diff=document.createElement('span');
+      diff.textContent=(delta>0?'+':'')+delta.toFixed(2);
+      diff.classList.toggle('ahead',delta<0);
+      item.append(diff);
+    }
+    item.append(time);splits.append(item);
+  });
+  if(!standalone)return !!record;
+  const finish=!!lap.medal,training=!!lap.heat;
+  const target=record?(lap.best?'New best by '+(lap.best-lap.time).toFixed(2)+' s':'New best'):
+    best?'Personal best '+raceTime(best):'No complete lap yet';
+  put('lapBest',[game.race&&finish?lap.medal:null,target,
+    lap.preset==='gentle'?'Gentle':'Standard'].filter(Boolean).join(' · '));
+  const targets=Object.entries(lap.targets).map(([name,limit])=>{
+    const item=document.createElement('li'),time=document.createElement('strong');
+    item.textContent=name;time.textContent=clock(limit);
+    item.classList.toggle('earned',lap.medal===name);
+    item.append(time);
+    return item;
+  });
+  byId('medalTargets').replaceChildren(...targets);
+  const tip=byId('lapTip');
+  tip.hidden=!game.race;
+  if(game.race)tip.textContent=lap.tip();
+  byId('lapDetails').open=false;
+  byId('lapDetails').hidden=splits.hidden;
+  put('splitTitle','Gate times · '+lap.splits.length+'/'+lap.route.length+(lap.personal?' · vs best':''));
+  byId('finishLap').hidden=!game.race||finish||training||splits.hidden;
+  byId('lapReport').hidden=false;
+}
 function finish() {
   release();pose();disconnect();sfx.ok();sfx.hum(0);
   stopLens();
   const splits=byId('splits');
-  splits.hidden=!game.sprint;
+  splits.hidden=true;
   splits.replaceChildren();
   if(standalone){
-    byId('nextRace').hidden=!!game.race;
+    byId('lapReport').hidden=true;
+    byId('nextRace').hidden=!!game.timed;
     byId('again').querySelector('span').textContent=game.race?'Rematch':'Fly again';
-    put('finishLabel',game.race?'RACE FINISH':'MISSION COMPLETE');
+    put('finishLabel',game.race?'RACE FINISH':game.sprint?'BAY SPRINT':'MISSION COMPLETE');
   }
   if(game.race){
-    const {winner,winnerName,gap,rank}=game.race;
+    const {winner,winnerName,gap,rank,heat}=game.race;
     const margin=Math.abs(gap)<1?'Under 1 m':Math.round(Math.abs(gap))+' m';
     put('result',winner==='player'?'You won!':winner==='rival'?winnerName+' wins':'Dead heat');
-    put('summary',raceTime(game.elapsed)+' · '+(winner==='draw'&&rank===1?'Tied for first':margin+(winner==='player'?' ahead':' behind'))+
-      (rank>1?' · '+rank+' / 3 at the finish':''));
+    put('summary',heat?'Winner '+raceTime(heat.time)+' · Your lap '+raceTime(game.elapsed):
+      (rank>1?'Winning time ':'')+raceTime(game.elapsed)+' · '+
+      (winner==='draw'&&rank===1?'Tied for first':margin+(winner==='player'?' ahead':' behind'))+
+      (rank>1?' · '+rank+' / 3':''));
+    lapReport(game.race);
     byId('complete').showModal();
     return;
   }
   if(game.sprint){
-    const race=game.sprint,record=race.record();
-    if(record)storage.save(sprintKey(),record);
-    const best=record?game.elapsed:race.best;
+    const race=game.sprint;
     put('result',race.medal+' · '+raceTime(game.elapsed));
-    put('summary',(record?'New personal best':'Best '+raceTime(best))+' · '+game.score+' points');
-    race.splits.forEach((split,i)=>{
-      const item=document.createElement('li');
-      const time=document.createElement('strong');
-      item.textContent='Gate '+(i+1);time.textContent=raceTime(split);
-      item.append(time);splits.append(item);
-    });
+    const improved=lapReport(race);
+    put('summary',standalone?'Eight gates cleared':improved?'New personal best':'Best '+raceTime(race.best));
     byId('complete').showModal();
     return;
   }
@@ -862,6 +959,7 @@ function spin(dx,dy=0){
   }
 }
 function resetTurn(){
+  redraw=true;
   if(previewMap)resetMap();
   else targetTurn=0;
   showTurn(0);
@@ -1017,13 +1115,16 @@ const stops=standalone?mapStops.map((stop,index)=>{
   if(index)byId('mapPins').append(pin);
   return {name:stop.name,yaw:stop.yaw,frame:stop.frame,pin,focus:new THREE.Vector3(stop.x,stop.y,stop.z)};
 }):[];
+const tourStamps=standalone?createTourStamps(stops,storage):null;
 
 function visit(index,reframe=false){
+  redraw=true;
   mapStop=(index+stops.length)%stops.length;
   if(mapStop)dismissMapHint();
   const site=stops[mapStop];
   put('mapPlace',site.name);
-  put('mapCount',mapStop?mapStop+' / '+(stops.length-1):'OVERVIEW');
+  put('mapCount',mapStop?'Stop '+mapStop+' / '+(stops.length-1):'Overview');
+  tourStamps.visit(mapStop);
   for(const s of stops)s.pin.classList.toggle('selected',s===site);
   // In AR, moving between markers must not reset the user's viewing angle.
   if(lens.active&&mapStop&&!reframe)return;
@@ -1045,6 +1146,7 @@ function selectPin(x,y){
     const d=Math.hypot(x-s.x,y-s.y);
     if(d<gap){index=i;gap=d}
   }
+  if(!index)index=tourStamps.hit(x,y);
   if(index)visit(index);
 }
 function renderMap(dt){
@@ -1063,6 +1165,7 @@ function renderMap(dt){
     const transform='translate('+site.x.toFixed(1)+'px,'+site.y.toFixed(1)+'px)';
     if(site.transform!==transform)pin.style.transform=site.transform=transform;
   }
+  tourStamps.project(table.panel);
 }
 function openMap(){
   game=null;
@@ -1141,7 +1244,7 @@ function hangar(t,dt) {
     const view=tourPose(world.camera,drone,innerWidth,innerHeight,tour.time,tour.paused?0:dt);
     tour.index=view.index;
     put('locationName',view.name);
-    put('counter',String(view.index+1).padStart(2,'0')+'  /  '+chapters.length);
+    put('counter','Chapter '+(view.index+1)+' / '+chapters.length);
     byId('tourLine').style.transform='scaleX('+view.u+')';
   }else{
     turn+=reduceMotion?targetTurn-turn:(targetTurn-turn)*(1-Math.exp(-14*dt));
@@ -1309,18 +1412,18 @@ function guidance(t) {
       rewardNotice=false;
     }
     const approachHint=tabletopTag?!game.separated:close;
-    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||approachHint||game.race?.missed));
+    hud.classList.toggle('important',!!(staging||blocked||game.cooldown||approachHint||
+      game.timed&&(game.timed.missed||needsAlignment(game))));
   }
   const training=game.mission==='lesson';
   byId('left').classList.toggle('teaching',training && game.stage<2);
   byId('right').classList.toggle('teaching',training && game.stage===2);
   let detail='';
   if(game.race){
-    const {rank,countdown,playerProgress,rivalProgress}=game.race;
+    const {rank,countdown,playerProgress,heat}=game.race;
     const position=liveRace?game.race.position||'Live':(rank===1?'1st':rank===2?'2nd':'3rd')+' / 3';
-    put('round',staging?'3 pilots':countdown?'Start in '+Math.ceil(countdown):game.elapsed<.65?'GO':position);
-    byId('yourLine').style.transform='scaleX('+playerProgress+')';
-    if(liveRace)byId('kiteLine').style.transform='scaleX('+rivalProgress+')';
+    put('round',staging?'3 pilots':countdown?'Start in '+Math.ceil(countdown):game.elapsed<.65?'GO':heat?raceTime(game.elapsed):position);
+    if(!liveRace)byId('yourLine').style.transform='scaleX('+playerProgress+')';
   }else if(game.sprint){
     const race=game.sprint;
     const gap=race.delta;
@@ -1395,7 +1498,7 @@ function guidance(t) {
     const lift=scan?game.scanLift:Math.abs(dy)>10?dy:0;
     const inside=scan && d<=goal.radius && !lift;
     // Only cue height once the pilot is over a stop. The altitude readout
-    // stays numeric, and the full instruction is available on Face goal.
+    // stays numeric, and the full instruction is available on Line up.
     if(scan){
       const alt=byId('alt');
       const cue=d<=goal.radius&&lift?(lift>0?'↑':'↓'):'';
@@ -1412,10 +1515,10 @@ function guidance(t) {
     }
     const direction=table.active?tableBearing(camera,game.p,goal):turn;
     const bearing='rotate('+((inside?0:direction*180/Math.PI)-45)+'deg)';
-    if(scan||game.race)byId('face').querySelector('svg').style.transform=bearing;
+    if(scan||game.timed)byId('face').querySelector('svg').style.transform=bearing;
     if(!scan)guide.querySelector('svg').style.transform=bearing;
-    if(game.race){
-      byId('face').classList.toggle('turnNow',Math.abs(direction)>.17&&!game.race.countdown&&!game.align);
+    if(game.timed){
+      byId('face').classList.toggle('turnNow',Math.abs(direction)>Math.PI/9&&!game.timed.countdown&&!game.align);
     }
     put('range',(inside?'In range':Math.ceil(d)+' m')+(lift?' · '+(lift>0?'↑':'↓')+Math.ceil(Math.abs(lift))+' m':''));
     return;
@@ -1460,11 +1563,11 @@ function flying(t,dt) {
   if(game.timed){
     const left=Math.ceil(game.timed.countdown);
     if(count!==left){if(left)sfx.tap();else sfx.whoosh()}
-    byId('countdown').hidden=!!game.race||(left===0&&game.elapsed>.65);
+    byId('countdown').hidden=game.race&&staging||left===0&&game.elapsed>.65||!!liveRace&&!liveRace.active;
     byId('countdown').classList.toggle('ready',staging);
     put('countdown',staging?'Push forward to race':left||'GO');
     if(ghost){
-      const sample=game.sprint.ghost();
+      const sample=game.timed.ghost();
       ghost.mesh.visible=!!sample && !left && distance(sample,game.p)>12;
       if(sample){
         ghost.vel.copy(sample).sub(ghost.pos).multiplyScalar(1/Math.max(.001,dt)).clampLength(0,76);
@@ -1509,7 +1612,7 @@ function flying(t,dt) {
   drone.orient(dt,t);
   updateParcel(dt);
   positionCamera(t,dt);
-  if(rivalModels.length){
+  if(rivalModels.length&&!game.race.heat){
     for(let i=0;i<rivalModels.length;i++)drawRival(t,dt,rivalModels[i],rivalModels[i-1]);
   }else updatePeers(t,dt);
   guidance(t);
@@ -1517,13 +1620,14 @@ function flying(t,dt) {
 
 async function start(){
   const loading=byId('loadCity');
+  const onStage=(n,label)=>{if(loading)loading.textContent=n+' / 5 · '+label+'…'};
   if(loading){
     byId('missions').inert=false;
-    loading.textContent='Building the skyline…';
+    onStage(1,'Loading Marina Bay');
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   }
   [world,routes]=await Promise.all([
-    createWorld(byId('sky'),{mobile:matchMedia('(pointer:coarse)').matches,tabletop:true,night,prewarm:!!loading}),
+    createWorld(byId('sky'),{mobile:touch,tabletop:true,night,prewarm:!!loading,onStage}),
     fetch('/data/missions.json').then(r=>r.json())
   ]);
   if(!globalThis.DeskPort)world.setQuality(qualityPicker.value);
@@ -1567,18 +1671,27 @@ async function start(){
   }
   const optionsPanel=byId('options');
   let idleSince=0;
+  for(const type of ['resize','orientationchange','pointerdown','keydown','wheel'])
+    addEventListener(type,()=>{redraw=true},{passive:true});
   function tick(now){
     if(recovery?.open){requestAnimationFrame(tick);return}
     // Room updates arrive independently. Spare the GPU behind the lobby
     // and result cards, but keep AR and the shared countdown at full speed.
-    const menu=modePicker?.open||flightPanel?.open;
+    const menu=modePicker?.open||flightPanel?.open||leaveFlight?.open;
     const idle=!table.active&&(liveRace?hud.classList.contains('inGrid'):menu||optionsPanel?.open||game?.complete);
-    if(idle&&idleSince&&now-idleSince<80){
+    // Water and rotors still animate at rest. Keep normal cadence for
+    // gestures, inertial turns, camera tracking, the film and active flight.
+    const browsing=standalone&&!game&&!tour&&!lens.active&&!requesting&&!grab&&!table.pointers.size&&
+      !table.drag.active&&Math.abs(targetTurn-turn)<.001&&
+      (hover.manual||Math.abs(hover.x-hover.yaw)+Math.abs(hover.y-hover.pitch)<.001);
+    const interval=idle?80:browsing?1000/30:0;
+    if(interval&&!redraw&&idleSince&&now-idleSince<interval-.5){
       if(menu)previous=now;
       requestAnimationFrame(tick);
       return;
     }
-    idleSince=idle?now:0;
+    idleSince=interval?now:0;
+    redraw=false;
     const dt=Math.max(.001,Math.min((now-previous)*.001,.1)),t=now*.001;
     previous=now;
     if(mapStop!==null&&!tour)renderMap(dt);
@@ -1586,11 +1699,11 @@ async function start(){
     else if(!menu&&!document.hidden&&(!game.complete||liveRace))flying(t,dt);
     const map=previewMap||table.active;
     effect.update(game,map,reduceMotion,standalone&&map?drone.mesh.userData.frame.scale.x:0);
-    world.render(tour?tour.time+11:t,idle);
+    world.render(tour?tour.time+11:t,idle||browsing);
     requestAnimationFrame(tick);
   }
   if(loading){
-    loading.textContent='Lighting the bay…';
+    onStage(5,'Lighting the bay');
     if(!query.has('tour'))hangar(0,0);
     await world.prepareView();
     previous=performance.now();
@@ -1604,6 +1717,7 @@ async function start(){
   byId('launch').disabled=byId('lesson').disabled=false;
   const ar=byId('launchAR');
   if(ar){
+    byId('learn').disabled=false;
     document.dispatchEvent(new Event('skyport-ready'));
     ar.disabled=false;
     ar.querySelector('span').textContent='Start AR';

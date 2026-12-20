@@ -344,7 +344,7 @@ export function overlay(canvas,land,flags,pad){
     }
     if(b.frost)range(7,b.frost.pad,'#86d9ff');
     if(aim&&validPad(aim.pad))range(aim.card,aim.pad,aim.valid?cool:'#ff837e');
-    if(gustAt(t)&&!reduce.matches){
+    if(gustAt(t,b.gusts)&&!reduce.matches){
       for(let j=0;j<3;j++){
         const k=round(73*((t*.088+j/3)%1));
         const [x,y]=base[k],[u,v]=base[k+4],a=atan2(v-y,u-x);
@@ -522,10 +522,10 @@ export function overlay(canvas,land,flags,pad){
     const p=rig.walk;
     if(land.marina&&play){
       const b=g.lanes[0];
-      if(!reduce.matches&&gustAt(t)){
+      if(!reduce.matches&&gustAt(t,b.gusts)){
         // The sparse shower is clocked with the match, including when a
         // spectator rewinds. Keep it behind the controls and moving pieces.
-        const [from,to]=nextGust(t);
+        const [from,to]=nextGust(t,b.gusts);
         c.save();c.globalAlpha=min(1,(t-from)/5,(to-t)/5);
         c.fillStyle='#09294326';c.fillRect(0,0,w,h);
         c.beginPath();

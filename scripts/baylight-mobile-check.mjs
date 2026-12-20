@@ -193,7 +193,9 @@ try{
   await shot(board,'04-playing');
   await shot(pages[3],'05-compact-defence');
   await shot(pages[2],'06-widescreen');
-  await until(()=>latest.game.score.stopped>=5,'the defence');
+  // Six software-rendered views can delay the observer while it captures
+  // frames. Always check the five stops against the actual room score.
+  await until(()=>latest.game.score.stopped>=5,'the defence',20000);
   console.log('Five phones, 2 WebKit + 3 Chromium, 5 drones stopped.');
   const old=latest.players.find(p=>p.name===names[4]).id;
   await pages[4].reload();

@@ -28,7 +28,6 @@ test('both launch pages use the same CSP import map and resolve assets within /a
     const urls = [...html.matchAll(/\b(?:href|src)="([^"#]+)"/g)].map(m => m[1]);
     for (const path of [...urls, ...Object.values(JSON.parse(map).imports)]) {
       if (path.startsWith('https://www.openstreetmap.org/')) continue;
-      if (page === 'classic.html' && path.startsWith('https://cdn.jsdelivr.net/npm/@ionic/')) continue;
       assert.ok(new URL(path, scope).href.startsWith(scope), page + ' points outside /ar/ at ' + path);
       readFileSync(new URL(path === './' ? 'index.html' : path, site));
     }
@@ -89,8 +88,38 @@ test('offline paths work under /ar/ without claiming other portfolio requests or
   assert.equal(await resolve('classic.html?scenario=pilot'), scope + 'classic.html');
   assert.equal(await resolve('skyport/fly.js'), scope + 'skyport/fly.js');
   assert.equal(resolve('index.html', 'POST'), undefined);
-  for (const path of ['/','/design/', '/live', 'unknown.json', '/_portfolio/style.css']) {
+  for (const path of ['/','/design/', '/live', 'unknown.json', '/_portfolio/style.css',
+      'https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/dist/ionic/ionic.esm.js']) {
     assert.equal(resolve(path), undefined, path);
+  }
+});
+
+test('an offline install prioritizes the selected map and never activates a partial pack',async()=>{
+  const paths=['baylight/reach.webp','baylight/marina-table.bin','skyport/fly.js','index.html',
+    'baylight.html','baylight/floor.webp','vendor/three.module.js',...Array.from({length:25},(_,i)=>'baylight/'+i+'.js')];
+  for(const [url,first,last] of [
+    ['baylight.html?map=marina',1,0],['baylight.html?map=reach',0,1],
+    ['baylight.html?room=BAY123',0,1],['?mission=sprint',2,1]
+  ]){
+    let install,active=false,fail=true;
+    const downloads=[];
+    const self={registration:{scope},skyportCache:{name:'bay-ar-test',paths},
+      clients:{matchAll:async()=>[{url:'https://portfolio.test/'},{url:scope+url}]},
+      addEventListener(type,fn){if(type==='install')install=fn},skipWaiting(){active=true}};
+    const caches={open:async()=>({async addAll(group){
+      assert.ok(group.length<=12);
+      if(fail&&downloads.length)throw Error('Later download failed');
+      downloads.push(...group);
+    }})};
+    vm.runInNewContext(read('sw.js'),{self,URL,caches,importScripts(){}});
+    const run=()=>{let done;install({waitUntil:p=>done=p});return done};
+    await assert.rejects(run(),/Later download failed/);
+    assert.equal(active,false);
+    downloads.length=0;fail=false;
+    await run();
+    assert.equal(active,true);
+    assert.ok(downloads.indexOf(scope+paths[first])<downloads.indexOf(scope+paths[last]));
+    assert.deepEqual(downloads.sort(),paths.map(p=>scope+p).sort());
   }
 });
 

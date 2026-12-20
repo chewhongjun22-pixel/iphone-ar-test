@@ -67,6 +67,13 @@ async function check(engine,width,height,map,light=false){
     await page.clock.install({time:fresh});
     await page.goto(origin+'/ar/baylight.html?map='+map+'&app=ios&sound=0');
     await page.waitForSelector(light?'#field[data-render=relief]':'#field[data-render=gl]');
+    assert.equal(await page.textContent('#mapName'),map==='marina'?'Marina Bay':'Kestrel Reach');
+    assert.ok(await page.isVisible('#practice.primary'));
+    assert.equal(await page.getAttribute('#difficulty [aria-pressed=true]','data-level'),'normal');
+    await tap('[data-level=easy]');
+    assert.equal(await page.getAttribute('#difficulty [aria-pressed=true]','data-level'),'easy');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('skyport.baylight.level')),'easy');
+    await tap('[data-level=normal]');
     await page.clock.pauseAt(new Date(+fresh+45000));
     if(map==='marina'){
       const before=await mid('.beacon',0),r=await page.locator('#motion').boundingBox();
@@ -99,6 +106,9 @@ async function check(engine,width,height,map,light=false){
     await tap('#practice');await advance(3100);
     assert.equal(await page.getAttribute('body','data-phase'),'playing');
     const show=map==='marina',first=show?'Stage':'Pearl',home=show?'Last Light':'Bloom';
+    assert.match(await page.getAttribute('#hand','aria-label'),show?/stage/:/beacon/);
+    assert.ok(await page.locator('#hand .card span').evaluateAll(nodes=>nodes.every(n=>
+      parseFloat(getComputedStyle(n).fontSize)>=12&&n.scrollWidth<=n.parentElement.clientWidth+1)));
     const initial=await mid('.beacon',0);
     await start(1,initial);await armed();assert.equal(await preview(),first);
     await move(await mid('.card',1));await drop();
@@ -157,6 +167,8 @@ async function check(engine,width,height,map,light=false){
       assert.ok(await page.isVisible('#dockPicker'));
       assert.equal(await page.locator('#dockPicker [data-pad]').count(),4);
       assert.equal(await page.getAttribute('[data-pad="1"]','aria-disabled'),'true');
+      assert.match(await page.textContent('[data-pad="1"] span'),/Pulse here/);
+      assert.match(await page.getAttribute('#hand','aria-label'),/dock/);
       await tap('[data-pad="1"]');await advance();
       assert.ok(await page.isVisible('#dockPicker'));
       assert.ok(await bank()>=charge);

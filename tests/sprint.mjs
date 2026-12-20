@@ -40,7 +40,7 @@ const forward={forward:1,strafe:0,lift:0,yaw:0};
 const neutral={...forward,forward:0};
 const near=(a,b,tolerance=1e-6)=>assert.ok(Math.abs(a-b)<tolerance,a+' vs '+b);
 
-// A first-time pilot can keep the right stick forward and tap Face goal
+// A first-time pilot can keep the right stick forward and tap Line up
 // once per gate. Simulate that with no writes to pose, time, stage or score.
 function run({gentle=false,hz=60,delay=0,wait=0,ghost=null}={}) {
   const f=race({gentle,ghost});
@@ -120,7 +120,7 @@ for(const gentle of [false,true]) test('all eight gates with '+(gentle?'Gentle':
   t.diagnostic(runs.map(f=>f.elapsed.toFixed(2)).join(' / ')+' s. With one-second turn delays, '+late.elapsed.toFixed(2)+' s.');
 });
 
-test('a high-speed near miss earns nothing, then Face goal recovers through the back of the ring',()=>{
+test('a high-speed near miss earns nothing, then Line up recovers through the back of the ring',()=>{
   const f=race(), gate=f.goal;
   for(let i=0;i<900&&!f.sprint.missed;i++) f.step(1/60,{...forward,strafe:.4});
   assert.equal(f.sprint.missed,true);
@@ -199,6 +199,73 @@ test('ghost interpolation matches the race, wraps yaw and rejects malformed or s
 // Use the same built city, collision checks, inputs and clock as the player.
 // Only the heading assist is tapped after a gate. Never move the aircraft.
 const trio=(gentle=false)=>new Flight('race',{},field,{gentle,pilotControls:true});
+function guidedRun({seed=0,gentle=false,ghost,pressure=1,hz=60,reaction=.6}={}){
+  const f=new Flight('race',{},field,{seed,gentle,ghost});
+  const input={...forward,forward:pressure};
+  let turn=null;
+  for(let i=0;i<hz*180&&!f.complete;i++){
+    if(turn===null&&f.guidance().hint.includes('Line up'))turn=i+Math.round(hz*reaction);
+    if(i===turn){f.face();turn=null}
+    f.step(1/hz,input);
+  }
+  return f;
+}
+test('the actual Line up hint gives time to react on varied rival lines',()=>{
+  const lines=new Set();
+  for(const gentle of [false,true])for(const hz of [30,60,120]){
+    const f=guidedRun({gentle,hz,seed:hz/21});
+    const q=f.race;
+    lines.add(q.rivals[0].line.join());
+    assert.equal(q.winner,'player','hint pilot at '+hz+' Hz with '+q.preset+' controls');
+    assert.ok(q.gap>0&&q.gap<80);
+    assert.equal(q.splits.length,raceGates.length);
+    near(q.splits.at(-1),f.elapsed);
+    assert.ok(q.splits.every((t,i)=>t>(q.splits[i-1]||0)));
+    assert.ok(q.medal);
+    assert.ok(q.record());
+  }
+  assert.equal(lines.size,3);
+});
+test('a loss never saves the winning pilot’s time as your best, but you can finish your own lap',()=>{
+  const pilot=guidedRun({pressure:.9,reaction:1.2}),q=pilot.race;
+  const winningTime=pilot.elapsed,winner=q.winnerName;
+  assert.equal(q.winner,'rival');
+  assert.equal(q.record(),null);
+  assert.equal(q.medal,null);
+  assert.ok(q.splits.length<raceGates.length);
+  const positions=q.rivals.map(r=>({...r.flight.p}));
+  assert.ok(q.continueLap());
+  assert.equal(q.continueLap(),false);
+  assert.equal(pilot.complete,false);
+  for(let i=0;i<60*60&&!pilot.complete;i++){pilot.face();pilot.step(1/60,forward)}
+  assert.ok(pilot.complete&&pilot.elapsed>winningTime&&q.medal);
+  near(pilot.elapsed,q.splits.at(-1));
+  assert.equal(q.winnerName,winner);
+  assert.equal(q.winner,'rival');
+  assert.equal(q.heat.time,winningTime);
+  assert.deepEqual(q.rivals.map(r=>r.flight.p),positions);
+  const record=q.record();
+  assert.ok(record);
+  const better=guidedRun({ghost:record}).race;
+  near(better.best,pilot.elapsed);
+  assert.ok(better.record());
+  assert.ok(better.ghost(3));
+  assert.equal(better.ghost(pilot.elapsed+.01),null);
+  assert.match(better.tip(),/Gate|best lap/);
+  assert.equal(race({ghost:record}).sprint.best,null);
+  for(const options of [{gentle:true,ghost:record},{ghost:'corrupt'},{ghost:'x'.repeat(200001)}])
+    assert.equal(new Flight('race',{},field,options).race.best,null);
+});
+test('alignment is requested at twenty degrees, never during the automatic turn',()=>{
+  const f=trio();
+  f.race.countdown=0;
+  f.yaw=f.bearing(f.goal)+19*Math.PI/180;
+  assert.doesNotMatch(f.guidance().hint,/Line up/);
+  f.yaw+=2*Math.PI/180;
+  assert.match(f.guidance().hint,/Line up/);
+  f.face();
+  assert.doesNotMatch(f.guidance().hint,/Line up/);
+});
 test('a three-pilot launch holds distinct lanes through the same countdown',()=>{
   const player=trio(),bots=player.race.rivals;
   assert.deepEqual(bots.map(r=>r.name),['Kite','Echo']);

@@ -7,6 +7,7 @@ import {RaceRoom} from '../cloud/room.mjs';
 import {BaylightRoom} from '../cloud/baylight.mjs';
 import {raceGates} from '../public/js/race.js';
 import {steer} from './race-check.mjs';
+import {clock} from '../web/js/session.js';
 const [origin='http://127.0.0.1:8836',out='smoke-out/timeline',engine='chromium']=process.argv.slice(2);
 assert.ok(['127.0.0.1','localhost'].includes(new URL(origin).hostname));
 await mkdir(out,{recursive:true});
@@ -101,8 +102,24 @@ try{
     await page.waitForSelector('#tlFold');await shot('waiting');
     assert.equal(await loc('#tlFold').getAttribute('aria-expanded'),'false');
     const half=Math.floor(states.length*.62);
-    await frames(1,half);
+    if(race){
+      await loc('#quickQR canvas').waitFor();
+      socket.send(states[1]);socket.send(states[2]);
+      await loc('#collapse[aria-expanded=false]').waitFor();
+      assert.equal(await loc('#tlFold').getAttribute('aria-expanded'),'false');
+      await click('tlFold');
+    }
+    await frames(race?3:1,half);
     await shot('live');
+    if(race){
+      const leader=JSON.parse(states[half-1]).players[0];
+      assert.equal(await loc('#leaderName').innerText(),leader.name);
+      assert.equal(await loc('#leadGates').innerText(),leader.gate+' / '+raceGates.length+' gates');
+      await click('broadcast');await shot('projector-live');
+      assert.match(await loc('#broadcastNote').innerText(),/Fastest leg to gate/);
+      assert.equal(await loc('#broadcastOrder li').count(),5);
+      await click('broadcast');
+    }
     await click('tlKey');await shot('key');await click('tlKey');
     await loc('[data-span="15000"]').click();await shot('short');
     await loc('[data-span="0"]').click();
@@ -155,6 +172,16 @@ try{
     await closeReview();
     await page.waitForSelector('.timeline[data-state=Live]');
     await frames(states.length-1,states.length);await shot('final');
+    if(race){
+      const [first,second]=JSON.parse(states.at(-1)).players;
+      assert.equal(await loc('#raceClock').innerText(),clock(first.finish));
+      assert.equal(await loc('#leaderName').innerText(),first.name);
+      assert.equal(await loc('#roster [data-medal="1"] b').innerText(),first.name);
+      assert.equal(await loc('#roster [data-medal="2"] small').innerText(),'+'+(Math.round((second.finish-first.finish)/10)/100).toFixed(2)+' s');
+      await click('broadcast');await shot('projector-final');
+      assert.equal(await loc('#broadcastTime').innerText(),clock(first.finish));
+      await click('broadcast');
+    }
     await loc('#tlPlot').press('Home');await page.waitForSelector('.timeline[data-state=Replay]');
     await loc('#tlPlot').press('ArrowRight');await settle();
     assert.ok(Number(await cursor())>=1);
@@ -163,6 +190,11 @@ try{
     assert.equal(await loc('.timeline').getAttribute('data-state'),'Final');
     await click('tlFold');await shot('fold');
     await page.setViewportSize({width:390,height:744});await shot('phone');
+    if(race){
+      assert.ok(await loc('#roster li').last().evaluate(el=>
+        el.getBoundingClientRect().bottom<=document.getElementById('controls').getBoundingClientRect().top+1),
+        'all five positions should fit above the rematch controls');
+    }
     await loc('#tlFold').tap();await shot('phone-open');
     await loc('#tlList').tap();await shot('phone-list');
     await event.nth(1).tap();await shot('phone-replay');
@@ -182,7 +214,14 @@ try{
     };
     await push(0);
     assert.equal(await loc('#tlFold').getAttribute('aria-expanded'),'false');
+    if(race){
+      await click('heats');await shot('previous-heat');
+      assert.equal(await loc('#heatHistory li').count(),1);
+      assert.equal(await loc('#heatHistory div').count(),5);
+      await click('pilots');
+    }
     await push(half);
+    if(race)await click('tlFold');
     await page.waitForSelector('.timeline[data-state=Live]');
     assert.ok(Number(await chart.getAttribute('aria-valuemin'))>5);
     await click('tlList');await page.waitForSelector('#tlDrawer button[data-event]:disabled');
@@ -191,6 +230,20 @@ try{
     if(race)assert.equal(await loc('#tlDrawer button[data-event]').count(),5*raceGates.length);
     else assert.equal(await loc('#tlDrawer button[data-event]:disabled').count(),0);
     await click('tlList');
+    if(race){
+      const tied=JSON.parse(states.at(-1));
+      tied.heat+=2;
+      const [winner,joint]=tied.players;
+      joint.finish=winner.finish;joint.rank=1;joint.splits[joint.splits.length-1]=joint.finish;
+      const retired=tied.players.at(-1);
+      retired.dnf=true;retired.rank=null;retired.finish=null;retired.splits.pop();retired.gate--;
+      socket.send(JSON.stringify(tied));
+      await page.waitForFunction(()=>document.getElementById('phase').textContent==='Joint winners');
+      assert.equal(await loc('#roster [data-medal="1"]').count(),2);
+      assert.equal(await loc('#roster [data-medal="2"]').count(),0);
+      assert.equal(await loc('#roster li').last().locator('strong').innerText(),'DNF');
+      assert.equal(await loc('#heatHistory li').count(),3);
+    }
     assert.deepEqual(errors,[]);assert.deepEqual(commands,[]);
     console.log('PASS',mode,states.length,'snapshots and local replay');
   }catch(e){
@@ -210,7 +263,7 @@ try{
       await page.waitForSelector(race?'#link[data-link=live]':'#demo');
       await page.waitForSelector(race?'#stage[data-layer="3d"]':'#field.presented');
       if(race){
-        await page.click('#collapse');await page.waitForSelector('#quickQR canvas');
+        await page.waitForSelector('#quickQR canvas');
       }else{
         await page.click('#demo');await page.waitForSelector('body[data-phase=playing]');
         await page.click('#stopDemo');await page.waitForSelector('body[data-phase=lobby]');

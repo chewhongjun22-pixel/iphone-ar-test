@@ -24,7 +24,7 @@ button, #classic { font-variation-settings: "wght" 600; }
 #flightForm { width: min(44vw,480px); grid-row: 2; padding-block: 24px; }
 #hangar h1 { font-size: clamp(42px,6vw,84px); margin: 9px 0 24px; letter-spacing: -.04em; }
 #hangar .cityName { display: block; color: var(--light); margin-top: 4px; font: 500 16px/1.25 "DM Sans",sans-serif; letter-spacing: 0; }
-#missions { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+#missions { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; }
 #missions button {
   flex-direction: column; justify-content: center; gap: 6px;
   height: 80px; padding: 0 2px; font-size: 15px; line-height: 1.2;
@@ -554,17 +554,17 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 }
 #hud #compass { left: calc(var(--left) + 62px); transform: none; }
 @media (max-width: 1000px) { #hud #compass { display: none; } }
-/* Flight telemetry floats over the world. Keep the centre of the
-   banner open to map gestures, with contrast on the glyphs only. */
+/* Keep the flight path open to map gestures and use a stable surface
+   under the race labels against both the bright sky and dark water. */
 #hud.racing #banner {
-  border: 0; border-radius: 0; padding: 7px 8px;
-  background: transparent; box-shadow: none;
+  border: 1px solid #a4c9ed40; border-radius: 15px; padding: 7px 8px;
+  background: #07192fd9; box-shadow: 0 3px 16px #05142617;
   -webkit-backdrop-filter: none; backdrop-filter: none;
   pointer-events: none;
-  --outline: 0 1px 2px #06152a, 0 0 4px #06152a, 0 0 10px #06152acc;
+  --outline: none;
 }
 .daylight #hud.racing #banner {
-  --outline: 0 0 2px white, 0 0 4px white, 0 0 9px white;
+  background: #f4fbffea; border-color: #e4f2ff;
 }
 #hud.racing #banner :is(#round,#objective,#action,#toast,#guide,#detail) {
   text-shadow: var(--outline);
@@ -586,15 +586,15 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
   #hud.racing #objective { font-size: clamp(13px,8cqi,15px); letter-spacing: -.02em; }
 }
 #hud.racing #action { margin-top: 4px; font-size: 13px; }
-#hud.racing #face {
+#hud.timed #face {
   display: flex; width: auto; min-width: 0; gap: 4px; padding: 0 8px;
   font-size: 13px; white-space: nowrap;
 }
-#hud.racing #face svg { display: block; width: 16px; height: 16px; }
-#hud.racing #face.turnNow { color: #341400; background: #ffab67; border-color: #ffedce; }
-#hud.racing #face.turnNow svg { color: inherit; }
+#hud.timed #face svg { display: block; width: 16px; height: 16px; }
+#hud #face.turnNow { color: #341400; background: #ffab67; border-color: #ffedce; }
+#hud #face.turnNow svg { color: inherit; }
 @media (max-width: 369px) {
-  #hud.racing #face { padding: 0 6px; font-size: 12px; gap: 2px; }
+  #hud.timed #face { padding: 0 6px; font-size: 12px; gap: 2px; }
 }
 @media (max-height: 540px) and (orientation: landscape) {
   #hud.racing #banner {
@@ -614,7 +614,7 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 #hud:not(.online) #raceTrack div:last-child { order: -1; }
 #raceTrack b {
   position: absolute; inset: auto 0 5px; display: flex; gap: 4px; align-items: center; justify-content: center; white-space: nowrap;
-  font: 700 11px/1.15 "DM Sans",sans-serif; text-shadow: var(--outline);
+  font: 700 12px/1.15 "DM Sans",sans-serif; text-shadow: var(--outline);
 }
 #raceTrack b::before {
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
@@ -629,6 +629,71 @@ body.daylight:is(.mapPreview,.loading) #hangar { background: linear-gradient(90d
 .rivalBadge::after {
   content: ""; position: absolute; top: 100%; left: calc(50% - 4px);
   border: 4px solid transparent; border-top: 5px solid var(--pilot);
+}
+
+/* Keep the launch choices readable on narrow portrait and landscape phones. */
+@media(max-width: 480px) {
+  #hangar .skyTools { gap: 5px; }
+  #hangar .skyTools button { font-size: 13px; padding-inline: 10px; }
+  #hangar .skyTools #openOptions { padding: 0; }
+  #learn svg { display: none; }
+  #missions { gap: 5px; }
+  #missions button { font-size: clamp(12px,3.45vw,14px); letter-spacing: -.025em; }
+}
+@media(max-width: 374px) {
+  #hangar .skyTools button { padding-inline: 7px; }
+  #watch svg { display: none; }
+}
+@media(max-width: 600px) and (orientation: landscape) {
+  #missions button { font-size: 12px; letter-spacing: -.02em; }
+}
+#hud.timed .metrics span:has(#score) { display: none; }
+body:not(.daylight) :is(.skyTools,.flightbar) button { background-color: #0b2139e8; color: #fff; border-color: #bddeff58; }
+#hud.racing #banner :is(#round,#guide) { font-size: 12px; }
+#hud.racing #countdown:not([hidden]) {
+  inset: 46% auto auto 50%; transform: translate(-50%,-50%);
+  width: clamp(70px,18vmin,108px); aspect-ratio: 1; border-radius: 50%;
+  background: #091c30de; color: white; border: 2px solid #ffac70;
+  font-size: clamp(34px,9vmin,58px); text-shadow: none; pointer-events: none;
+}
+#leaveFlight,#complete {
+  width: min(415px,calc(100% - var(--left) - var(--right)));
+  max-height: calc(100dvh - var(--top) - var(--bottom));
+  color: var(--paper); background: #0b1e32; padding: 22px;
+  border: 1px solid var(--line); border-radius: 20px; touch-action: pan-y;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+#leaveFlight::backdrop { background: #0817288f; }
+.daylight #leaveFlight { color: #10283d; background: #f5fbff; }
+#complete h2,#leaveFlight h2 { font-size: clamp(25px,7vw,31px); margin: 6px 0; }
+/* Announce the static heading on open. Keep the ring for interactive controls. */
+#complete #result[tabindex="-1"]:focus { outline: none; }
+#leaveNote,#summary,#lapBest,#lapTip { font-size: 15px; line-height: 1.38; margin: 6px 0; }
+#lapBest { font-weight: 700; font-variant-numeric: tabular-nums; }
+#lapTip { color: var(--light); font-size: 14px; }
+#medalTargets,.leaveActions { display: flex; gap: 8px; margin: 14px 0; padding: 0; }
+#medalTargets li {
+  list-style: none; flex: 1; display: grid; gap: 3px; text-align: center; padding: 7px 0;
+  font-size: 13px; border-radius: 10px; border: 1px solid var(--line); font-weight: 600;
+}
+#medalTargets strong { font: 700 16px/1.15 "Space Grotesk",sans-serif; }
+#medalTargets .earned { color: #351d06; background: #ffc28a; border-color: transparent; }
+#lapDetails { border-block: 1px solid var(--line); margin-top: 12px; }
+#lapDetails summary { font-size: 14px; font-weight: 700; padding-block: 13px; cursor: pointer; }
+#lapDetails #splits { display: block; margin: 0 0 8px; max-height: max(140px,30dvh); overflow-y: auto; }
+#lapDetails #splits li { display: flex; gap: 9px; align-items: baseline; font-size: 13px; }
+#lapDetails #splits strong { margin-left: auto; color: var(--paper); font-variant-numeric: tabular-nums; }
+#lapDetails #splits span { order: 2; min-width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+#lapDetails #splits .ahead { color: var(--aqua); }
+#finishLap { width: 100%; margin: 12px 0 0; font-size: 15px; }
+#complete:has(#finishLap:not([hidden])) #again { margin-top: 8px; }
+.leaveActions { margin: 18px 0 0; }
+.leaveActions button { flex: 1; padding: 0 4px; font-size: 15px; }
+#stay { color: #241509; background: #ff9d59; font-weight: 700; }
+#quit,#finishLap { color: inherit; border: 1px solid currentColor; background: transparent; }
+@media(max-width: 370px),(max-height: 560px){
+  #complete,#leaveFlight { padding: 14px; }
+  #medalTargets { margin: 8px 0; }
 }
 
 /* Keep the map surface clear for two-finger gestures. */
@@ -700,4 +765,79 @@ body:not(.loading) #loadCity, .loading #missionHint { display: none; }
 .loading #cityPreview {
   display: block; position: absolute; inset: 0; margin: auto;
   width: 100%; height: 96%; object-fit: contain; pointer-events: none;
+}
+
+/* Map tour. Keep the disclosure above the controls so the arrows and
+   toggle stay under the same thumb when a fact is pinned or dismissed. */
+#mapDock:has(#mapStampBook) { display: flex; flex-direction: column; }
+#mapDock .mapTools #mapStamps {
+  padding: 0 12px; border-radius: 24px; gap: 5px; white-space: nowrap;
+  font-size: 14px; font-variant-numeric: tabular-nums;
+}
+#mapDock #mapStamps svg { width: 18px; height: 18px; }
+#mapDock #mapStamps span:last-child { color: var(--aqua); min-width: 1.8em; }
+#mapDock .mapTools #mapStamps[aria-expanded="true"] { border-color: var(--aqua); }
+#mapDock #mapStampBook {
+  order: -1; padding: 11px 12px; margin-bottom: 8px; border-radius: 18px;
+  color: var(--paper); background: var(--glass); border: 1px solid var(--line);
+}
+#mapDock #mapFact { font-size: 15px; line-height: 1.3; text-wrap: balance; }
+#mapDock #mapStampBook ol {
+  display: flex; justify-content: space-between; gap: 3px;
+  margin: 9px 0 0; padding: 0; list-style: none;
+}
+#mapDock #mapStampBook li {
+  display: grid; place-items: center; width: min(10%,31px); aspect-ratio: 1;
+  color: var(--light); border: 1px dashed currentColor; border-radius: 50%; opacity: .45;
+}
+#mapDock #mapStampBook svg { width: 75%; height: auto; stroke-width: 1.7; }
+#mapDock #mapStampBook .collected {
+  color: var(--aqua); border-style: solid; opacity: 1;
+  background: color-mix(in srgb,var(--aqua) 10%,transparent);
+}
+#mapDock #mapStampBook .current { background: var(--aqua); color: var(--ink); border-color: var(--aqua); }
+#mapPins .stamped:not(.selected) { background: #006779; width: 14px; height: 14px; }
+#mapPins .stamped:not(.selected)::after {
+  content: ""; position: absolute; box-sizing: border-box; top: 1px; left: 3px; width: 4px; height: 7px;
+  border: solid white; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+#mapPins .mapPinLabel {
+  position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none;
+  width: max-content; white-space: nowrap; padding: 4px 8px; border-radius: 7px;
+  font: 600 13px/16px "DM Sans",sans-serif; color: var(--paper); background: var(--glass);
+  box-shadow: 0 2px 6px #081f3933;
+}
+#mapPins .mapPinLabel::before {
+  content: ""; position: absolute; width: 2px; height: 18px; background: var(--glass);
+  left: calc(50% - 1px); box-shadow: 0 1px 2px #081f3940;
+}
+#mapPins .mapPinLabel[data-side="above"]::before { top: 100%; }
+#mapPins .mapPinLabel[data-side="below"]::before { bottom: 100%; }
+#mapPins .mapPinLabel:is([data-side="left"],[data-side="right"])::before {
+  width: 18px; height: 2px; top: calc(50% - 1px); left: 100%;
+}
+#mapPins .mapPinLabel[data-side="right"]::before { left: auto; right: 100%; }
+#hud.touring :is(.flightbar,#switchMode) { z-index: 1; }
+body.cameraOn #mapDock #mapStamps span:first-of-type { display: none; }
+@media (max-width: 375px) {
+  #mapDock #mapStamps span:first-of-type { display: none; }
+  #mapDock .mapTools #mapStamps, #mapDock #mapFilm { padding-inline: 10px; }
+}
+@media (max-width: 360px) {
+  body.cameraOn #mapDock #mapFilm span { font-size: 0; }
+  body.cameraOn #mapDock #mapFilm { width: 44px; padding: 0; gap: 0; }
+  #mapDock #mapFact { font-size: 14px; }
+}
+@media (max-width: 680px), (max-height: 540px) {
+  #mapPins .mapPinLabel { font-size: 0; padding-inline: 7px; }
+  #mapPins .mapPinLabel::after { content: attr(data-short); font-size: 12px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  #mapDock .mapTools #mapStamps {
+    flex-direction: column; gap: 1px; width: 44px; padding: 0; font-size: 12px;
+  }
+  #mapDock #mapStamps span:first-of-type { display: none; }
+  #mapDock #mapStampBook { padding: 8px 10px; }
+  #mapDock #mapFact { font-size: 14px; }
+  #mapDock #mapStampBook ol { margin-top: 6px; }
 }

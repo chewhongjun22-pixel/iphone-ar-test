@@ -15,6 +15,8 @@ try{
  // Record the ranges actually submitted for 3D drawing. A course can
  // still be visible while its camera quietly zooms during a pure turn.
  await p.addInitScript(()=>{
+   Object.defineProperty(navigator,'share',{value:async data=>{window.pilotInvitation=data},configurable:true});
+   Object.defineProperty(navigator,'canShare',{value:()=>true,configurable:true});
    const send=Worker.prototype.postMessage;
    window.orbitViews=[];
    Worker.prototype.postMessage=function(view,...rest){
@@ -71,6 +73,18 @@ try{
  await p.locator('#link[data-link=live]').waitFor();
  await p.locator('#stage[data-layer="3d"]').waitFor();
  await p.evaluate(()=>document.fonts.ready);await settle();
+ assert.equal(await p.locator('#collapse').getAttribute('aria-expanded'),'true');
+ await p.locator('#quickQR canvas').waitFor();
+ await save('invitation-open');
+ await click('share');await click('shareLink');
+ assert.equal(await p.evaluate(()=>window.pilotInvitation.url),await p.locator('#invite .launch').getAttribute('href'));
+ await click('close');await click('room');
+ await p.locator('#openRoom button[type=submit]').click();
+ assert.ok(await p.locator('#roomError').isVisible());
+ await p.locator('#roomCode').fill('abc123');
+ assert.ok(await p.locator('#roomError').isHidden());
+ await click('close');
+ await click('collapse');await settle();
  console.log('3D renderer',await p.locator('#stage').getAttribute('data-renderer'));
  const layouts=phone?[['portrait',390,744],['turn',844,390],['back',390,744]]:[['desktop',1703,1107],['tall',1024,1060],['notebook',1072,640],['SE',320,568],['iPhone',390,744],['landscape',844,390],['short',568,320],['mini',360,640],['tablet',768,1024]];
  for(const [name,width,height] of layouts){
@@ -159,7 +173,12 @@ try{
      await click('broadcast');await p.locator('#standings').waitFor();await save('projector');
      await p.keyboard.press('Escape');await p.locator('#panel').waitFor();
    }
-   await click('collapse');await p.locator('#inviteCard').waitFor();
+   await click('collapse');await p.locator('#quickQR canvas').waitFor();await settle();
+   const scan=await p.locator('#quickQR canvas').evaluate(el=>{
+     const qr=el.getBoundingClientRect(),panel=document.getElementById('panel').getBoundingClientRect();
+     return qr.width>=90&&qr.top>=panel.top&&qr.bottom<=panel.bottom&&el===document.elementFromPoint(qr.x+qr.width/2,qr.y+qr.height/2);
+   });
+   assert.ok(scan,'QR obstructed at '+name);
    await save(name+'-open');
    assert.equal(await p.locator('#collapse').getAttribute('aria-expanded'),'true');
    await p.locator('#collapse').focus();

@@ -1,207 +1,197 @@
-/* App layout on top of Ionic. Components come from Ionic; this file places them over the camera. */
+/* Match Skyport's daylight and dusk palettes over a live camera feed. */
+@font-face { font-family: "DM Sans"; src: url(../assets/fonts/dm-sans-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url(../assets/fonts/space-grotesk-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap; }
 :root {
-  --bg: #0b1220;
-  --glass-bg: rgba(12, 18, 30, 0.62);
-  --glass-line: rgba(255, 255, 255, 0.14);
-  --muted: #9aa6ba;
-  --ok: #4ade80;
-  --warn: #fbbf24;
-  --bad: #f87171;
-  --cyan: #39d0ff;
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
-
-  /* Ionic theme: orange primary to match the drone LEDs */
-  --ion-color-primary: #ff7a45;
-  --ion-color-primary-rgb: 255, 122, 69;
-  --ion-color-primary-contrast: #1a0d06;
-  --ion-color-primary-contrast-rgb: 26, 13, 6;
-  --ion-color-primary-shade: #e06b3d;
-  --ion-color-primary-tint: #ff8758;
-  --ion-color-secondary: #39d0ff;
-  --ion-color-secondary-rgb: 57, 208, 255;
-  --ion-color-secondary-contrast: #041a22;
-  --ion-color-secondary-contrast-rgb: 4, 26, 34;
-  --ion-color-secondary-shade: #32b7e0;
-  --ion-color-secondary-tint: #4dd5ff;
-  color-scheme: dark;
+  --top: max(12px, var(--safe-t));
+  --bottom: max(12px, var(--safe-b));
+  --left: max(12px, var(--safe-l));
+  --right: max(12px, var(--safe-r));
+  --orange: #ff934d;
+  --ink: #0c273c;
+  --muted: #315266;
+  --aqua: #006378;
+  --panel: #f4fafc;
+  --glass-bg: rgba(245, 251, 254, .95);
+  --line: #12364e33;
+  --ok: #00643d;
+  --warn: #864000;
+  --bad: #a12f27;
+  --accent: #c74610;
+  color-scheme: light;
 }
-
+body.night {
+  color-scheme: dark;
+  --ink: #fff9ee;
+  --muted: #c7d7e8;
+  --aqua: #8fe7f9;
+  --panel: #0e1a2c;
+  --glass-bg: rgba(8, 20, 35, .9);
+  --line: #cbe1ff40;
+  --ok: #74eaaa;
+  --warn: #ffce82;
+  --bad: #ffaaa6;
+  --accent: #ffad7c;
+}
+* { box-sizing: border-box; }
 html, body {
-  margin: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--bg);
-  -webkit-user-select: none;
-  user-select: none;
-  overscroll-behavior: none;
-  touch-action: none;
+  margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none;
+  color: var(--ink); background: var(--panel);
+  font: 16px/1.4 "DM Sans", system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
 }
 [hidden] { display: none !important; }
+button, a, input { color: inherit; font: inherit; touch-action: manipulation; cursor: pointer; }
+button, a {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  gap: 7px; font-weight: 650; text-decoration: none;
+}
+button {
+  padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: transparent;
+  -webkit-user-select: none; user-select: none;
+}
+button:disabled { opacity: .7; cursor: wait; }
+button:enabled:active { filter: brightness(.9); }
+:focus-visible { outline: 3px solid var(--aqua); outline-offset: 2px; }
+svg {
+  width: 21px; height: 21px; flex-shrink: 0; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
+}
+.symbols { position: absolute; width: 0; height: 0; }
+.round { width: 44px; padding: 0; }
+.primary, .scenario-row [aria-pressed=true] {
+  color: #28160c; background: var(--orange); border-color: transparent;
+}
+.glass {
+  background: var(--glass-bg); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 3px 12px #071e3333;
+}
+p, h1, h2 { margin: 0; }
+h1, h2, .primary, .back-to-skyport {
+  font-family: "Space Grotesk", system-ui, sans-serif; font-weight: 700; font-variation-settings: "wght" 700;
+}
+button, #place-chip, .kicker, .stick-hint { font-variation-settings: "wght" 650; }
 
 #camera, #scene { position: fixed; inset: 0; width: 100%; height: 100%; }
 #camera { object-fit: cover; display: none; background: #000; }
 body.ar-camera #camera { display: block; }
 body.ar-sky #camera { display: none; }
-#scene { display: block; outline: none; }
+#scene { display: block; touch-action: none; }
+body:not(.ar-camera) #labels { display: none; }
 
-.glass {
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px) saturate(1.3);
-  -webkit-backdrop-filter: blur(16px) saturate(1.3);
-  border: 1px solid var(--glass-line);
-}
-
-/* ---------- start screen ---------- */
+/* Start with a view of the actual city, without opening the camera. */
 #loader {
-  position: fixed; inset: 0; z-index: 50;
-  display: grid; place-items: center;
-  /* the city slowly turns behind this while it loads */
-  background: radial-gradient(120% 80% at 50% 0%, rgba(27, 42, 72, 0.82) 0%, rgba(11, 18, 32, 0.92) 65%);
-  transition: opacity 0.5s ease;
-  color: #eef2f8;
+  position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column;
+  align-items: start; overflow-y: auto; gap: 18px;
+  padding: var(--top) max(6vw,var(--right)) var(--bottom) max(6vw,var(--left));
+  background: linear-gradient(90deg, var(--panel) 0%, var(--panel) max(16%, 290px), transparent max(70%, 610px));
 }
-#loader.done { opacity: 0; pointer-events: none; }
-#loader:not(.done) ~ :is(#hud,#bigtext) { visibility: hidden; }
-.back-to-skyport {
-  position: absolute; top: max(var(--safe-t), 8px); left: max(var(--safe-l), 12px);
-  display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px;
-  color: #ffd2b7; font-size: 15px; font-weight: 600; text-decoration: none;
+.back-to-skyport { font-size: 17px; letter-spacing: .065em; }
+.back-to-skyport svg + svg { color: var(--accent); width: 29px; height: 29px; }
+.loader-card { margin-block: auto; padding-bottom: 6vh; width: min(100%, 355px); }
+.kicker { color: var(--aqua); font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .11em; }
+h1 { font-size: clamp(42px, 6vw, 64px); line-height: 1.08; letter-spacing: -.05em; margin: 6px 0 12px; }
+#loader-status { font-size: 16px; text-wrap: pretty; }
+progress { display: block; width: 100%; height: 7px; accent-color: currentColor; }
+#loader-bar { color: var(--accent); margin: 18px 0; }
+#btn-start-ar { width: 100%; font-size: 18px; border-radius: 14px; height: 56px; margin: 24px 0 12px; }
+#privacy, .credits { color: var(--muted); font-size: 13px; }
+#loader:not([hidden]) ~ :is(#readouts,#bigtext) { visibility: hidden; }
+#resume {
+  z-index: 18; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 100vmax #0711209e; padding: 0 20px; min-height: 52px; white-space: nowrap;
 }
-.loader-card { text-align: center; padding: 24px; width: min(340px, 88vw); }
-.hero-drone { width: min(260px, 70vw); margin: 0 auto 6px; display: block; filter: drop-shadow(0 0 18px rgba(57, 208, 255, 0.45)); animation: hover 3.2s ease-in-out infinite; }
-@keyframes hover { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-10px) rotate(1deg); } }
-.kicker { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--cyan); margin: 0 0 4px; }
-.loader-card h1 { font-size: 28px; margin: 0 0 6px; letter-spacing: -0.02em; font-weight: 700; }
-#loader-status { margin: 0 0 16px; color: var(--muted); }
-#loader-bar { --background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
-#start-actions { margin-top: 8px; }
-#btn-start-ar { --box-shadow: 0 10px 34px rgba(255, 122, 69, 0.4); font-weight: 700; }
-.hint { color: var(--muted); font-size: 12px; margin: 10px 0 0; }
 
-/* ---------- top bar ---------- */
+/* Camera tools and in-flight information */
 #topbar {
-  position: fixed; z-index: 10;
-  top: calc(var(--safe-t) + 8px); left: calc(var(--safe-l) + 10px); right: calc(var(--safe-r) + 10px);
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  pointer-events: none;
+  position: fixed; z-index: 10; top: var(--top); left: var(--left); right: var(--right);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
 }
-#topbar > * { pointer-events: auto; }
-#place-chip { margin: 0; height: 44px; --color: #fff; --background: var(--glass-bg); font-weight: 600; }
-#place-chip ion-icon { color: var(--ion-color-primary); }
-.top-actions { display: flex; gap: 6px; }
-ion-button.round {
-  --border-radius: 50%; --padding-start: 0; --padding-end: 0; --color: #fff;
-  width: 44px; height: 44px; margin: 0; border-radius: 50%; overflow: hidden;
+#place-chip { display: flex; gap: 6px; align-items: center; height: 44px; padding: 0 12px; font-weight: 650; font-size: 14px; }
+#place-chip svg { color: var(--accent); }
+.top-actions { display: flex; gap: 6px; pointer-events: auto; }
+#readouts {
+  position: fixed; z-index: 11; top: calc(var(--top) + 52px); left: var(--left); right: var(--right);
+  display: grid; justify-items: start; gap: 6px; pointer-events: none;
 }
-
-/* ---------- HUD ---------- */
-/* Collapsed by default: one small pill with the scenario name and a single status. Tap to open the details. */
-#hud {
-  position: fixed; z-index: 9; margin: 0;
-  top: calc(var(--safe-t) + 60px); left: calc(var(--safe-l) + 10px);
-  width: min(268px, calc(100vw - 20px));
-  border-radius: 16px; box-shadow: none; color: #eef2f8;
+#readouts > * { max-width: 100%; }
+#readouts :is(button,#hud-details) { pointer-events: auto; }
+#hud { font-size: 14px; font-variant-numeric: tabular-nums; }
+#hud-toggle { width: 100%; justify-content: start; border: 0; }
+#hud-toggle svg { width: 18px; margin-left: auto; }
+#hud-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+#hud-title { font-weight: 700; white-space: nowrap; }
+#hud-summary { color: var(--muted); font-size: 13px; }
+#hud-toggle[aria-expanded=true] #hud-summary, #hud-toggle[aria-expanded=false] #hud-clock { display: none; }
+#hud-clock { margin-inline-start: auto; color: var(--muted); }
+#hud-details {
+  width: min(308px, 100vw - var(--left) - var(--right) - 2px); padding: 0 12px 12px;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 245px); overflow-y: auto; overscroll-behavior: contain;
 }
-#hud ion-card-header { padding: 12px 14px 6px; cursor: pointer; }
-#hud ion-card-content { padding: 0 14px 12px; font-size: 13px; }
-.hud-head { display: flex; align-items: center; gap: 8px; }
-#hud-title { font-size: 15px; font-weight: 700; color: #fff; flex: 1; }
-#hud-summary { display: none; font-size: 12px; font-weight: 600; color: #dfe6f1; white-space: nowrap; }
-#hud-summary.ok { color: var(--ok); }
-#hud-summary.warn { color: var(--warn); }
-#hud-summary.bad { color: var(--bad); }
-#hud-clock { font-variant-numeric: tabular-nums; font-size: 12px; }
-#hud-chevron { font-size: 14px; color: var(--muted); transform: rotate(180deg); transition: transform 0.2s ease; }
-#hud.collapsed { width: auto; max-width: calc(100vw - 20px); border-radius: 999px; }
-#hud.collapsed ion-card-content { display: none; }
-#hud.collapsed ion-card-header { padding: 7px 12px; min-height: 44px; justify-content: center; }
-#hud.collapsed #hud-title { font-size: 12px; flex: none; }
-#hud.collapsed #hud-summary { display: inline; }
-#hud.collapsed #hud-clock { display: none; }
-#hud.collapsed #hud-chevron { transform: none; }
-#hud-body { display: grid; gap: 3px; max-height: 26vh; overflow: auto; }
-.hud-row { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+#hud-body { display: grid; gap: 4px; }
+.hud-row { display: flex; justify-content: space-between; gap: 10px; }
 .hud-row .k { color: var(--muted); }
-.hud-row .v { color: #fff; text-align: right; }
-.hud-row .v.ok { color: var(--ok); }
-.hud-row .v.warn { color: var(--warn); }
-.hud-row .v.bad { color: var(--bad); }
+.hud-row .v { font-weight: 600; text-align: right; }
+#hud .ok { color: var(--ok); }
+#hud .warn { color: var(--warn); }
+#hud .bad { color: var(--bad); }
 #hud-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-#hud-actions:empty { display: none; }
-#hud-actions ion-button[fill="outline"] { --color: #fff; --border-color: rgba(255, 255, 255, 0.35); }
-#hud-actions ion-button { flex: 1 1 auto; margin: 0; --border-radius: 10px; font-size: 13px; height: 34px; text-transform: none; }
+#hud-actions button { flex: 1 1 auto; }
+#hud-actions:empty, #stats:empty { display: none; }
+#stats { font: 12px/1.4 ui-monospace, Menlo, monospace; padding: 5px 9px; border-radius: 8px; }
+#notice { display: flex; align-items: center; gap: 10px; width: fit-content; padding: 9px 12px; max-width: min(100%, 370px); font-size: 14px; }
+#notice button { flex-shrink: 0; }
+#readouts:has(#hud-details:not([hidden])) :is(#stats,#notice:has(button[hidden])) { display: none; }
 
-/* ---------- dock ---------- */
+/* View and scenario choices */
 #dock {
-  position: fixed; z-index: 10;
-  left: calc(var(--safe-l) + 10px); right: calc(var(--safe-r) + 10px);
-  bottom: calc(var(--safe-b) + 10px);
-  display: grid; gap: 8px; max-width: 560px; margin: 0 auto;
+  position: fixed; z-index: 10; bottom: var(--bottom); left: var(--left); right: var(--right);
+  display: grid; gap: 8px; max-width: 510px; margin: 0 auto;
 }
-.chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; padding: 2px; margin: -2px; }
-.chips::-webkit-scrollbar { display: none; }
-.chips ion-chip {
-  flex: 0 0 auto; margin: 0; height: 44px; font-weight: 600; font-size: 13px;
-  --background: var(--glass-bg); --color: #e9eef6;
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--glass-line);
-}
-.chips ion-chip.active { --background: rgba(57, 208, 255, 0.24); --color: #d6f5ff; border-color: rgba(57, 208, 255, 0.75); }
-.chips ion-chip.tool { border-style: dashed; }
-.chips ion-chip ion-icon { margin-inline: 0 6px; font-size: 16px; }
-.scenario-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 18px; }
-.scenario-row ion-button {
-  margin: 0; height: 60px; --border-radius: 14px; --color: #dfe6f1;
-  --padding-start: 4px; --padding-end: 4px; text-transform: none;
-  transition: transform 0.12s ease;
-}
-.scenario-row ion-button:active { transform: scale(0.96); }
-.scenario-row ion-button.active { --background: rgba(255, 122, 69, 0.24); --color: #ffd2bf; }
-.scenario-row ion-button.active::part(native) { box-shadow: inset 0 0 0 1px rgba(255, 122, 69, 0.75); }
-.sc { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; font-weight: 600; letter-spacing: 0; }
-.sc ion-icon { font-size: 22px; }
+.chips, .scenario-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.chips button { gap: 5px; font-size: 14px; padding: 0 2px; }
+.chips svg { width: 18px; height: 18px; }
+.chips [aria-pressed=true] { background: #112f46; color: white; border-color: #8fe7f9; }
+.chips:has([data-view=fpv][hidden]) { grid-template-columns: 1fr 1fr; }
+.scenario-row { gap: 4px; padding: 4px; border-radius: 17px; }
+.scenario-row button { flex-direction: column; gap: 3px; font-size: 13px; padding: 5px 0; border: 0; min-height: 55px; }
+.scenario-row svg { width: 22px; height: 22px; }
+body.pilot #viewpoints { display: none; }
 
-/* ---------- in-scene labels (scenario markers only) ---------- */
+/* Scenario markers over video */
 #labels { position: fixed; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; }
 .label {
-  position: absolute; left: 0; top: 0;
-  font: 600 11px -apple-system, system-ui, sans-serif; white-space: nowrap; color: #fff;
-  padding: 3px 7px; border-radius: 8px;
-  background: rgba(10, 16, 28, 0.7); border: 1px solid var(--glass-line);
-  will-change: transform;
+  position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 650; white-space: nowrap; color: #fff;
+  padding: 3px 7px; border-radius: 8px; background: #081423df; border: 1px solid #ffffff40; will-change: transform;
 }
-.label.alert { background: rgba(248, 113, 113, 0.3); border-color: rgba(248, 113, 113, 0.7); }
-
-/* ---------- "motion is off" prompt ---------- */
+.label.alert { background: #691d1de8; border-color: #ff9a9a; }
 #motion-fix {
-  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 142px);
-  display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 14px; border-radius: 999px;
-  border: 1px solid rgba(250, 204, 21, 0.7); color: #fff; font: 600 13px -apple-system, system-ui, sans-serif; white-space: nowrap;
+  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 128px);
+  color: var(--aqua); font-size: 14px; white-space: nowrap;
 }
-#motion-fix[hidden] { display: none; }
-#motion-fix ion-icon { font-size: 16px; color: #facc15; }
-#motion-fix b { padding: 5px 11px; border-radius: 999px; background: #facc15; color: #1a1300; font-weight: 700; }
-body.pilot #motion-fix { bottom: calc(var(--safe-b) + 270px); }
+body.pilot #motion-fix { bottom: calc(var(--bottom) + var(--stick-size) + 118px); }
+body:has(#hud-details:not([hidden])) #motion-fix { display: none; }
 
+body { --stick-size: min(150px, 34vh, (100vw - var(--safe-l) - var(--safe-r) - 146px) / 2); }
 /* ---------- Fly: transmitter gimbals ---------- */
 #sticks {
-  position: fixed; z-index: 8; left: 0; right: 0; bottom: calc(var(--safe-b) + 96px);
+  position: fixed; z-index: 8; left: 0; right: 0; bottom: calc(var(--bottom) + 106px);
   display: flex; justify-content: space-between; align-items: flex-end;
   padding: 0 calc(var(--safe-r) + 14px) 0 calc(var(--safe-l) + 14px); pointer-events: none;
 }
 .gimbal {
   --x: 0; --y: 0;
-  position: relative; width: min(150px, 34vh, (100vw - var(--safe-l) - var(--safe-r) - 146px) / 2); aspect-ratio: 1; border-radius: 50%;
+  position: relative; width: var(--stick-size); aspect-ratio: 1; border-radius: 50%;
   pointer-events: auto; touch-action: none;
   /* machined bezel */
   background:
     radial-gradient(circle at 50% 50%, rgba(8, 12, 20, 0.0) 62%, rgba(255, 255, 255, 0.10) 63%, rgba(20, 28, 42, 0.85) 66%, rgba(8, 12, 20, 0.9) 100%);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
-.gimbal::before { content: ""; position: absolute; inset: -18px; border-radius: 50%; } /* forgiving touch area */
+.gimbal::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; } /* forgiving touch area */
 .gimbal-well {
   position: absolute; inset: 12%; border-radius: 50%;
   background:
@@ -211,7 +201,6 @@ body.pilot #motion-fix { bottom: calc(var(--safe-b) + 270px); }
     radial-gradient(circle, rgba(6, 10, 18, 0.55) 0 78%, transparent 79%);
   -webkit-mask: radial-gradient(circle, #000 0 70%, transparent 71%), radial-gradient(circle, transparent 0 88%, #000 89%);
   mask: radial-gradient(circle, #000 0 70%, transparent 71%), radial-gradient(circle, transparent 0 88%, #000 89%);
-  backdrop-filter: blur(5px); -webkit-backdrop-filter: blur(5px);
 }
 /* the stick: its shadow is thrown away from the lean, so it reads as a tilting rod */
 .gimbal-shaft {
@@ -230,17 +219,19 @@ body.pilot #motion-fix { bottom: calc(var(--safe-b) + 270px); }
   box-shadow: inset 0 0 0 5px #20262f, inset 0 0 0 6px rgba(255, 255, 255, 0.25), 0 calc(6px + var(--y) * -4px) 14px rgba(0, 0, 0, 0.55);
 }
 .gimbal.held .gimbal-knob { box-shadow: inset 0 0 0 5px #20262f, inset 0 0 0 6px rgba(250, 204, 21, 0.9), 0 6px 18px rgba(250, 204, 21, 0.35); }
-.stick-hint { position: absolute; left: 0; right: 0; bottom: -16px; text-align: center; font: 600 9.5px -apple-system, system-ui, sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255, 255, 255, 0.7); pointer-events: none; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); }
-#btn-view {
-  position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b) + 100px);
-  width: 102px; height: 44px; --padding-start: 4px; --padding-end: 4px;
-  margin: 0; --color: #fff; text-transform: none; border-radius: 999px; overflow: hidden;
+.stick-hint {
+  position: absolute; left: 50%; bottom: -27px; transform: translateX(-50%); white-space: nowrap;
+  font-size: 12px; font-weight: 650; padding: 3px 8px; border-radius: 8px;
+  color: #fff; background: #07182be8; pointer-events: none;
 }
-body.pilot #viewpoints { display: none; }
+#btn-view {
+  position: fixed; z-index: 9; left: 50%; transform: translateX(-50%); bottom: calc(var(--bottom) + 99px);
+  width: 104px; padding: 0; font-size: 14px;
+}
 #bigtext {
-  position: fixed; z-index: 12; left: 0; right: 0; top: 30vh; text-align: center; pointer-events: none;
-  font: 800 84px -apple-system, system-ui, sans-serif; color: #fff; letter-spacing: -0.02em;
-  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.6), 0 0 2px rgba(0, 0, 0, 0.8);
+  position: fixed; z-index: 7; left: 0; right: 0; top: 30vh; text-align: center; pointer-events: none;
+  font: 700 clamp(48px, 12vh, 84px)/1 "Space Grotesk", system-ui, sans-serif; color: #fff; letter-spacing: -.02em;
+  text-shadow: 0 4px 24px #000a, 0 0 3px #000c;
 }
 #bigtext.small { font-size: 40px; }
 
@@ -261,33 +252,80 @@ body.pilot #viewpoints { display: none; }
 #reticle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #facc15; }
 body.cockpit.riding #reticle { display: block; }
 
-/* ---------- misc ---------- */
 #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 40; }
-#stats {
-  position: fixed; z-index: 11; right: calc(var(--safe-r) + 12px); top: calc(var(--safe-t) + 58px);
-  font: 11px/1.2 ui-monospace, Menlo, monospace; padding: 4px 6px; border-radius: 6px; color: #fff;
-  background: rgba(0, 0, 0, 0.6);
-}
-ion-toast.bay-toast { --background: rgba(14, 20, 34, 0.92); --color: #eef2f8; --border-radius: 14px; --width: min(420px, calc(100vw - 24px)); }
-ion-modal#settings .credits { display: block; padding: 0 20px 24px; font-size: 12px; }
 
-@media (orientation: landscape) and (max-height: 480px) {
-  .loader-card { padding: 8px 12px; }
-  .hero-drone { width: min(26vh,120px); }
-  #loader-status { margin-bottom: 6px; }
-  .scenario-row ion-button { height: 46px; }
-  .sc { flex-direction: row; }
-  #sticks { bottom: calc(var(--safe-b) + 92px); }
-  #btn-view { bottom: calc(var(--safe-b) + 78px); }
-  body.pilot #motion-fix { bottom: calc(var(--safe-b) + 126px); }
-  body.pilot ion-toast.bay-toast { --width: min(420px, calc(100vw - min(300px,68vh) - 52px - var(--safe-l) - var(--safe-r))); }
-  #hud.collapsed {
-    left: 50%; transform: translateX(-50%); top: calc(var(--safe-t) + 8px);
-    max-width: calc(100vw - 338px - var(--safe-l) - var(--safe-r));
+/* Browser dialogs manage focus, keyboard dismissal and the inert backdrop. */
+dialog {
+  color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 22px;
+  width: min(400px, 100% - var(--left) - var(--right)); padding: 16px 20px;
+  max-height: calc(100dvh - var(--top) - var(--bottom)); overflow-y: auto; overscroll-behavior: contain;
+  box-shadow: 0 20px 60px #04112555;
+}
+dialog::backdrop { background: #05152688; }
+.dialog-heading, #settings label, .tracking {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 50px;
+}
+.dialog-heading { margin-bottom: 8px; }
+h2 { font-size: 23px; line-height: 1.2; letter-spacing: -.03em; }
+#settings label, .tracking { padding-block: 6px; border-top: 1px solid var(--line); }
+#settings label { cursor: pointer; }
+#settings input {
+  appearance: none; -webkit-appearance: none; margin: 0; width: 44px; height: 26px;
+  background: #587184; border: 1px solid var(--line); border-radius: 16px;
+}
+#settings input::before {
+  display: block; content: ""; width: 20px; height: 20px; margin: 2px; background: white; border-radius: 50%;
+}
+#settings input:checked { background: #00696e; }
+#settings input:checked::before { transform: translateX(18px); }
+#motion-status { text-align: right; color: var(--muted); font-size: 14px; }
+#opt-recenter, #prompt-action, dialog a { width: 100%; margin-top: 8px; }
+#opt-recenter { background: #112f46; color: white; }
+dialog a { color: var(--aqua); }
+.credits { margin-top: 12px; }
+#prompt-message { margin-bottom: 14px; }
+
+@media (orientation: portrait), (max-width: 550px) {
+  #loader {
+    justify-content: space-between; padding: var(--top) var(--right) max(6vh,var(--bottom)) var(--left);
+    background: linear-gradient(#e3f0f9a6, transparent 22%, transparent 33%, var(--panel) max(48%, 100% - 300px));
   }
-  #hud-summary { overflow: hidden; text-overflow: ellipsis; }
+  .night #loader { background: linear-gradient(#071120cd, transparent 30%, var(--panel) max(48%, 100% - 300px)); }
+  .loader-card { width: min(94%, 390px); margin: auto auto 0; padding: 0; }
+  .back-to-skyport { padding-inline: 10px; border-radius: 12px; background: var(--glass-bg); }
+  #hud-toggle { gap: 6px; }
+  body.pilot #hud-details { max-height: calc(100dvh - var(--top) - var(--bottom) - var(--stick-size) - 226px); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-drone { animation: none; }
+@media (max-width: 364px) {
+  #hud-toggle { font-size: 13px; padding: 0 8px; }
+  #hud-summary { font-size: 12px; }
+  .chips button { font-size: 13px; }
+  .chips svg { display: none; }
+  .scenario-row button { font-size: 12px; }
+  #place-chip { padding: 0 8px; gap: 4px; }
+  #stick-right .stick-hint { padding-inline: 6px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #loader { gap: 8px; padding-inline: max(5vw,var(--left)) var(--right); }
+  .loader-card { width: min(55%, 350px); padding: 0; }
+  h1 { margin-block: 3px 5px; font-size: 38px; }
+  #loader-status { font-size: 14px; }
+  #btn-start-ar { height: 46px; margin: 12px 0 6px; }
+  #privacy { font-size: 12px; }
+  .scenario-row button { min-height: 44px; gap: 6px; flex-direction: row; }
+  #readouts { justify-items: center; }
+  #hud-toggle { font-size: 13px; }
+  #hud-summary { font-size: 12px; }
+  #hud-details { max-height: max(84px, calc(100dvh - var(--top) - var(--bottom) - 220px)); }
+  #readouts:has(#hud:not([hidden])) { top: var(--top); }
+  #hud:has(#hud-details[hidden]) { max-width: calc(100vw - var(--left) - var(--right) - 302px); }
+  #hud-toggle[aria-expanded=false] #hud-summary { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #hud:has(#hud-details:not([hidden])) { margin-top: 50px; }
+  #motion-fix, body.pilot #motion-fix {
+    top: calc(var(--top) + 52px); right: var(--right); bottom: auto; left: auto;
+    transform: none; padding: 0 8px; font-size: 13px;
+  }
+  body.pilot #sticks { bottom: calc(var(--bottom) + 86px); }
+  #btn-view { bottom: calc(var(--bottom) + 74px); }
+  #notice { font-size: 13px; max-width: min(360px, 100vw - var(--left) - var(--right) - max(244px, 2 * var(--stick-size) + 36px)); }
 }

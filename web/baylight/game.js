@@ -1,12 +1,12 @@
 // Fixed-step rules for the Worker, offline practice and C3 replay. The
 // board determines the rules. Older clients cannot replay placed effects.
-import {docks,tools,validPad,showStats,showLane,lights,stageName,showWaves,gustAt,roles,isShow,inZone,emptyZone} from './festival.js';
+import {docks,tools,validPad,showStats,showLane,lights,stageName,showWaves,gustAt,practiceGusts,roles,isShow,inZone,emptyZone} from './festival.js';
 export const PROTOCOL=3;
 export const STEP=100, WAVE=240, LAST=3*WAVE, CAP=1000, HEALTH=5, POWER=4;
 export const names=['Pearl','Bloom','Crown'];
 export const sides=['Attack','Defence'];
 export const waves=['First light','Rising tide','Final rush'];
-export const bots=['Kite','Echo'];
+export const bots=['Gale','Beacon'];
 
 // Keep wire IDs stable. The hand order is separate from the replay format.
 export const hands=[[0,1,2,6,8],[3,4,5,7,9]];
@@ -30,11 +30,13 @@ export const wave=t=>Math.min(2,Math.floor(t/WAVE));
 export const laneName=(g,i)=>isShow(g)&&i===0?stageName:names[i];
 export const teamName=(g,i)=>isShow(g)?roles[i]:sides[i];
 export const maxLights=g=>isShow(g)?lights:HEALTH;
-export function state(map='reach'){
+export function state(map='reach',seed){
   const festival=map==='marina';
+  const lane=festival?showLane():null;
+  if(festival&&seed!==undefined)lane.gusts=practiceGusts(seed);
   return {tick:0,charge:[700,700],power:[0,0],
     ...(festival?showStats():{}),
-    lanes:festival?[showLane()]:names.map(()=>({hp:HEALTH,pulse:null,prism:null,shield:null,shieldAt:0,frost:null,frostAt:0,boost:0})),
+    lanes:festival?[lane]:names.map(()=>({hp:HEALTH,pulse:null,prism:null,shield:null,shieldAt:0,frost:null,frostAt:0,boost:0})),
     drones:[],stats:{},score:{sent:0,stopped:0,saved:0,landed:0,claimed:0},next:{},
     events:[],effects:[],serial:0,winner:null,reason:''};
 }
@@ -42,7 +44,7 @@ const record=(g,id)=>g.stats[id]??={plays:0,points:0,flips:0,stops:0};
 export const progress=(d,t)=>Math.max(0,Math.min(1,(t-d.start)/(d.end-d.start)));
 export function pace(lane,t,d){
   if(lane.frost?.until>t&&(!lane.stations||d&&inZone(7,lane.frost.pad,progress(d,t))))return 0;
-  return lane.boost>t||lane.stations&&gustAt(t)?2:1;
+  return lane.boost>t||lane.stations&&gustAt(t,lane.gusts)?2:1;
 }
 // Interpolate only the open tick. The shared clock owns every outcome.
 export const fraction=(g,d,t)=>progress(d,g.tick+(t-g.tick)*pace(g.lanes[d.lane],g.tick,d));
@@ -214,7 +216,7 @@ export function step(g){
   if(t===WAVE||t===WAVE*2||t===LAST){
     note(g,-1,-1,'',t===LAST?'Last units on the move':(show?showWaves:waves)[wave(t)]+' · faster charge','wave');
   }
-  if(show&&gustAt(t)&&!gustAt(t-1))note(g,0,-1,'','Squall · double speed','gust');
+  if(show&&gustAt(t,g.lanes[0].gusts)&&!gustAt(t-1,g.lanes[0].gusts))note(g,0,-1,'','Squall · double speed','gust');
   g.effects=g.effects.filter(e=>e.t+12>t);
   // Shift the travel interval by whole ticks. A pause or a speed burst
   // never rewinds a unit and never changes the launch time of queued units.
@@ -262,11 +264,12 @@ export function step(g){
 
 // Record only accepted choices. Playback reconstructs the full match from
 // any observer's results, including a spectator arriving on the last wave.
-export function replay(orders,until,visit,map){
-  return runOrders(orders,until,visit,map);
+export function replay(orders,until,visit,map,schedule){
+  return runOrders(orders,until,visit,map,schedule);
 }
-function runOrders(orders,until,visit,map,change){
+function runOrders(orders,until,visit,map,schedule,change){
   const g=state(map);
+  if(isShow(g)&&schedule)g.lanes[0].gusts=schedule;
   let i=0;
   for(;;){
     while(i<orders.length&&orders[i][0]===g.tick){
@@ -287,27 +290,45 @@ function runOrders(orders,until,visit,map,change){
 }
 // Compare one decision against the same recorded inputs up to the point
 // each round ends. Only the local results dialog asks for this work.
-export function compareDocks(orders,index){
+export function compareDocks(orders,index,schedule){
   const order=orders[index];
   if(!Number.isInteger(index)||!order||cards[order[2]]?.team!==1||!validPad(order[4]))return [];
   return docks.map((_,pad)=>{
-    const g=runOrders(orders,Infinity,null,'marina',{index,pad});
+    const g=runOrders(orders,Infinity,null,'marina',schedule,{index,pad});
     const chosen=pad===order[4];
     return g.error?{pad,chosen,conflict:g.conflict,tick:g.tick,error:g.error}:
       {pad,chosen,winner:g.winner,tick:g.tick,hp:g.lanes[0].hp};
   });
 }
+// Search the recent moves first. Only offer a placement when all later
+// orders remain legal, and yield to touch input between small batches.
+export async function suggestDock(orders,schedule,cancelled=()=>false){
+  let start=performance.now();
+  for(let index=orders.length-1;index>=0;index--){
+    if(cancelled())return null;
+    if(cards[orders[index][2]]?.team!==1)continue;
+    const options=compareDocks(orders,index,schedule);
+    if(options.some(row=>row.chosen&&row.winner===1))return null;
+    const better=options.filter(row=>!row.chosen&&row.winner===1).sort((a,b)=>b.hp-a.hp)[0];
+    if(better)return {index,...better};
+    if(performance.now()-start>6){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      start=performance.now();
+    }
+  }
+  return null;
+}
 // Hold the Storm's actual launches fixed. Keepers never alter the other
 // team's charge, cooldown or bonus, so these inputs remain legal unchanged.
-export function withoutKeepers(orders){
-  return replay(orders.filter(([, ,card])=>cards[card].team===0),LAST+100,null,'marina');
+export function withoutKeepers(orders,schedule){
+  return replay(orders.filter(([, ,card])=>cards[card].team===0),LAST+100,null,'marina',schedule);
 }
 // Derive the highlights locally without sending a second match history.
-export function highlights(orders,until,map){
+export function highlights(orders,until,map,schedule){
   const moments=[];
   replay(orders,until,e=>{
     if(['flip','save','catch','hit'].includes(e.key)||e.card===9)moments.push(e);
-  },map);
+  },map,schedule);
   const chosen=[];
   const pick=e=>{if(e&&!chosen.some(u=>Math.abs(u.t-e.t)<12&&u.lane===e.lane))chosen.push(e)};
   for(const e of moments.filter(e=>e.key==='flip'))pick(e);
@@ -326,7 +347,7 @@ export function dispatch(g,orders,id,team,card,lane,pad){
 
 // The festival CPU sees only pieces already on the route. Keep its orders
 // in the same log, subject to the same clocks, charge and dock checks.
-function festivalCPU(g,orders,team,random){
+function festivalCPU(g,orders,team,random,level){
   const id='cpu'+team,b=g.lanes[0],t=g.tick;
   const moving=g.drones.filter(d=>d.start<=t);
   const ready=g.power[team]===POWER,charge=g.charge[team]/100;
@@ -334,15 +355,20 @@ function festivalCPU(g,orders,team,random){
   if(!team){
     if(t>=LAST)return;
     if(ready)return choose(8);
-    const canBoost=b.boost<=t&&!gustAt(t)&&moving.length&&charge>=3;
-    if(canBoost&&random(3)<.64)return choose(6);
+    const canBoost=b.boost<=t&&!gustAt(t,b.gusts)&&moving.length&&charge>=3;
+    if(canBoost&&random(3)<(level?.boost??.64))return choose(6);
     if(charge<2||charge<5&&t<LAST-25&&random(7)>(charge<3?.09:charge<4?.24:.38))return;
     const prism=b.stations.some(v=>v?.card===4);
-    if(charge>=5&&(prism||random(1)<.45))return choose(2);
+    const sendAtlas=level?random(1)<level.heavy+(prism?.12:0):prism||random(1)<.45;
+    if(charge>=5&&sendAtlas)return choose(2);
     if(charge>=4&&random(0)<.76)return choose(1);
     return choose(charge>=3&&random(6)<.55?6:0);
   }
-  if(!moving.length||random(9)<.24)return;
+  if(!moving.length)return;
+  const wind=gustAt(t,b.gusts),rush=b.boost>t||wind;
+  const heavy=moving.some(d=>d.card===2);
+  const wait=level?level.hesitate*(wind?.3:heavy?.7:moving.length>1?1.2:1):.24;
+  if(random(9)<wait)return;
   const lead=Math.max(...moving.map(d=>progress(d,t)));
   if(ready){
     const groups=docks.map((_,pad)=>moving.filter(d=>inZone(9,pad,progress(d,t))).length);
@@ -351,10 +377,13 @@ function festivalCPU(g,orders,team,random){
   }
   const ahead=docks.findIndex(p=>p.at>lead+.015);
   const installed=b.stations.findIndex((v,pad)=>v&&inZone(7,pad,lead));
+  // Against a burst, put the barrier in front of the group while there
+  // is still time to intercept it. Reserve area fire for actual groups.
+  if(level&&ahead>=0&&(rush||heavy)&&b.shieldAt<=t&&random(5)<level.react&&choose(5,Math.max(2,ahead)))return;
   if(ahead>=2&&b.shieldAt<=t&&choose(5,ahead))return;
   if(installed>=0&&b.frostAt<=t&&random(4)<.62&&choose(7,installed))return;
   if(charge<3)return;
-  const card=moving.length>1&&charge>=4?4:3;
+  const card=moving.length>1&&charge>=4&&(!level||!heavy&&random(8)<level.prism)?4:3;
   const options=docks.map((d,i)=>({i,d:d.at-lead,score:random(i+11)*.24-Math.abs(d.at-lead-.21)}))
     .filter(({i,d})=>d>-.07&&!denied(g,id,1,card,0,i)).sort((a,b)=>b.score-a.score);
   if(options.length)choose(card,options[0].i);
@@ -362,8 +391,21 @@ function festivalCPU(g,orders,team,random){
 
 // Rivals spend the same charge and bonus as a team of human players.
 // Save up for larger units, answer an exposed group or combine two plays.
-export function cpu(g,orders,team,seed=1){
-  if(g.winner!==null||g.tick<6||g.tick%8!==team*4)return;
+// Timings are tenths of a second. On three-lane Reach the normal CPU
+// gives a Swarm time to cross one lane before its next launch decision.
+const levels={
+  easy:  {first:60,launch:34,reach:62,guard:14,hesitate:.4,boost:.18,heavy:.20,react:.52,prism:.45},
+  normal:{first:45,launch:20,reach:54,guard:11,hesitate:.34,boost:.5,heavy:.44,react:.90,prism:.58},
+  hard:  {first:30,launch:11,reach:23,guard:5,hesitate:.20,boost:.78,heavy:.55,react:.99,prism:.94}
+};
+export function cpu(g,orders,team,seed=1,difficulty){
+  if(g.winner!==null)return;
+  // Only solo practice opts in. Room substitutes and projector demos
+  // retain the same behaviour as the two-player event.
+  const level=Object.hasOwn(levels,difficulty)?levels[difficulty]:null;
+  const first=level?(team?level.guard:level.first):team?12:8;
+  const cadence=level?(team?level.guard:isShow(g)?level.launch:level.reach):8;
+  if(g.tick<first||(g.tick-first)%cadence)return;
   const id='cpu'+team;
   if(g.next[id]>g.tick)return;
   const random=n=>{
@@ -372,14 +414,14 @@ export function cpu(g,orders,team,seed=1){
     h=Math.imul(h^h>>>15,0x846ca68b);
     return ((h^h>>>16)>>>0)/4294967296;
   };
-  if(isShow(g))return festivalCPU(g,orders,team,random);
+  if(isShow(g))return festivalCPU(g,orders,team,random,level);
   const ready=g.power?.[team]===POWER;
   const paths=g.lanes.map((b,i)=>({b,i,list:g.drones.filter(d=>d.lane===i&&d.start<=g.tick)})).filter(x=>x.b.hp);
   const cost=g.charge[team]/100;
   if(team===0){
     if(g.tick>=LAST)return;
     const rush=paths.find(x=>x.list.some(d=>d.card===2&&progress(d,g.tick)<.67)&&!x.b.frost&&x.b.boost<=g.tick);
-    if(rush&&cost>=3&&random(5)<.7){dispatch(g,orders,id,0,6,rush.i);return}
+    if(rush&&cost>=3&&random(5)<(level?.boost??.7)){dispatch(g,orders,id,0,6,rush.i);return}
     if(!ready&&(cost<2||cost<5&&random(0)>(cost<3?.12:cost<4?.16:.32)&&LAST-g.tick>20))return;
     for(const u of paths){
       const {b,i,list}=u;
@@ -387,7 +429,7 @@ export function cpu(g,orders,team,seed=1){
         (b.shield?.left||0)*.3-(b.frost?1:0)-list.length*.21+random(i+3)*2.7;
     }
     const {b,i}=paths.sort((x,y)=>y.rank-x.rank)[0];
-    const card=ready?8:cost>=5&&(b.prism||random(7)<.58)?2:cost>=4&&(b.pulse||random(8)<.72)?1:cost>=3&&random(6)<.78?6:0;
+    const card=ready?8:cost>=5&&(b.prism||random(7)<(level?.heavy??.58))?2:cost>=4&&(b.pulse||random(8)<.72)?1:cost>=3&&random(6)<.78?6:0;
     dispatch(g,orders,id,0,card,i);
   }else{
     for(const u of paths){
@@ -409,6 +451,6 @@ export function cpu(g,orders,team,seed=1){
       if(cards[card].period&&progress(first,g.tick)>.52)u.pad=2;
     }
     const pick=paths.sort((x,y)=>y.rank-x.rank)[0];
-    if(pick.rank>=0&&random(9)>.37)dispatch(g,orders,id,1,pick.card,pick.i,pick.pad);
+    if(pick.rank>=0&&random(9)>(level?.hesitate??.37))dispatch(g,orders,id,1,pick.card,pick.i,pick.pad);
   }
 }

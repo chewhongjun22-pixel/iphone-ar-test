@@ -110,8 +110,9 @@ function frameMonitor(enabled,budget,renderer) {
   return {begin,end,dispose(){badge?.remove();renderer.info.autoReset=true}};
 }
 
-export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false,mapData,fixedSurface=false}={}) {
+export async function createWorld(canvas,{mobile=false,tabletop=false,night=true,prewarm=false,mapData,fixedSurface=false,onStage}={}) {
   const data=mapData??await (await fetch('/data/marina.json')).json();
+  onStage?.(2,'Building the skyline');
   const yieldFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const renderer=new THREE.WebGLRenderer({canvas,alpha:tabletop,antialias:true,powerPreference:'high-performance'});
   const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(48,1,1,13500);
@@ -135,6 +136,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   let city,landmarks;
   try{
     city=prewarm?await buildInSteps(cityLayers(data,bake,ext?warmWindows:undefined)):buildCity(data);
+    onStage?.(3,'Placing landmarks');
     if(prewarm)await yieldFrame();
     landmarks=prewarm?await buildInSteps(landmarkLayers(data,city.field,bake?.textures))
       :buildLandmarks(data,city.field);
@@ -149,6 +151,7 @@ export async function createWorld(canvas,{mobile=false,tabletop=false,night=true
   scene.add(city.group,landmarks.group);
   city.setSolid(true);
   if(prewarm)await pauseBuild();
+  onStage?.(4,'Drawing the waterfront');
   const waterfront=createWaterfront(scene,city,data);
   if(prewarm)await yieldFrame();
   const sky=createSky();scene.add(sky);

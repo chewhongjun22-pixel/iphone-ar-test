@@ -45,6 +45,7 @@ async function exercise(map){
     await p.goto(origin+'/ar/baylight.html?map='+map+'&app=ios&sound=0',{waitUntil:'domcontentloaded'});
     await p.waitForSelector('body[data-ready=true]');
     assert.ok(await p.isDisabled('#practice'));
+    assert.equal(await read('mapName'),map==='marina'?'Marina Bay':'Kestrel Reach');
     start();
     await p.waitForSelector('#field.presented[data-render=relief]');
     // The iOS wrapper removes its loading cover in didFinish. It must not
@@ -66,6 +67,21 @@ async function exercise(map){
     assert.equal(await time(),frozen);
     await background(false);await p.waitForTimeout(350);
     assert.ok(frozen-await time()<=1,'solo time jumped on resume');
+    // If the player switches apps while reading the guide, returning
+    // to the guide must not resume the CPU until it is dismissed.
+    await p.tap('#more');await p.tap('#help');
+    const reading=await time();
+    assert.equal(await read('rulesClock'),'Practice paused');
+    if(await p.evaluate(()=>matchMedia('(pointer: coarse)').matches)){
+      assert.ok(await p.locator('#rules .keys').last().isHidden());
+      assert.doesNotMatch(await p.getAttribute('#walkPad','aria-label'),/keys/);
+    }
+    assert.equal(await p.locator('#guide canvas').count(),0);
+    await p.tap('#cardGuide summary');await p.waitForSelector('#guide canvas');
+    assert.equal(await p.locator('#guide canvas').count(),10);
+    await background(true);await background(false);await p.waitForTimeout(1200);
+    assert.equal(await time(),reading,'practice resumed while the guide was still open');
+    await p.tap('#got');
     finish();
     await p.waitForSelector('#field.presented[data-render=gl]',{timeout:45000});
     assert.deepEqual(await markers(),points);

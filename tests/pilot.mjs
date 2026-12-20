@@ -177,7 +177,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
       assert.equal(queue.length,1,'one animation loop across launches');
       queue.shift()(now+=ms);
     }
-    assert.equal(frames,expected);
+    if(draws!==null)assert.equal(frames,expected);
     assert.equal(camera.aspect,innerWidth/innerHeight);
   }
   const key=code=>{for(const evt of ['keydown','keyup'])for(const cb of handlers[evt])cb({code,preventDefault(){}})};
@@ -203,7 +203,9 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('launch').querySelector('span').textContent,'Start tour');
     assert.equal(choices[0].dataset.mission,'tour');
     assert.equal(choices[0].getAttribute('aria-pressed'),'true');
-    assert.deepEqual($('launches').childNodes.map(b=>b.id),['launchAR','launch']);
+    assert.ok(html.indexOf('id="launch"')<html.indexOf('id="launchAR"'),'camera always needs a deliberate tap');
+    assert.equal($('learn').disabled,false);
+    step(120,1000/60,60);
     assert.ok(document.body.classList.contains('mapPreview'));
     assert.ok(scene.getObjectByName('Floating bay').visible);
     assert.equal(drone.visible,false);
@@ -223,7 +225,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     dial.onpointermove({pointerId:3,clientX:420,clientY:340});
     dial.onpointerup({type:'pointerup',pointerId:3});
     dial.onpointerleave();
-    step(80);
+    step(80,1000/60,null); // glide at full cadence, then settle to idle
     const [turned,raised]=angles();
     assert.ok(Math.abs(turned-yaw+.6)<1e-5&&Math.abs(raised-elevation-.3)<1e-5);
     dial.onkeydown({code:'Home',preventDefault(){}});step();
@@ -233,7 +235,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     choices.find(el=>el.dataset.mission==='race').click();step();
     assert.equal(dial.getAttribute('aria-valuenow'),'0');
     assert.equal($('launch').querySelector('span').textContent,'Fly in 3D');
-    assert.deepEqual($('launches').childNodes.map(b=>b.id),['launch','launchAR']);
+    assert.equal($('launchAR').disabled,false);
     assert.equal(drone.visible,true);
     assert.ok(!scene.getObjectByName('Floating bay').visible);
   }
@@ -336,7 +338,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     sky.onpointermove({pointerId:6,clientX:280,clientY:220});
     sky.onpointerup({pointerId:6});step();
     const pick=id=>$('modeChoices').childNodes.find(b=>b.id==='play-'+id);
-    const games=['tour','race'];
+    const games=['tour','race','sprint'];
     assert.deepEqual(choices.map(c=>c.dataset.mission),games);
     assert.deepEqual($('modeChoices').childNodes.map(b=>b.id),games.map(id=>'play-'+id));
     $('hudToggle').click();
@@ -369,6 +371,7 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
         assert.ok($('hud').classList.contains('touring'));
         assert.equal(drone.visible,false);
         const overview=camera.position.clone();
+        step(120,1000/60,60);
         step(80,80);
         assert.equal(overview.distanceTo(camera.position),0);
         $('mapNext').click();step();
@@ -445,10 +448,19 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     $('hudToggle').click();
     assert.equal($('hud').classList.contains('compact'),true);
   }
-  $('exit').click();landed();
+  $('exit').click();
+  if(standalone){
+    assert.ok($('leaveFlight').open);
+    $('stay').click();step();
+    assert.equal($('hangar').hidden,true);
+    key('Escape');
+    assert.ok($('leaveFlight').open);
+    $('quit').click();
+  }
+  landed();
   if(standalone){
     launch('tour');
-    assert.deepEqual($('launches').childNodes.map(b=>b.id),['launchAR','launch']);
+    assert.equal($('launch').querySelector('span').textContent,'Start tour');
     key('ArrowLeft');step();
     assert.equal($('mapPlace').textContent,'Fullerton Bay');
     key('Escape');landed();
@@ -516,7 +528,10 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     assert.equal($('result').textContent,'You won!');
     assert.equal($('nextRace').hidden,true);
     assert.equal($('again').querySelector('span').textContent,'Rematch');
-    assert.equal($('splits').hidden,true);
+    assert.equal($('splits').hidden,false);
+    assert.equal($('splits').childNodes.length,12);
+    assert.match($('lapBest').textContent,/New best/);
+    assert.equal($('medalTargets').childNodes.length,3);
     $('again').click();step();
     assert.equal(rival.parent,null);
     assert.equal(echo.parent,null);
@@ -526,7 +541,9 @@ for(const standalone of [false,true]) test((standalone?'Web':'Event')+' pilot fl
     $('right').onpointerdown(down(7));step(1,100);$('right').onpointerup(down(7));
     assert.ok(leftStart.distanceTo(scene.getObjectByName('Echo').position)<.01);
     step(990,100);
-    assert.equal($('result').textContent,'Echo wins');
+    assert.match($('result').textContent,/^(Echo|Kite) wins$/);
+    assert.equal($('splits').hidden,true);
+    assert.match($('lapBest').textContent,/Personal best/);
     $('change').click();landed();
     assert.equal(scene.getObjectByName('Kite'),undefined);
     assert.equal($('raceTrack').hidden,true);

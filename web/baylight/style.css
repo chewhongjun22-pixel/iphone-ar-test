@@ -110,6 +110,13 @@ body[data-phase=playing]:not(.projector) #announce:not(.count) span{font-size:13
 #intro{gap:16px}
 #intro h2,#result h2{font-size:25px}
 #intro .row button{padding:0 8px}
+#difficulty{display:flex;align-items:center;gap:5px;grid-column:1/-1}
+#difficulty>span{font-size:13px;font-weight:600;color:var(--muted);margin-right:4px}
+#difficulty button{flex:1;gap:4px;font-size:14px;padding-inline:2px;min-width:0}
+#difficulty button[aria-pressed=true]{color:var(--ink);border-color:#bccacc;background:#eefaff18}
+#difficulty button:not([aria-pressed=true]){color:var(--muted)}
+#difficulty .won::before{content:'★';font-size:12px;color:#ffd585}
+#intro #practice:disabled.primary{border-color:#799091;background:#597074;color:white}
 #mission{min-height:2.8em}
 .seg{padding:4px;background:var(--bg);border-radius:12px;gap:4px}
 .seg button{flex:1;border-color:transparent;background:none;color:var(--muted)}
@@ -159,7 +166,7 @@ body[data-phase=playing]:not(.projector) #announce:not(.count) span{font-size:13
   box-shadow:inset 0 1px 0 #ffffff15,0 2px 3px #0003;cursor:grab;transition:transform .12s}
 .card>*{pointer-events:none}
 .card canvas{width:100%;height:auto;display:block;max-width:83px;margin-top:8px;aspect-ratio:144/116}
-.card span{font-size:11px;color:#cbd4d9;font-weight:400;white-space:nowrap}
+.card span{font-size:12px;color:#e0eaed;font-weight:400;white-space:nowrap}
 .card em{position:absolute;right:1px;top:1px;display:flex;align-items:center;gap:2px;font:600 12px Geist;
   background:#0a121af2;color:#fff0c5;border-radius:7px;padding:1px 4px}
 .card:not(.power) em::before,.energy b::before{content:"";display:inline-block;width:8px;height:12px;
@@ -180,8 +187,7 @@ body[data-phase=playing]:not(.projector) #announce:not(.count) span{font-size:13
 @media(hover:hover){.card.usable:hover{border-color:var(--team);transform:translateY(-3px)}}
 @container (max-width:300px){
   #hand .card{font-size:12px;letter-spacing:-.03em}
-  #hand .card span{font-size:10px;letter-spacing:-.025em}
-  #hand .card em{font-size:11px}
+  #hand .card span{letter-spacing:-.035em}
 }
 #dragPiece{position:fixed;left:0;top:0;display:grid;justify-items:center;width:156px;pointer-events:none;
   touch-action:none;user-select:none;-webkit-user-select:none;z-index:20;will-change:transform}
@@ -231,9 +237,14 @@ dialog p{font-size:14px;margin:10px 0}
 #guide canvas{width:58px;height:43px;flex:none}
 #guide p{margin:4px 0;font-size:13px}
 #guide b{color:var(--ink)}
+#rules b{color:var(--ink)}
+#rules details{border-top:1px solid var(--border)}
+#rules summary{cursor:pointer;padding:12px 0;font-weight:600}
+#rules summary::marker,#rulesClock{color:var(--blue)}
 #got{width:100%;margin-top:12px}
 kbd{border:1px solid var(--border);border-radius:4px;padding:1px 3px;background:var(--bg)}
-@media(pointer:coarse){.keys{display:none}}
+.touchRule{display:none}
+@media(pointer:coarse){.keys{display:none}.touchRule{display:inline}}
 
 #panel>:nth-child(1 of :not([hidden])){padding-top:0;border-top:0}
 
@@ -364,6 +375,12 @@ body.projector #ticker{display:block}
   #intro .seg button{min-height:44px}
   #quick{grid-template-columns:90px 1fr}
 }
+@media(max-height:590px) and (orientation:portrait){
+  /* Keep the small table large enough for a deliberate turn. The
+     buttons retain their 44px targets on both rows. */
+  #intro{gap:5px}
+  #roles{padding:2px}
+}
 @media(orientation:landscape) and (max-height:650px){
   header{padding:var(--st) calc(6px + var(--sr)) 0 calc(6px + var(--sl));gap:8px}
   main{grid-template-columns:minmax(0,1fr) calc(clamp(280px,36vw,334px) + var(--sr))}
@@ -373,6 +390,13 @@ body.projector #ticker{display:block}
   #intro h2,#controls h2,#result h2{font-size:19px}
   #intro .row button,.row button{font-size:13px;padding:0 4px;gap:4px}
   #intro .row svg{width:16px}
+  #intro{grid-template-columns:minmax(0,1fr) auto}
+  #intro .heading{display:contents}
+  #intro .tag{display:none}
+  #intro .seg,#intro .row,#mission{grid-column:1/-1}
+  #watchLink{grid-area:1/2;min-height:24px;font-size:13px}
+  #mission{min-height:0;font-size:14px}
+  #difficulty button{font-size:13px}
   #quick{grid-template-columns:95px 1fr;text-align:left}
   #quick p{font-size:12px}
   #quickCode{font-size:20px}
@@ -646,7 +670,7 @@ body.compactPlay{
 }
 .compactPlay #round{min-width:64px;gap:0;flex-direction:column}
 .compactPlay #clock,.compactPlay .points b{font-size:19px;line-height:1.05}
-.compactPlay #wave{display:block;font:500 10px/1.28 var(--mono);letter-spacing:-.04em;color:#c9d8da}
+.compactPlay #wave{display:block;font:500 12px/1.2 var(--mono);letter-spacing:-.04em;color:#d6e7eb}
 .compactPlay #round[data-count]::after{font-size:21px}
 .compactPlay .points{gap:4px;font-size:13px}
 .compactPlay .points i{display:flex;padding:0;background:transparent}
@@ -692,7 +716,7 @@ body.compactPlay.deploying #field #navView button{pointer-events:none}
 .compactPlay #hand{gap:5px}
 .compactPlay .card{gap:1px;padding:0 0 6px;font-size:13px;align-content:end}
 .compactPlay .card canvas{margin:5px 0 0;max-width:67px;max-height:clamp(38px,7dvh,54px);object-fit:contain}
-.compactPlay #coach{font-size:12px;line-height:16px;min-height:16px;text-align:center;letter-spacing:-.005em}
+.compactPlay #coach{font-size:13px;line-height:17px;min-height:17px;text-align:center;letter-spacing:-.005em;color:#d7e1e5}
 @media(orientation:portrait){
   .compactPlay #panel{border-top:1px solid #ffffff24}
   .compactPlay #hand{grid-template-columns:repeat(5,minmax(0,1fr))}
@@ -738,6 +762,7 @@ body:has(#notice:not([hidden])) #tip{visibility:hidden}
 .resultReason{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #compare{border:0;background:none;color:var(--blue);font-size:13px;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;padding:0 1px;margin:-7px 0}
 #pickMove{display:block;width:100%;font:inherit;font-size:16px;color:var(--ink);border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:8px;margin-top:5px;min-height:44px}
+#dockSuggestion:not(:empty){display:block;margin-top:6px;color:var(--blue)}
 #alternatives{margin:15px 0 20px;padding:0;list-style:none;display:grid;gap:14px}
 #alternatives li>div:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:14px}
 #alternatives li small{font-size:12px;color:var(--muted);font-weight:400}
@@ -783,9 +808,10 @@ body.placing #hand .card[aria-pressed=true]{border-color:var(--blue);background:
 }
 #field.ground #dockPicker{bottom:26px}
 #dockPicker button{min-height:46px;border-radius:9px;padding:2px 0;min-width:0}
-#dockPicker [data-pad]{display:grid;place-items:center;align-content:center;gap:1px;font-size:11px}
+#dockPicker [data-pad]{display:grid;place-items:center;align-content:center;gap:1px;font-size:12px}
 #dockPicker b{color:var(--blue);font:500 15px/1.1 var(--mono)}
-#dockPicker [aria-disabled=true]{opacity:.55}
+#dockPicker [aria-disabled=true]{color:#ffcfaf;background:#392a26;font-weight:400;line-height:1.1}
+#dockPicker [aria-disabled=true] b{color:#ffcfaf}
 #dockPicker [data-pad]:is(:focus-visible,:hover):not([aria-disabled=true]){border-color:var(--blue);background:#16454f}
 @container (max-height:320px){
   #dockPicker{bottom:3px}

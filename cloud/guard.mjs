@@ -1,12 +1,6 @@
 // Pure request policies for the Worker. No Cloudflare bindings in here, so
 // the same rules run under the unit tests.
 
-// Classic AR is the only page with a third-party dependency. Name the exact
-// pinned package: a bare CDN host would let any injected markup load any
-// package published to npm.
-export const IONIC='https://cdn.jsdelivr.net/npm/@ionic/core@8.4.1/';
-export const usesIonic=path=>path==='/ar/classic.html'||path==='/ar/sw.js';
-
 // One IPv6 subscriber normally holds a whole /64 and can rotate through it at
 // will. Count that network as one client. IPv4 stays per address.
 export function clientKey(ip){

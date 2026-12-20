@@ -8,8 +8,22 @@ export const docks=[
   {name:'Pier',at:.85}
 ];
 export const gusts=[[160,200],[380,430],[610,670]];
-export const gustAt=t=>gusts.some(([from,to])=>t>=from&&t<to);
-export const nextGust=t=>gusts.find(([,to])=>t<to);
+// Practice uses a different forecast each round. The forecast travels with
+// the lane so playback and dock comparisons see exactly the same weather.
+// Rooms and older recordings keep the published, fixed event schedule.
+export function practiceGusts(seed){
+  let n=Math.imul(seed,0x9e3779b1)>>>0;
+  const roll=size=>{
+    n=(Math.imul(n,1664525)+1013904223)>>>0;
+    return Math.floor(n*size/4294967296);
+  };
+  return gusts.map(([start],i)=>{
+    const from=start-45+roll(91);
+    return [from,from+32+i*5+roll(12)];
+  });
+}
+export const gustAt=(t,schedule=gusts)=>schedule.some(([from,to])=>t>=from&&t<to);
+export const nextGust=(t,schedule=gusts)=>schedule.find(([,to])=>t<to);
 export const isShow=g=>g?.scenario===scenario;
 export const stageName='Stage';
 export const emptyZone='No pieces in range.';
@@ -19,8 +33,8 @@ export const validPad=p=>Number.isInteger(p)&&p>=0&&p<docks.length;
 export const showWaves=['First wind','Downpour','Last light'];
 export const roles=['Storm','Keepers'];
 export const brief=[
-  'Send a squall through the festival. Dim all '+lights+' lights.',
-  'Place effects at four docks. Keep one festival light on.'
+  'Launch pieces to dim all '+lights+' lights.',
+  'Use the docks to keep one light on.'
 ];
 
 // Card IDs and artwork are shared with Kestrel, but each effect in the

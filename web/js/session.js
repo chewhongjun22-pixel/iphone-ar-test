@@ -18,6 +18,19 @@ export const place=n=>n?String(n)+(['th','st','nd','rd'][n]||'th'):'DNF';
 export async function copy(text){
   try{await navigator.clipboard.writeText(text);return true}catch{return false}
 }
+export async function shareInvite(url,title){
+  const data={url,title};
+  try{
+    if(navigator.share&&(!navigator.canShare||navigator.canShare(data))){
+      await navigator.share(data);
+      return 'shared';
+    }
+  }catch(error){
+    // Closing the sheet is a choice. Don't change the clipboard on cancel.
+    if(error?.name==='AbortError')return 'cancelled';
+  }
+  return await copy(url)?'copied':'failed';
+}
 export class Session {
   constructor({code,role,create=false,name,gentle=false,mode='race',v,team,map,onState,onLink,onError}){
     if(!validCode(code))throw Error('A six-character room code is required.');

@@ -4,7 +4,7 @@ import { raceProtocol } from '../public/js/race.js';
 import { PROTOCOL as BAYLIGHT } from '../web/baylight/game.js';
 import { BaylightRoom } from './baylight.mjs';
 import { decodeField } from './terrain.mjs';
-import { IONIC, usesIonic, clientKey, LOBBY, allow } from './guard.mjs';
+import { clientKey, LOBBY, allow } from './guard.mjs';
 import terrain from './generated/field.json';
 import build from './generated/build.json';
 
@@ -12,9 +12,8 @@ let flightField;
 const deny=(status,message)=>new Response(message,{status,headers:{'Cache-Control':'no-store'}});
 const secure=(response,url,ar)=>{
   const result=new Response(response.body,response),h=result.headers;
-  const cdn=usesIonic(url.pathname)?' '+IONIC:'';
   const ws=(url.protocol==='https:'?'wss://':'ws://')+url.host;
-  h.set('Content-Security-Policy',"default-src 'self'; script-src 'self' "+build.hashes+cdn+"; script-src-attr 'none'; style-src 'self' 'unsafe-inline'"+cdn+"; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' "+ws+cdn+"; worker-src 'self'; frame-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
+  h.set('Content-Security-Policy',"default-src 'self'; script-src 'self' "+build.hashes+"; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; font-src 'self'; connect-src 'self' "+ws+"; worker-src 'self'; frame-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'; object-src 'none'");
   h.set('Permissions-Policy',(ar?'camera=(self), gyroscope=(self), accelerometer=(self), magnetometer=(self)':'camera=(), gyroscope=(), accelerometer=(), magnetometer=()')+', microphone=(), geolocation=(), screen-wake-lock=(self), web-share=(self)');
   h.set('Referrer-Policy','no-referrer');
   h.set('X-Content-Type-Options','nosniff');

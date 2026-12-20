@@ -1,7 +1,8 @@
-import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,clock} from '/ar/js/session.js';
+import {linkGames,Session,newCode,validCode,boardURL,inviteURL,copy,shareInvite,clock} from '/ar/js/session.js';
 import {raceGates,raceColors,raceProtocol} from '/ar/skyport/race.js';
 import {inviteQR} from '/ar/skyport/invite.js';
 import {initMap,display} from './map.js';
+import {finishSummary,latestLeg,margin,seconds} from './results.js';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -42,7 +43,12 @@ const requested=new URLSearchParams(location.search).get('room')?.toUpperCase();
 const code=validCode(requested)?requested:newCode();
 const link=inviteURL(code);
 const modal=$('modal'),roomField=$('roomCode');
+function roomError(message=''){
+  label('roomError',message);$('roomError').hidden=!message;
+  roomField.setAttribute('aria-invalid',String(!!message));
+}
 function showDialog(invite,title){
+  roomError();
   label('title',title||(invite?'Invite pilots':'Change room'));
   $('invite').hidden=!invite;$('openRoom').hidden=invite;
   if(!modal.open)modal.showModal();
@@ -54,21 +60,36 @@ $('share').onclick=()=>showDialog(true);
 $('openRoom').onsubmit=e=>{
   e.preventDefault();
   const room=roomField.value.toUpperCase().trim();
-  if(!validCode(room))return;
+  if(!validCode(room)){
+    roomError('Enter all six letters or numbers from the room code.');
+    roomField.focus();return;
+  }
   if(room===code&&client.connected)modal.close();
   else location.assign(boardURL(room));
 };
 $('create').onclick=()=>location.assign('/c3/');
-roomField.oninput=()=>roomField.value=roomField.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
-$('copy').onclick=async()=>{
-  if(await copy(link)){
+roomField.oninput=()=>{
+  roomField.value=roomField.value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  roomError();
+};
+function copied(ok){
+  if(ok){
     label('copy','Copied','copy');setTimeout(()=>label('copy','Copy pilot link','copy'),1600);
   }else{$('copyValue').hidden=false;$('copyValue').value=link;$('copyValue').select()}
-};
+}
+$('copy').onclick=async()=>copied(await copy(link));
+if(navigator.share){
+  $('shareLink').hidden=false;
+  $('copy').classList.remove('primary');
+  $('shareLink').onclick=async()=>{
+    const outcome=await shareInvite(link,'Join Skyport Race · '+code);
+    if(outcome==='copied'||outcome==='failed')copied(outcome==='copied');
+  };
+}
 label('code',code);$('share').disabled=true;$('inviteCard').hidden=true;
 for(const b of document.querySelectorAll('.roomText'))b.textContent=code;
 for(const a of document.querySelectorAll('.launch'))a.href=link;
-for(const id of ['quickQR','qr'])$(id).append(inviteQR(link));
+for(const id of ['quickQR','qr','broadcastQR'])$(id).append(inviteQR(link));
 label('length',raceGates.length+' gates · '+(raceGates.at(-1).end/1000).toFixed(2)+' km');
 const gates=raceGates.map((g,i)=>{
   const li=document.createElement('li'),dot=document.createElement('i'),name=document.createElement('span');
@@ -76,7 +97,7 @@ const gates=raceGates.map((g,i)=>{
   li.title=g.name;
   $('gates').append(li);return li;
 });
-let current,live,selected=null,track=false,activity=false,revision='',playing=false;
+let current,live,selected=null,track=false,section='pilots',revision='',playing=false,winningTime=null;
 let replay=-1,frames=[],replayStart=0,strip,beforeInspect;
 const footer=document.querySelector('footer.panel');
 function inspectFrame(index,pilot){
@@ -96,13 +117,34 @@ new ResizeObserver(([entry])=>{
   requestAnimationFrame(()=>$('stage').parentElement.style.setProperty('--dock',height));
 }).observe(footer);
 const roster=new Map();
-function tab(events){
-  activity=events;
-  pressed('events',events);pressed('pilots',!events);
-  $('feed').hidden=!events;$('roster').hidden=events;
+function tab(next){
+  section=next;
+  for(const id of ['pilots','events','heats'])pressed(id,id===next);
+  $('feed').hidden=next!=='events';$('roster').hidden=next!=='pilots';
+  $('heatHistory').hidden=next!=='heats';
+  $('inviteCard').hidden=next!=='pilots'||!!current?.players.length||!client.connected;
+  $('panelBody').scrollTop=0;
 }
-$('events').onclick=()=>tab(true);
-$('pilots').onclick=()=>tab(false);
+for(const id of ['pilots','events','heats'])$(id).onclick=()=>tab(id);
+
+// Remember only the most recent completed heats observed in this tab.
+// No room codes, reconnect credentials, poses or tracks are persisted.
+function rememberHeat(s){
+  const list=$('heatHistory');
+  if(list.firstElementChild?.dataset.heat===String(s.heat))return;
+  const entry=document.createElement('li');
+  entry.dataset.heat=s.heat;
+  const title=document.createElement('b');
+  title.textContent='Heat '+String(s.heat).padStart(2,'0');
+  entry.append(title);
+  for(const p of s.players){
+    const row=document.createElement('div'),time=document.createElement('span');
+    time.textContent=p.dnf?'DNF':clock(p.finish);
+    row.append((p.rank??'–')+'  '+p.name,time);entry.append(row);
+  }
+  list.prepend(entry);
+  if(list.childElementCount>5)list.lastElementChild.remove();
+}
 function expandRace(open){
   $('panelBody').hidden=!open;
   $('collapse').setAttribute('aria-expanded',String(open));
@@ -132,17 +174,38 @@ function row(p){
 }
 const speed=p=>Math.round(p.speed*3.6)+' km/h';
 const put=(node,text)=>{if(node.textContent!==text)node.textContent=text};
-function scoreboard(s){
-  label('broadcastPhase',client.connected?$('phase').textContent:'Offline');
+function scoreboard(s,finish=finishSummary(s.players)){
+  const end=s.phase==='results',waiting=s.phase==='lobby',empty=!s.players.length;
+  const leg=latestLeg(s.players);
+  const livePhase=end?(finish.winners.length>1?'Joint winners':finish.time==null?'No finishers':'Winning time'):
+    $('phase').textContent;
+  label('broadcastPhase',client.connected?(empty?'Scan to join':$('heat').textContent+' · '+livePhase):'Offline');
+  $('broadcastQR').hidden=!empty||!client.connected;
+  const leader=s.players[0];
+  const note=empty?'Or enter this code in Race friends.':waiting?
+    s.players.filter(p=>p.ready).length+' of '+s.players.length+' ready':
+    leg?'Fastest leg to gate '+leg.gate+' · '+leg.names.join(' & ')+' · '+seconds(leg.time):
+    end?finish.winners.join(' & ')||'Heat closed':leader?.finish!=null?'First across the line · '+leader.name:
+    'Next gate · '+raceGates[leader.gate]?.name;
+  label('broadcastNote',note);
   const order=$('broadcastOrder');
   while(order.children.length>s.players.length)order.lastElementChild.remove();
   for(const [i,p] of s.players.entries()){
-    const li=order.children[i]||order.appendChild(document.createElement('li'));
-    li.style.setProperty('--pilot',raceColors[p.seat]);
-    put(li,(p.dnf?'DNF ':s.phase==='lobby'?'':p.rank+' ')+p.name);
+    let li=order.children[i];
+    if(!li){
+      li=document.createElement('li');
+      li.append(document.createElement('b'),document.createElement('span'));order.append(li);
+    }
+    if(li.dataset.id!==p.id){
+      li.style.setProperty('--pilot',raceColors[p.seat]);li.dataset.id=p.id;
+    }
+    put(li.firstChild,(p.dnf||waiting||s.phase==='countdown'?'':p.rank+'  ')+p.name);
+    const result=margin(p,finish);
+    put(li.lastChild,p.dnf?'DNF':p.finish!=null?result:!p.online?'Offline':
+      waiting?p.ready?'Ready':'Waiting':'Gate '+p.gate+' / '+raceGates.length);
   }
 }
-function pilots(s){
+function pilots(s,finish){
   const lobby=s.phase==='lobby',list=$('roster');
   for(const [key,r] of roster)if(!s.players.some(p=>p.id===key)){
     r.el.remove();roster.delete(key);
@@ -151,19 +214,26 @@ function pilots(s){
     if(!roster.has(p.id))roster.set(p.id,row(p));
     const r=roster.get(p.id);
     if(list.children[i]!==r.el)list.insertBefore(r.el,list.children[i]||null);
+    r.button.disabled=!!p.dnf;
     r.button.setAttribute('aria-pressed',selected===p.id);
     put(r.rank,lobby?'':p.rank?String(p.rank):'–');
     r.bars.forEach((el,j)=>el.classList.toggle('on',j<p.gate));
     put(r.main,p.dnf?'DNF':p.finish!=null?clock(p.finish):!p.online?'Offline':lobby?p.ready?'Ready':'Waiting':speed(p));
     r.main.className=p.dnf||!p.online?'lost':p.finish!=null||lobby&&p.ready?'ready':'';
-    put(r.sub,lobby?(p.id===s.captain?'Lead pilot':''):p.finish!=null?'Finished':p.gate+' / '+raceGates.length+' gates');
+    put(r.sub,lobby?(p.id===s.captain?'Lead pilot':''):p.finish!=null?margin(p,finish):p.gate+' / '+raceGates.length+' gates');
+    const medal=p.finish!=null&&p.rank>0&&p.rank<=3?String(p.rank):'';
+    if(r.el.dataset.medal!==medal)r.el.dataset.medal=medal;
   }
 }
 function controls(s){
   const has=s.players.length>0,lobby=s.phase==='lobby',results=s.phase==='results';
-  $('inviteCard').hidden=has||(!client.connected&&client.status!=='retry');
-  $('tabs').hidden=!has;
-  if(!has)tab(false);
+  const history=!!$('heatHistory').childElementCount;
+  $('inviteCard').hidden=has||!client.connected||section!=='pilots';
+  $('heats').hidden=!history;
+  $('events').hidden=!has;
+  $('tabs').hidden=!has&&!history;
+  label('pilotsLabel',has?'Pilots':'Invite');
+  $('count').hidden=!has;
   label('count',s.players.length+' / 5');
   $('controls').hidden=!has||!lobby&&!results||replay>=0;
   $('start').hidden=!client.host||!lobby&&!results;
@@ -192,14 +262,24 @@ function events(s){
 }
 function paint(s,seek=false){
   current=s;
+  if($('panel').dataset.phase!==s.phase)$('panel').dataset.phase=s.phase;
   const lobby=s.phase==='lobby',end=s.phase==='results',review=replay>=0;
   let pilot=s.players.find(p=>p.id===selected);
   if(!pilot||pilot.dnf){if(selected)track=false;selected=null;pilot=null}
   const active=pilot??s.players[0];
-  label('heat',(review?'Replay · ':'')+'Heat '+String(s.heat).padStart(2,'0'));
+  const heat=(review?'Replay · ':'')+'Heat '+String(s.heat).padStart(2,'0');
+  label('heat',heat);
+  const leader=s.players[0];
+  const finish=finishSummary(s.players);
   label('phase',lobby?(s.players.length?s.canStart?'Ready to race':'On the grid':'Waiting for pilots'):
-    end?'Final standings':s.phase==='countdown'?'Starting soon':review?'Race replay':'Racing');
-  pilots(s);events(s);controls(s);scoreboard(s);
+    end?finish.winners.length>1?'Joint winners':finish.time!=null?'Winner':'No finishers':
+    s.phase==='countdown'?'Starting soon':review?'Race replay':'Racing');
+  const racing=s.phase==='racing'&&leader&&!leader.dnf;
+  winningTime=finish.time;
+  $('leaderLine').hidden=!racing&&(!end||finish.time==null);
+  label('leaderName',end?finish.winners.join(' & '):racing?leader.name:'');
+  label('leadGates',racing?leader.finish!=null?'Finished':leader.gate+' / '+raceGates.length+' gates':'');
+  pilots(s,finish);events(s);controls(s);scoreboard(s,finish);
   $('inspect').hidden=!pilot;
   if(pilot){
     $('pilotName').style.setProperty('--pilot',raceColors[pilot.seat]);
@@ -210,7 +290,7 @@ function paint(s,seek=false){
     if(pilot.gate){
       const time=pilot.splits.at(-1);
       const first=Math.min(...s.players.map(p=>p.splits[pilot.gate-1]??Infinity));
-      label('split','Gate '+pilot.gate+' · '+clock(time)+(time===first?' · Fastest split':' · +'+((time-first)/1000).toFixed(2)+' s'));
+      label('split','Gate '+pilot.gate+' · '+clock(time)+(time===first?' · First through':' · +'+seconds(time-first)));
     }
     label('follow',track?'Following':'Follow','follow');pressed('follow',track);
   }
@@ -227,11 +307,12 @@ function paint(s,seek=false){
 }
 function tick(){
   if(!current)return;
-  const s=current,now=s.phase==='results'?s.endAt:replay>=0||!client.connected?s.now:Math.max(s.now,client.now());
-  const time=s.phase==='lobby'?'0:00':s.phase==='countdown'?String(Math.max(1,Math.ceil((s.startAt-now)/1000))):
+  const s=current,now=replay>=0||!client.connected?s.now:Math.max(s.now,client.now());
+  const time=s.phase==='results'?clock(winningTime):
+    s.phase==='lobby'?'0:00':s.phase==='countdown'?String(Math.max(1,Math.ceil((s.startAt-now)/1000))):
     clock(Math.min(s.endAt,now)-s.startAt);
   label('raceClock',time);
-  label('broadcastTime',time);
+  label('broadcastTime',s.phase==='lobby'?code:time);
 }
 setInterval(tick,100);
 function pause(play){
@@ -289,15 +370,15 @@ function onState(s){
   strip?.update(s,frames,changed);
   $('seek').max=Math.max(0,frames.length-1);
   label('returnLive',s.phase==='results'?'Exit replay':'Go live');
-  // Leave the course clear while waiting. Reveal the host controls on a
-  // transition, never on each position update after someone folds the list.
+  // Reveal the invitation when the room empties and the podium at the
+  // finish. Honour manual folding on subsequent snapshots and reconnects.
   const occupied=!!s.players.length;
   document.body.classList.toggle('empty',!occupied);
   const results=s.phase==='results'&&live?.phase!=='results';
-  const lobby=s.phase==='lobby'&&(changed||!live?.players.length||live.phase!=='lobby');
-  if(occupied&&(lobby||results)&&replay<0)expandRace(true);
+  const lobby=s.phase==='lobby'&&(changed||occupied!==!!live?.players.length||live?.phase!=='lobby');
+  if(s.phase==='results')rememberHeat(s);
+  if((lobby||results)&&replay<0){tab('pilots');expandRace(true)}
   else if(s.phase==='racing'&&live?.phase!=='racing')expandRace(false);
-  else if(!occupied&&live?.players.length)expandRace(false);
   live=s;
   if(replay<0)paint(s,changed);
 }
@@ -312,7 +393,7 @@ function onLink(status){
     linkGames('race',code);
     if($('notice').textContent.startsWith('Reconnecting'))$('notice').hidden=true;
   }
-  else if(live){controls(live);scoreboard(live);if(status==='retry')notify('Reconnecting · showing last known positions')}
+  else if(current){controls(current);scoreboard(current);if(status==='retry')notify('Reconnecting · showing last known positions')}
 }
 function onError(message,fatal,otherMode){
   if(fatal){
@@ -321,7 +402,7 @@ function onError(message,fatal,otherMode){
     $('inviteCard').hidden=true;
     label('phase','Room unavailable');
     showDialog(false,'Open a race room');
-    $('openRoom').querySelector('p').textContent=message;
+    label('roomHelp',message);
   }else notify(message);
 }
 const client=new Session({code,role:'watch',v:raceProtocol,create:!validCode(requested),onState,onLink,onError});

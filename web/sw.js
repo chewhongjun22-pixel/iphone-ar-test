@@ -21,6 +21,35 @@ async function cached(key) {
   } catch { opened = undefined; }
 }
 
+// Start with the open game. Fetch the rest in small groups so a first
+// visit cannot queue the entire offline library ahead of player actions.
+// Which tab was most recently focused is only a scheduling hint. Every
+// successful install still contains all three games and both maps.
+async function orderedDownloads(pending) {
+  let page;
+  try {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const tab = windows.find(client => client.url.startsWith(scope));
+    if (tab) page = new URL(tab.url);
+  } catch { /* A background update may have no accessible windows. */ }
+  if (!page) return [...pending];
+  const baylight = page.pathname.endsWith('/baylight.html');
+  const reach = page.searchParams.get('map') === 'reach' ||
+    (!page.searchParams.has('map') && page.searchParams.has('room'));
+  const first = [], later = [];
+  for (const url of pending) {
+    const path = url.slice(scope.length);
+    const shared = path.startsWith('vendor/') || path === 'js/session.js';
+    let priority = shared || path.startsWith('baylight') === baylight;
+    if (baylight && path.startsWith('baylight/')) {
+      if (path.startsWith('baylight/marina-')) priority = !reach;
+      if (/^baylight\/(reach[-.]|relief\.png|(?:canopy|floor|tufts)\.webp)/.test(path)) priority = reach;
+    }
+    (priority ? first : later).push(url);
+  }
+  return first.concat(later);
+}
+
 async function installShell() {
   const cache = await caches.open(CACHE);
   const { fingerprints } = self.skyportCache;
@@ -47,7 +76,11 @@ async function installShell() {
       }
     }
   }
-  await cache.addAll([...pending]);
+  const queue = await orderedDownloads(pending);
+  const batch = 12;
+  for (let i = 0; i < queue.length; i += batch) {
+    await cache.addAll(queue.slice(i, i + batch));
+  }
   await self.skipWaiting();
 }
 
@@ -65,18 +98,6 @@ self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Classic AR loads pinned Ionic web components on demand.
-  if (url.origin === 'https://cdn.jsdelivr.net' && url.pathname.startsWith('/npm/@ionic/core@8.4.1/')) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
-      const saved = await cache.match(request);
-      if (saved) return saved;
-      const response = await fetch(request);
-      if (response.ok) await cache.put(request, response.clone()).catch(() => {});
-      return response;
-    })());
-    return;
-  }
   const plain = !url.search && !request.headers?.has('Range');
   url.search = '';
   const key = url.href === scope ? new URL('index.html', scope).href : url.href;

@@ -132,13 +132,15 @@ try {
       count++;
     }
   }
-  const games=['tour','race','baylight'];
+  const games=['tour','race','sprint','baylight'];
   assert.deepEqual(await page.locator('#missions button').evaluateAll(bs=>bs.map(b=>b.dataset.mission||b.id)),games);
   assert.equal(await page.locator('#missions [aria-pressed=true]').getAttribute('data-mission'),'tour');
   assert.equal(await page.locator('#launch').innerText(),'Start tour');
   await measure('hangar');
   const launches=page.locator('#launches button');
-  assert.deepEqual(await launches.allInnerTexts(),['Start AR','Start tour']);
+  assert.deepEqual(await launches.allInnerTexts(),['Start tour','Start AR']);
+  await page.locator('[data-mission=sprint]').tap();
+  await measure('sprint launch');
   await page.locator('[data-mission=race]').tap();
   assert.deepEqual(await launches.allInnerTexts(),['Fly in 3D','Start AR']);
   assert.ok(await launches.evaluateAll(([first,second])=>first.offsetWidth>second.offsetWidth &&

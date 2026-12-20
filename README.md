@@ -10,7 +10,9 @@ Skyport includes a Marina Bay tour, drone racing and Baylight tower defence. All
 | **Native iOS AR app** | Open the [Skyport project](ios/Skyport.xcodeproj) in Xcode. Choose a signing team and bundle ID, then run on an ARKit-capable iPhone with iOS 17 or later. Map tour and solo Race run offline. Use **Race friends** to enter a live room code. **Baylight** opens the hosted board in WebKit. | [Swift app](ios/Skyport/SkyportApp.swift) · [Table placement](ios/Skyport/BayView.swift) |
 | **C3 control app** | Open [Skyport C3](https://chewhongjun.com/c3) to create a Bay Circuit race room or select **Baylight** for team play. Select **Room QR** or **Invite pilots** to share the room. Select **Watch another room** in the invitation for an existing race. | [Map and race control](c3/index.html) · [Cloudflare Worker](cloud/worker.mjs) |
 
-The race course fills the display. Tap the heat name to show or hide the invitation and standings. The panel opens when the first pilot joins and folds away when the race starts. Drag anywhere on the uncovered map to orbit, then select **Fit the course** to return to the bay.
+The race course fills the display. Empty rooms show a scannable QR code immediately. Tap the heat name to show or hide the invitation and standings. The panel folds away when the race starts. Drag anywhere on the uncovered map to orbit, then select **Fit the course** to return to the bay.
+
+The [gameplay audit](docs/gameplay-audit.md) records balance measurements, changes to the browser game, and ideas held for playtesting.
 
 See the [landmark guide](docs/landmark-models.md) for direct flyover links, model references and verification steps. The [Civic District rendering notes](docs/civic-district.md) cover the street data, photograph references, comparison procedure and rendering checks.
 
@@ -23,6 +25,8 @@ See the [landmark guide](docs/landmark-models.md) for direct flyover links, mode
 5. On C3, check the team roster, watch the match log or expand the map for a projector. After the round, choose a highlight to replay the decisive play. The host can swap sides for a rematch.
 
 On phones the score floats over the game. Tap **…** for sound, help and the room invitation. Drag a card onto a path to preview your play. Drag it back to the hand and release to cancel. In landscape the hand moves to the side. Leaving the app pauses private practice. Shared rounds keep running on the room clock.
+
+In private practice, choose **Easy**, **Normal** or **Hard**. Each first win earns a star for that side, map and level on this device. Marina Bay forecasts change between practice rounds. Replays and **Compare docks** use that round’s forecast. On a Keeper loss, the review can point to a different legal dock that would have won against the recorded launches.
 
 ### Choose a Baylight map
 
@@ -60,8 +64,8 @@ Race shows a row per pilot with gate splits and finish times. The bars show reco
 1. Open [C3](https://chewhongjun.com/c3) on a laptop or tablet. A new room opens with a six-character code. Keep the tab open to retain host controls. **Invite pilots** copies a link or displays the QR.
 2. Each of two to five players scans the QR or opens [Race](https://chewhongjun.com/ar/?mission=race) and chooses **Race friends**. Use a unique callsign. Join with **Fly in 3D**, or choose **Start AR**. The native iPhone app uses the same room code. A player can also create a room from **Race friends** and share it after joining.
 3. Each pilot taps **Ready**. The C3 host or the first connected pilot selects **Start race**. The course locks during the countdown. Additional viewers can use the same C3 URL without taking a seat.
-4. Steer through the 12 gates of the 3.66 km Bay Circuit in order. The top progress bar tracks your drone. The lower bar tracks your highest-ranked opponent. Choose a pilot on C3 to see altitude, speed, next gate and the last split. Follow the leader, view the course from above, or use the projector button for a compact scoreboard.
-5. Review finishes and the portion of the heat recorded in the current C3 tab. Choose **Open next heat** or **Rematch** to reset the grid. Late arrivals can join when it reopens.
+4. Steer through the 12 gates of the 3.66 km Bay Circuit in order. Every pilot has a progress bar and gate count. Choose a pilot on C3 to see altitude, speed, next gate and the last split. The projector shows race order and compares the latest leg completed by at least two pilots.
+5. Review the podium, gaps to the winner and any retirements. C3 keeps summaries of the last five heats for this room in the open tab. Choose **Open next heat** or **Rematch** to reset the grid and its map replay. Late arrivals can join when it reopens.
 
 Moving the pilot to the background or losing AR placement on the grid clears that pilot’s ready check. A shared race continues when a pilot opens settings or loses connectivity during flight. Switching to Map tour leaves the race. The game brakes after 400 ms without fresh input. A dropped seat is held for 20 seconds after disconnect. If a pilot disconnects, loses tracking or backgrounds the game during the countdown, the launch is cancelled. Everyone keeps their lane and taps **Ready** again. Each race ends once everyone has finished or retired, after four minutes, or 45 seconds after the first finisher, whichever comes first.
 
@@ -83,17 +87,19 @@ See the [Skyport flight guide](SKYPORT.md) for missions, controls and rebuilding
 
 ## Standalone Skyport
 
-[Skyport](https://chewhongjun.com/ar/) opens in daylight with **Map tour** selected. Choose **Race** and tap **Fly in 3D** for a camera-free chase view. Both modes offer **Start AR**.
+[Skyport](https://chewhongjun.com/ar/) opens in daylight with **Map tour** selected. Choose **Start tour** or select **Race** or **Bay Sprint** and tap **Fly in 3D**. Each has an optional **Start AR** button. **Lesson** is available at the top of the hangar.
 
 **Start AR** requests camera and motion access. Denying access leaves the map usable by touch. Open **…** and choose **3D flight** to stop the camera and fly in chase view. Open settings in the hangar for the flight lesson, gentle steering, colour and graphics options.
 
 The left stick turns and climbs. The right stick controls movement. Use small motions for precise approaches and release both sticks to brake into a hover. On phones, steering hides secondary details and idle sticks fade. The **…** button pauses solo flight and opens view, lighting, sound and detail controls. The red stop button stays available while the camera is running. Tap the game name to switch modes.
 
-**[Map tour](https://chewhongjun.com/ar/?mission=tour)** is the default. Move the mouse for a slight tilt, or drag with a finger or mouse to rotate the city. Choose **Start tour** or **Start AR**. Tap a dot or use the arrows to visit nine landmarks. **Flyover** starts at your selected stop and **Exit** brings you back to it.
+**[Map tour](https://chewhongjun.com/ar/?mission=tour)** is the default. Drag to rotate the city. Tap a pin or use the arrows to visit nine landmarks. Open **Stamps** to see your local collection and a fact about the current stop. The 12-chapter **Flyover** starts at your selected stop and **Exit** brings you back to it.
 
 **[Solo Race](https://chewhongjun.com/ar/?mission=race)** puts you between two computer-controlled pilots, Echo on the left and Kite on the right. Hold the right stick up to start the countdown. Fly through the 12 rings in order and tap **Line up** after each gate to face the next one. First through the gold ring wins. Choose **Rematch** for another round.
 
-The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport can also launch from its offline cache. Classic AR loads Ionic from jsDelivr on first use.
+**[Bay Sprint](https://chewhongjun.com/ar/?mission=sprint)** is an eight-gate time trial. Both solo courses award medals and save the gate times and ghost of your fastest complete lap separately for each steering preset on this device. If a rival wins after you have cleared a gate, choose **Finish my lap** to complete your time. The original winner keeps the win.
+
+The browser uses orientation relative to the last recenter. For surface detection and positional tracking, use the native iPhone app. The browser keeps camera frames on the device. After the first successful online installation, Skyport and Classic AR can both launch from the offline cache.
 
 The [single-file pilot](preview/Skyport-Fly.html) is also available for a WebGL 2 browser. It keeps the event-style hangar and a link to the local C3 rehearsal.
 
@@ -118,7 +124,7 @@ Choose [Classic AR](https://chewhongjun.com/ar/classic.html) for the original ex
     - 3-2-1 start with the motors spooling up, finishing position, gold / silver / bronze times, best time saved.
   - **Counter-drone**: rogue drones come in from the sea toward a no-fly dome over Marina Bay Sands. Interceptors launch from the Barrage, lead their targets, net them and tow them home.
 - The camera button saves or shares a photo. Settings has sound effects (on by default on phones at a medium level, off on desktop), the look, shadows, frame rate and recentre.
-- **UI**: [Ionic](https://ionicframework.com) web components (iOS mode), loaded from jsDelivr with no build step.
+- **Controls** use native buttons and dialogs, local icons and the same fonts as the Skyport hangar. The scenario clock waits for the camera and pauses in Settings. If camera access is blocked, choose **Tour without a camera** to return to the map tour.
 
 ## Running it on your iPhone
 
@@ -143,6 +149,8 @@ Open [local C3](http://127.0.0.1:8796/c3/) and [the local pilot](http://127.0.0.
 ```sh
 node scripts/race-check.mjs http://127.0.0.1:8796
 node scripts/team-check.mjs http://127.0.0.1:8796 smoke-out/team
+node scripts/solo-check.mjs http://127.0.0.1:8796 smoke-out/solo chromium
+node scripts/balance-check.mjs 300 normal
 node scripts/baylight-check.mjs http://127.0.0.1:8796
 node scripts/baylight-mobile-check.mjs http://127.0.0.1:8796 smoke-out/baylight
 node scripts/baylight-check.mjs http://127.0.0.1:8796 marina
@@ -154,6 +162,8 @@ node scripts/baylight-ready-check.mjs http://127.0.0.1:8796 smoke-out/ready webk
 node scripts/baylight-phone-check.mjs http://127.0.0.1:8796 smoke-out/phone 3
 node scripts/startup-check.mjs http://127.0.0.1:8796 - 5 chromium
 node scripts/offline-check.mjs http://127.0.0.1:8796
+node scripts/classic-check.mjs http://127.0.0.1:8796 chromium
+node scripts/classic-check.mjs http://127.0.0.1:8796 webkit
 ```
 
 Run the layout and ready checks with `chrome` as well as `webkit`. The phone check measures time to the first playable board and detailed 3D separately, with a fresh Chrome context on a simulated 8 Mbit/s connection and 45 ms of latency. Its pixel counts describe rendering work. Measure frame rate and battery use on hardware.
@@ -193,7 +203,7 @@ web/
   index.html, css/skyport.css standalone hangar, controls and mission display
   js/home.js                  legacy bookmarks, flight settings and pilot startup
   skyport/                    generated solo game modules, styles and cache list
-  classic.html, css/app.css   original camera AR shell built from Ionic components
+  classic.html, css/app.css   offline Classic AR shell and camera controls
   js/main.js                  renderer, camera AR, viewpoints, gestures, HUD
   js/city.js                  buildings, water, parks, roads, hologram shaders, height field
   js/landmarks.js             hand-built landmarks

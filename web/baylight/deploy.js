@@ -1,6 +1,6 @@
 import {cards,hands,names,padNames,towerPad,denied} from './game.js';
 import {el,txt,show,tag,chime,notice} from './ui.js';
-import {isShow,docks,dockName,tools,validPad,placementError} from './festival.js';
+import {isShow,docks,dockName,tools,validPad,placementError,emptyZone} from './festival.js';
 import {drawCard} from './art.js';
 import {clamp} from './reach.js';
 
@@ -8,7 +8,7 @@ import {clamp} from './reach.js';
 const tips=[
   'One light in 4 seconds',
   'Four drones · One light each',
-  'Nine layers · Carries three lights',
+  'Heavy unit · Pair with Skiff',
   'One at a time · Rebuild to upgrade',
   'Tags a group · Rebuild to upgrade',
   'Saves the next three lights',
@@ -47,7 +47,12 @@ export function deployment(draw,play){
       if(b.title!==hint){
         b.title=hint;b.setAttribute('aria-disabled',String(!!why));
         b.setAttribute('aria-label',cards[card].name+' · '+dockName(i)+' · '+hint);
-        txt(b.lastChild,!why&&tower?.card===card?'Upgrade':docks[i].name);
+        // A phone cannot hover a disabled dock. Keep the full explanation
+        // for taps and assistive tech, and show the reason in the picker.
+        const reason=why===emptyZone?'No target':tower&&cards[card].period?
+          tower.card===card?'Max level':cards[tower.card].name+' here':
+          game.charge[me.team]<cards[card].cost*100?'Charge':'Wait';
+        txt(b.lastChild,why?reason:tower?.card===card?'Upgrade':docks[i].name);
       }
     }
     const key=open+'/'+pad;
